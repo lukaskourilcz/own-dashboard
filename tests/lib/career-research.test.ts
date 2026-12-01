@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   RESEARCH_JOBS,
   RESEARCHED_ON,
+  RESEARCH_PREVIEW_COUNT,
+  appliedResearchKeys,
   canonicalJobUrl,
   careerPositionKey,
+  compareResearchJobs,
+  isAppliedResearchJob,
   isContractRole,
   isPriorityRole,
   researchForUrl,
@@ -77,6 +81,31 @@ describe("Czech research register", () => {
     expect(isContractRole(role({ arrangement: "Remote · B2B" }))).toBe(true);
     expect(isContractRole(role({ arrangement: "Hybrid · Full-time · HPP or IČO" }))).toBe(true);
     expect(isContractRole(role())).toBe(false);
+  });
+  it("hides a researched role once an application links it by id, alias or canonical URL", () => {
+    const job = RESEARCH_JOBS.find((row) => row.aliases.length)!;
+    const linked = appliedResearchKeys([
+      { url: `${job.aliases[0]}?utm_source=mail` },
+      { url: null },
+      { url: "https://example.com/jobs/1/" },
+    ]);
+    expect(linked.has(job.id)).toBe(true);
+    expect(isAppliedResearchJob(job, linked)).toBe(true);
+    expect(isAppliedResearchJob(role(), linked)).toBe(true);
+    expect(isAppliedResearchJob(role({ url: "https://example.com/jobs/2" }), linked)).toBe(false);
+    const other = RESEARCH_JOBS.find((row) => row.id !== job.id)!;
+    expect(isAppliedResearchJob(other, linked)).toBe(false);
+    expect(appliedResearchKeys([{ url: null }]).size).toBe(0);
+  });
+  it("orders the default page by score, then non-stretch roles first, and previews five", () => {
+    const strong = role({ id: "a", company: "Beta" });
+    const stretch = role({ id: "b", company: "Alpha", stretch: true });
+    const weaker = role({ id: "c", company: "Alpha", points: [30, 22, 12, 10, 10] });
+    expect([weaker, stretch, strong].sort(compareResearchJobs).map((job) => job.id)).toEqual(["a", "b", "c"]);
+    expect(RESEARCH_PREVIEW_COUNT).toBe(5);
+    const ranked = RESEARCH_JOBS.filter((job) => isPriorityRole(job, new Date(RESEARCHED_ON))).sort(compareResearchJobs);
+    for (let i = 1; i < Math.min(ranked.length, RESEARCH_PREVIEW_COUNT); i++)
+      expect(researchScore(ranked[i - 1])).toBeGreaterThanOrEqual(researchScore(ranked[i]));
   });
 });
 

@@ -158,11 +158,6 @@ export function JobsPanel({
     [listings],
   );
 
-  // Saved positions and applications are the owner's history, including the
-  // retired Oslo search. They stay visible; only discovery is Czech-scoped.
-  const visibleSaved = savedPositions;
-  const visibleApplications = applications;
-
   // Listings the user already applied to, by listing id and by URL (manual
   // logs may match a scraped offer only by its link).
   const appliedListingIds = useMemo(
@@ -177,6 +172,16 @@ export function JobsPanel({
       new Set(applications.filter(a => !!a.url).map(a => careerPositionKey(a.url))),
     [applications],
   );
+
+  // Saved positions and applications are the owner's history, including the
+  // retired Oslo search. They stay visible; only discovery is Czech-scoped.
+  // A saved position whose link already has an application belongs only in
+  // Sent applications, whichever way the application was recorded.
+  const visibleSaved = useMemo(
+    () => savedPositions.filter((row) => !appliedUrls.has(careerPositionKey(row.url))),
+    [savedPositions, appliedUrls],
+  );
+  const visibleApplications = applications;
 
   const [applyFor, setApplyFor] = useState<JobListing | null>(null);
   const [savedFor, setSavedFor] = useState<SavedJobPosition | null>(null);
@@ -354,7 +359,7 @@ export function JobsPanel({
         <AppliedView
           applications={visibleApplications}
           setApplications={setApplications}
-          savedPositions={savedPositions}
+          savedPositions={visibleSaved}
           events={events}
           setEvents={setEvents}
           templates={templates}

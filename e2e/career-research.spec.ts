@@ -9,6 +9,19 @@ test("Czech research grid opens complete research, protects edits and has keyboa
   await page.goto("/dev-preview?tab=career");
   const grid = page.getByTestId("career-job-grid");
   await expect(grid).toBeVisible();
+  // The first page holds only the five strongest roles; the rest load on request.
+  await expect(grid.getByRole("button")).toHaveCount(5);
+  const loadMore = page.getByRole("button", { name: /^Načíst další \(\d+\)$/ });
+  await expect(loadMore).toBeVisible();
+  await loadMore.click();
+  expect(await grid.getByRole("button").count()).toBeGreaterThan(5);
+  await expect(loadMore).toHaveCount(0);
+  // A new filter collapses the list again.
+  await page.getByRole("combobox", { name: "Výběr příležitostí" }).click();
+  await page.getByRole("option", { name: "Všechny prověřené role" }).click();
+  await expect(grid.getByRole("button")).toHaveCount(5);
+  await page.getByRole("combobox", { name: "Výběr příležitostí" }).click();
+  await page.getByRole("option", { name: /^Prioritní shody/ }).click();
   await expect(
     grid.getByRole("button", { name: /Momence.*92%/ }),
   ).toBeVisible();

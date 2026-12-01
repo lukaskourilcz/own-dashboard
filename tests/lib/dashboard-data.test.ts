@@ -87,10 +87,14 @@ describe("dashboard route data boundaries", () => {
     expect(dashboardDataKeysForTab("home").has("inboxItems")).toBe(false);
   });
 
-  it("loads Career records only after the check is pressed; Opportunities reads its own contact pages", () => {
-    expect([...dashboardDataKeysForTab("career")]).toEqual(["jobLastRun"]);
+  it("seeds Career's own applications with the route and loads the rest after the check; Opportunities reads its own contact pages", () => {
+    expect([...dashboardDataKeysForTab("career")]).toEqual(["jobLastRun", "savedJobPositions", "jobApplications"]);
     expect([...dashboardDataKeysForTab("opportunities")]).toEqual([]);
-    for (const key of ["jobListings", "jobUserStates", "savedJobPositions", "jobApplications", "jobApplicationEvents", "coverLetterTemplates"] as const) {
+    for (const key of ["savedJobPositions", "jobApplications"] as const) {
+      expect(tabNeedsDashboardData("career", key), key).toBe(true);
+      expect(onDemandDataKeys("career")).toContain(key);
+    }
+    for (const key of ["jobListings", "jobUserStates", "jobApplicationEvents", "coverLetterTemplates"] as const) {
       expect(tabNeedsDashboardData("career", key), key).toBe(false);
       expect(tabNeedsDashboardData("career", key, true), key).toBe(true);
     }

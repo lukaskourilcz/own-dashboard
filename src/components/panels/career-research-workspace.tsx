@@ -30,8 +30,12 @@ import { qk } from "@/lib/queries/keys";
 import {
   RESEARCH_JOBS,
   RESEARCHED_ON,
+  RESEARCH_PREVIEW_COUNT,
   STRONG_MATCH,
+  appliedResearchKeys,
+  compareResearchJobs,
   isAiRole,
+  isAppliedResearchJob,
   isContractRole,
   isPriorityRole,
   isRemoteRole,
@@ -67,9 +71,16 @@ export function CareerResearchWorkspace(props: Props) {
   const confirm = useConfirmation();
   const trigger = useRef<HTMLButtonElement>(null);
   const [today] = useState(() => new Date());
+  // The first page shows only the strongest roles; the owner opens the rest
+  // for the current filter, search and source. Changing any of them collapses
+  // the list again.
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const isPriority = (job: ResearchJob) => isPriorityRole(job, today);
   const needle = query.trim().toLocaleLowerCase();
-  const rows = RESEARCH_JOBS.filter((job) => {
+  // Roles already applied for live only in Sent applications.
+  const appliedKeys = appliedResearchKeys(props.applications);
+  const unapplied = RESEARCH_JOBS.filter((job) => !isAppliedResearchJob(job, appliedKeys));
+  const rows = unapplied.filter((job) => {
     if (
       needle &&
       !`${job.company} ${job.title} ${job.location} ${job.stack.join(" ")}`
@@ -86,13 +97,13 @@ export function CareerResearchWorkspace(props: Props) {
     if (filter === "contract") return isContractRole(job);
     if (filter === "barrier") return !!job.blocker;
     return true;
-  }).sort(
-    (a, b) =>
-      researchScore(b) - researchScore(a) ||
-      a.company.localeCompare(b.company, lang),
-  );
+  }).sort((a, b) => compareResearchJobs(a, b, lang));
+  const listKey = `${filter}|${source}|${needle}`;
+  const expanded = expandedKey === listKey;
+  const visibleRows = expanded ? rows : rows.slice(0, RESEARCH_PREVIEW_COUNT);
+  const hiddenCount = rows.length - visibleRows.length;
   const sources = [...new Set(RESEARCH_JOBS.map((job) => job.source))].sort();
-  const companies = new Set(RESEARCH_JOBS.map((job) => job.company)).size;
+  const companies = new Set(unapplied.map((job) => job.company)).size;
   const saved = selected
     ? props.savedPositions.find(
         (row) => researchForUrl(row.url)?.id === selected.id,
@@ -134,8 +145,8 @@ export function CareerResearchWorkspace(props: Props) {
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-foreground-muted">
             {cs
-              ? "React, Next.js, TypeScript, Node.js a praktické AI integrace. Silné shody nahoře, seniornější příležitosti a konkrétní mezery v detailu každé role."
-              : "React, Next.js, TypeScript, Node.js and practical AI integrations. Strong matches first, with senior stretches and concrete gaps in each role's detail."}
+              ? "React, Next.js, TypeScript, Node.js a praktické AI integrace. Nejdřív pět rolí s největší šancí na nabídku, zbytek po načtení. Odeslané přihlášky tu nejsou, najdete je v Odeslaných přihláškách."
+              : "React, Next.js, TypeScript, Node.js and practical AI integrations. The five roles with the best chance of an offer come first, the rest on request. Roles you applied for stay in Sent applications."}
           </p>
           <p className="mt-3 flex items-center gap-1.5 text-xs text-foreground-muted">
             <MapPin className="size-3.5" aria-hidden />
@@ -150,7 +161,7 @@ export function CareerResearchWorkspace(props: Props) {
               {cs ? "Prioritní shody" : "Priority matches"}
             </dt>
             <dd className="mt-1 text-3xl font-semibold tabular-nums tracking-tight">
-              {RESEARCH_JOBS.filter(isPriority).length}
+              {unapplied.filter(isPriority).length}
             </dd>
           </div>
           <div>
@@ -158,7 +169,7 @@ export function CareerResearchWorkspace(props: Props) {
               {cs ? "Prověřené role" : "Researched roles"}
             </dt>
             <dd className="mt-1 text-3xl font-semibold tabular-nums tracking-tight">
-              {RESEARCH_JOBS.length}
+              {unapplied.length}
             </dd>
           </div>
           <div>
@@ -254,19 +265,10 @@ export function CareerResearchWorkspace(props: Props) {
         className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
         data-testid="career-job-grid"
       >
-        {rows.map((job) => {
-          const state =
-            props.activated &&
-            (props.applications.some(
-              (a) => researchForUrl(a.url)?.id === job.id,
-            )
-              ? "applied"
-              : props.savedPositions.some(
-                    (s) =>
-                      researchForUrl(s.url)?.id === job.id && !!s.cover_letter,
-                  )
-                ? "letter"
-                : null);
+        {visibleRows.map((job) => {
+          const letterPrepared = props.savedPositions.some(
+            (s) => researchForUrl(s.url)?.id === job.id && !!s.cover_letter,
+          );
           return (
             <button
               key={job.id}
@@ -329,22 +331,34 @@ export function CareerResearchWorkspace(props: Props) {
                   </span>
                 </span>
               </div>
-              {state && (
+              {letterPrepared && (
                 <span className="mt-3 flex items-center gap-1 border-t border-border pt-3 text-xs text-foreground-muted">
                   <Check className="size-3.5" aria-hidden />
-                  {state === "applied"
-                    ? cs
-                      ? "Odesláno"
-                      : "Applied"
-                    : cs
-                      ? "Dopis připraven"
-                      : "Letter prepared"}
+                  {cs ? "Dopis připraven" : "Letter prepared"}
                 </span>
               )}
             </button>
           );
         })}
       </div>
+      {hiddenCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
+          <p className="text-sm text-foreground-muted" role="status">
+            {cs
+              ? `Zobrazeno ${visibleRows.length} z ${rows.length} rolí s největší šancí.`
+              : `Showing the ${visibleRows.length} of ${rows.length} roles with the best chance.`}
+          </p>
+          <Button
+            variant="outline"
+            className="min-h-11"
+            onClick={() => setExpandedKey(listKey)}
+          >
+            {cs
+              ? `Načíst další (${hiddenCount})`
+              : `Load more (${hiddenCount})`}
+          </Button>
+        </div>
+      )}
       {!rows.length && (
         <Card className="p-8 text-center">
           <p role="status">

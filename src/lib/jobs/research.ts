@@ -114,3 +114,47 @@ export function isPriorityRole(job: ResearchJob, now = new Date()): boolean {
     !researchIsStale(job, now)
   );
 }
+
+/** How many roles the default Career page shows before "Load more". */
+export const RESEARCH_PREVIEW_COUNT = 5;
+
+/**
+ * Keys of every role the owner has already applied for: the research id when
+ * the application links a researched vacancy, otherwise the canonical URL.
+ * Manual applications without a link cannot match and are skipped.
+ */
+export function appliedResearchKeys(
+  applications: readonly { url: string | null }[],
+): Set<string> {
+  const keys = new Set<string>();
+  for (const application of applications) {
+    const key = careerPositionKey(application.url);
+    if (key) keys.add(key);
+  }
+  return keys;
+}
+
+/** A role the owner already applied for belongs only in Sent applications. */
+export function isAppliedResearchJob(
+  job: Pick<ResearchJob, "id" | "url" | "aliases">,
+  applied: ReadonlySet<string>,
+): boolean {
+  if (applied.has(job.id)) return true;
+  return [job.url, ...job.aliases].some((url) => applied.has(canonicalJobUrl(url)));
+}
+
+/**
+ * Default order of the research grid: the best chance of an offer first.
+ * Higher score wins; at equal score a role that is not a senior stretch
+ * comes before one that is; then company name for a stable order.
+ */
+export function compareResearchJobs(
+  a: ResearchJob,
+  b: ResearchJob,
+  lang?: string,
+): number {
+  const byScore = researchScore(b) - researchScore(a);
+  if (byScore !== 0) return byScore;
+  if (!!a.stretch !== !!b.stretch) return a.stretch ? 1 : -1;
+  return a.company.localeCompare(b.company, lang);
+}
