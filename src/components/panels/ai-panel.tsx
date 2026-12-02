@@ -774,6 +774,8 @@ function CategoryGroup({
             onBlur={onCommitRename}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
+                // Enter that confirms an IME composition must not commit the rename.
+                if (e.nativeEvent.isComposing) return;
                 e.preventDefault();
                 onCommitRename?.();
               } else if (e.key === "Escape") {

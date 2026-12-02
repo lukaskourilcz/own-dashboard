@@ -70,7 +70,7 @@ function SourceRow({ item, lang, editable, busy, onToggle, onEdit, onRemove }: {
   const t = copy[lang];
   const { row } = item;
   const label = dneskaiSourceLabel(row);
-  const days = row.weekdays.length === 7 ? t.everyDay : [...row.weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((day) => t.weekdays[day]).join(' ');
+  const days = row.weekdays.length === 7 ? t.everyDay : row.weekdays.toSorted((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((day) => t.weekdays[day]).join(' ');
   return <li className={cn('grid min-w-0 grid-cols-[2rem_minmax(0,1fr)_auto] items-start gap-3 px-3 py-2.5', !row.enabled && 'text-foreground-muted')} data-testid="dneskai-source-row" data-source={row.sourceId}>
     <span aria-hidden className="flex size-8 items-center justify-center rounded-full border border-border bg-surface-inset text-xs font-semibold uppercase">{label.replace('@', '').slice(0, 1)}</span>
     <div className="min-w-0 space-y-1">

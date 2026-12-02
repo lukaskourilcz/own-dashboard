@@ -540,6 +540,7 @@ function PlanningSteps({
                   onChange={(event) => setDraftObjective(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
+                      if (event.nativeEvent.isComposing) return;
                       event.preventDefault();
                       addObjective();
                     }

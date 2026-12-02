@@ -16,7 +16,7 @@ function PanelSkeleton({ lines = 4 }: { lines?: number }) {
 
 export default function DashboardLoading() {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       {/* sidebar skeleton */}
       <aside className="hidden md:flex md:w-60 md:flex-col md:border-r md:border-border md:bg-surface md:fixed md:inset-y-0 md:left-0">
         <div className="flex h-14 items-center gap-2.5 px-4 border-b border-border">

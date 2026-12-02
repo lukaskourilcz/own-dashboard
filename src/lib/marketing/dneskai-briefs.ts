@@ -119,7 +119,7 @@ export function dneskaiFreeSlots(targetDate: string, taken: readonly string[], n
 export function assignDneskaiBriefSlots(briefs: ReadonlyArray<{ id: string; rank: number; scheduledAt: string | null }>, targetDate: string, taken: readonly string[], now: Date): Map<string, string | null> {
   const slots = dneskaiSlotAllocator(targetDate, [...taken, ...briefs.flatMap((brief) => brief.scheduledAt ? [brief.scheduledAt] : [])], now);
   const result = new Map<string, string | null>();
-  for (const brief of [...briefs].sort((a, b) => a.rank - b.rank)) {
+  for (const brief of briefs.toSorted((a, b) => a.rank - b.rank)) {
     if (brief.scheduledAt) { result.set(brief.id, brief.scheduledAt); continue; }
     const slot = slots.peek();
     if (slot) slots.take(slot);

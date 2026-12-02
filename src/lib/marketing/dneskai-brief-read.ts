@@ -41,7 +41,7 @@ export async function readDneskaiBriefs(db: Database, owner: string, project: st
     const brief = DneskaiBriefSchema.safeParse(row.brief);
     // The brief's evidence order is the chosen primary first; before the brief exists, the same source ranking.
     const order = brief.success ? brief.data.evidence.map((item) => item.candidateId) : rankDneskaiEventMembers(members).map((member) => member.id);
-    const ordered = [...members].sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
+    const ordered = members.toSorted((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
     const repeat = row.status === 'skipped' && row.code === 'collection-already-covered';
     return [{
       eventId: row.event_id, targetDate: row.target_date, status: row.status !== 'skipped' ? 'selected' : repeat ? 'duplicate' : 'held', reason: row.status === 'skipped' ? row.code : null,

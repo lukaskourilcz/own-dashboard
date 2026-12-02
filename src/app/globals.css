@@ -9,6 +9,8 @@
    are expressed exclusively through semantic tokens. */
 
 :root {
+  /* Native controls, scrollbars and form pickers follow the theme. */
+  color-scheme: light;
   /* surfaces */
   --background: #f3f4f6;
   --surface: #ffffff;
@@ -120,6 +122,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --primary-button: #dbe8fb;
   --background: #101214;
   --surface: #15181b;
@@ -240,6 +243,10 @@ html {
   font-feature-settings: "ss01", "ss03", "cv11";
 }
 
+/* Headings break into even lines; body copy avoids a lone last word. */
+h1, h2, h3, h4 { text-wrap: balance; }
+p, li, figcaption { text-wrap: pretty; }
+
 body {
   background: var(--background);
   color: var(--foreground);
@@ -255,7 +262,7 @@ body {
 }
 
 .mac-window {
-  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--background);
 }
 
@@ -332,7 +339,7 @@ body {
 @media (min-width: 768px) {
   .mac-desktop {
     box-sizing: border-box;
-    height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     padding: var(--desktop-padding-block) var(--desktop-padding-inline);
     background: var(--desktop-wallpaper);
@@ -353,7 +360,7 @@ body {
   }
 
   .mac-content-scroll {
-    height: calc(100vh - (var(--desktop-padding-block) * 2) - var(--toolbar-height));
+    height: calc(100dvh - (var(--desktop-padding-block) * 2) - var(--toolbar-height));
     overflow-y: auto;
     overscroll-behavior: contain;
   }

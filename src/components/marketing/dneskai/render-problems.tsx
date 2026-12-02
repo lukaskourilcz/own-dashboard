@@ -22,7 +22,7 @@ export function dneskaiFieldLabel(field: string | null | undefined, lang: Lang):
 export function DneskaiRenderProblems({ problems, lang, className, id }: { problems: readonly Problem[]; lang: Lang; className?: string; id?: string }) {
   const t = dneskaiWorkspace[lang];
   if (!problems.length) return null;
-  const ordered = [...problems].sort((a, b) => Number(b.blocking) - Number(a.blocking) || a.slide - b.slide);
+  const ordered = problems.toSorted((a, b) => Number(b.blocking) - Number(a.blocking) || a.slide - b.slide);
   return <section id={id} aria-label={t.card.renderProblems} className={cn('min-w-0 space-y-2', className)}>
     <h4 className="text-xs font-semibold">{t.card.renderProblems}</h4>
     <ul className="space-y-2">{ordered.slice(0, 20).map((problem, index) => {

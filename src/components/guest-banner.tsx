@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * than displacing anything, so the window chrome stays exactly as an owner sees
  * it — the tour shows the real product, and the strip explains the data.
  *
- * Fixed rather than in flow because `.mac-desktop` is a 100vh `overflow:
+ * Fixed rather than in flow because `.mac-desktop` is a 100dvh `overflow:
  * hidden` container on desktop; anything added to the flow would push the
  * window out of view. The 20 px graphite margin is too thin to hold the strip,
  * so it is offset past that margin and overlays the window instead.

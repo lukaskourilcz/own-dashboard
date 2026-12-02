@@ -83,7 +83,7 @@ export function groupApplicationsByColumn(
   savedPositions: SavedJobPosition[] = [],
 ): BoardGroups {
   const groups: BoardGroups = {
-    saved: [...savedPositions].sort(bySavedDesc),
+    saved: savedPositions.toSorted(bySavedDesc),
     applied: [],
     interviewing: [],
     offer: [],

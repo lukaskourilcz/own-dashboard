@@ -260,7 +260,7 @@ export function insertSlide(post: Pick<DneskaiWorkspacePost, 'brief' | 'deck'>, 
  * in a deck of the same length render to the same JPEG, so the Lab can keep showing the saved one.
  */
 export function dneskaiSlidePixelsKey(slide: DneskaiSlide): string {
-  const images = [...slide.images].sort((left, right) => left.slot < right.slot ? -1 : left.slot > right.slot ? 1 : 0)
+  const images = slide.images.toSorted((left, right) => left.slot < right.slot ? -1 : left.slot > right.slot ? 1 : 0)
     .map((image) => [image.slot, image.assetSha256, image.crop?.focal.x ?? null, image.crop?.focal.y ?? null, image.crop?.zoom ?? null, image.crop?.fit ?? null]);
   return JSON.stringify([slide.type, slide.variant ?? null, slide.headline.trim(), (slide.body ?? '').trim(), (slide.kicker ?? '').trim(), (slide.credit ?? '').trim(),
     (slide.sources ?? []).map((line) => line.trim()).filter(Boolean), images, slide.layout && Object.keys(slide.layout).length ? slide.layout : null]);
@@ -410,5 +410,5 @@ export function mediaFits(media: Pick<DneskaiBriefMedia, 'fullBleedCapable' | 'i
 /** The topic's pool in the order of the original posts: evidence order (primary first), then position. */
 export function orderedMediaPool(brief: NonNullable<DneskaiWorkspacePost['brief']>): DneskaiBriefMedia[] {
   const rank = new Map(brief.evidence.map((item, index) => [item.candidateId, index]));
-  return [...brief.media].sort((a, b) => (rank.get(a.candidateId) ?? 99) - (rank.get(b.candidateId) ?? 99) || a.position - b.position);
+  return brief.media.toSorted((a, b) => (rank.get(a.candidateId) ?? 99) - (rank.get(b.candidateId) ?? 99) || a.position - b.position);
 }

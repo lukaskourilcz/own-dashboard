@@ -195,5 +195,5 @@ export function eligibleFor(library: Library, context?: SurfaceContext): Eligibl
  * cannot invalidate a committed pack's receipt.
  */
 export function eligibleSetHash(ids: readonly string[]): string {
-  return createHash("sha256").update([...ids].sort().join("\n")).digest("hex");
+  return createHash("sha256").update(ids.toSorted().join("\n")).digest("hex");
 }

@@ -228,7 +228,7 @@ export function DevFinancePanel({ subscriptions, allocations, transactions, proj
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {[...summary.developmentSubscriptions].sort((a, b) => Number(isActive(b)) - Number(isActive(a)) || toMonthlyIn(b, displayCurrency) - toMonthlyIn(a, displayCurrency)).map((sub) => {
+                  {summary.developmentSubscriptions.toSorted((a, b) => Number(isActive(b)) - Number(isActive(a)) || toMonthlyIn(b, displayCurrency) - toMonthlyIn(a, displayCurrency)).map((sub) => {
                     const active = isActive(sub);
                     const confirmed = isAmountConfirmed(sub);
                     const shares = subscriptionShares(sub, allocations).filter((slice) => slice.projectId && projectById.has(slice.projectId));

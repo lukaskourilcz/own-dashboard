@@ -41,13 +41,13 @@ export default function LoginPage() {
 
   return (
     <MotionConfig reducedMotion="user">
-    <main className="relative min-h-screen overflow-hidden bg-background">
+    <main className="relative min-h-dvh overflow-hidden bg-background">
       <div aria-hidden className="operational-grid pointer-events-none absolute inset-0 opacity-70" />
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-        className="relative mx-auto grid min-h-screen w-full max-w-6xl items-stretch lg:grid-cols-[1.15fr_0.85fr]"
+        className="relative mx-auto grid min-h-dvh w-full max-w-6xl items-stretch lg:grid-cols-[1.15fr_0.85fr]"
       >
         <section data-brand-media-slot="login-hero" className="flex flex-col justify-between border-b border-border px-6 py-8 sm:px-10 sm:py-10 lg:border-b-0 lg:border-r lg:px-14 lg:py-14">
           <div className="flex items-center gap-3">

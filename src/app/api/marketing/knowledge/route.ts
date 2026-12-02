@@ -81,7 +81,7 @@ export async function POST(request: Request) {
     if (input.action === "prepare-analysis" && !input.consent) return fail(400, "knowledge-consent-and-review-required");
     const { data, error } = await db.from("marketing_knowledge_sources").select("*").eq("user_id", user.id).in("id", input.sourceIds).limit(50);
     if (error || !data || data.length !== new Set(input.sourceIds).size) return fail(404, "source-unavailable");
-    const ordered = [...data].sort((a, b) => String(a.shortcode).localeCompare(String(b.shortcode)));
+    const ordered = data.toSorted((a, b) => String(a.shortcode).localeCompare(String(b.shortcode)));
     const sources = ordered.map(knowledgeSourceFromRow);
     const model = process.env.MARKETING_CLAUDE_MODEL;
     if (sources.length !== 1) return fail(400, "knowledge-analysis-needs-one-source");

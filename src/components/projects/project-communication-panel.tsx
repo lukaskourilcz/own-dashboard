@@ -82,7 +82,7 @@ export function ProjectCommunicationPanel({ projectId, communications, setCommun
     setCommunications((prev) => prev.filter((row) => row.id !== item.id));
   }
 
-  const rows = [...communications].sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+  const rows = communications.toSorted((a, b) => b.occurred_at.localeCompare(a.occurred_at));
   return <div className="grid gap-4 xl:grid-cols-[minmax(17rem,0.75fr)_minmax(0,1.6fr)]">
     <Card><CardHeader><CardTitle>{p.addCommunication}</CardTitle></CardHeader><CardContent><form onSubmit={submit} className="space-y-3">
       <div className="space-y-1.5"><Label htmlFor="communication-date">{p.communicationDate}</Label><Input id="communication-date" type="datetime-local" value={form.occurredAt} onChange={(event) => setForm({ ...form, occurredAt: event.target.value })} /></div>

@@ -466,7 +466,7 @@ export function SubscriptionsPanel({
     // Always a detailed breakdown: every active service with its brand mark,
     // billing cadence, and cost (converted to the display currency), busiest
     // spend first. Cancelled subs sink to the bottom, dimmed.
-    const ordered = [...subs].sort((a, b) => {
+    const ordered = subs.toSorted((a, b) => {
       const act = Number(isActive(b)) - Number(isActive(a));
       if (act) return act;
       return toMonthlyIn(b, displayCurrency) - toMonthlyIn(a, displayCurrency);

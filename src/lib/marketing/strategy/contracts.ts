@@ -46,7 +46,7 @@ export function strategyComparison(read: StrategyRead, experiment: string, windo
   const posts = new Map(read.publications.map((p) => [p.id, p]));
   const groups = new Map<string, { channel: StrategyPublication['channel']; format: string; variant: 'A' | 'B'; rates: number[]; denominator: number }>();
   const seen = new Set<string>();
-  for (const row of [...read.results].sort((a, b) => b.observed_at.localeCompare(a.observed_at))) {
+  for (const row of read.results.toSorted((a, b) => b.observed_at.localeCompare(a.observed_at))) {
     const post = posts.get(row.publication_id);
     if (!post || row.experiment !== experiment || strategyAgeWindow(row.published_at, row.observed_at) !== window) continue;
     if ((experiment === 'hook' && post.channel !== 'instagram') || (experiment === 'threads' && post.channel !== 'threads') || (experiment === 'story' && post.channel !== 'story')) continue;

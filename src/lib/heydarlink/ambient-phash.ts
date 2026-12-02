@@ -41,7 +41,7 @@ export async function ambientPhash(image: Uint8Array | Buffer): Promise<string> 
       block.push(sum);
     }
   }
-  const sorted = [...block].sort((a, b) => a - b);
+  const sorted = block.toSorted((a, b) => a - b);
   const median = (sorted[31]! + sorted[32]!) / 2;
   let bits = BigInt(0);
   for (const value of block) bits = (bits << BigInt(1)) | BigInt(value > median ? 1 : 0);

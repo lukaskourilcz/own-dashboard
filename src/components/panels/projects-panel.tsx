@@ -578,7 +578,7 @@ function ProjectsListPanel({
   // it), with created_at as a stable tie-breaker for equal orders.
   const ordered = useMemo(
     () =>
-      [...projects].sort(
+      projects.toSorted(
         (a, b) =>
           a.sort_order - b.sort_order ||
           a.created_at.localeCompare(b.created_at),

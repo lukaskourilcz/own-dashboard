@@ -74,7 +74,7 @@ export function dneskaiSeriesNumbers(slots: ReadonlyArray<{ id: string; date: st
   const numbers = new Map<string, number>();
   const counts = new Map<DneskaiSeries, number>();
   const live = slots.filter((slot) => slot.status !== 'skipped' && slot.status !== 'failed');
-  const ordered = [...live].sort((a, b) => Number(b.status === 'published') - Number(a.status === 'published') || `${a.date} ${a.local_time}`.localeCompare(`${b.date} ${b.local_time}`));
+  const ordered = live.toSorted((a, b) => Number(b.status === 'published') - Number(a.status === 'published') || `${a.date} ${a.local_time}`.localeCompare(`${b.date} ${b.local_time}`));
   for (const slot of ordered) {
     const next = (counts.get(slot.series) ?? 0) + 1;
     counts.set(slot.series, next);

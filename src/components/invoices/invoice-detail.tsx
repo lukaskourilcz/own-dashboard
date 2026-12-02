@@ -53,7 +53,7 @@ export function InvoiceDetail({
 }) {
   const t = useDict();
   const isVatPayer = invoice.supplier_is_vat_payer;
-  const sorted = [...items].sort((a, b) => a.position - b.position);
+  const sorted = items.toSorted((a, b) => a.position - b.position);
   const parsed = sorted.map((it) => ({
     quantity: Number(it.quantity) || 0,
     unit_price: Number(it.unit_price) || 0,

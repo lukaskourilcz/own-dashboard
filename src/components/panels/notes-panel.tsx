@@ -175,7 +175,7 @@ export function NotesPanel({ notes: allNotes, setNotes, projects, projectId, emb
   // desc. sort_order was backfilled from updated_at, so first render matches
   // the previous "most recently edited" feel.
   const { pinned, unpinned } = useMemo(() => {
-    const sorted = [...notes].sort(
+    const sorted = notes.toSorted(
       (a, b) => (b.sort_order ?? 0) - (a.sort_order ?? 0),
     );
     return {
