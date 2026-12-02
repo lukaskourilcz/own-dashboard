@@ -361,7 +361,7 @@ async function briefProfile(input: z.infer<typeof GenerationInputSchema>, source
       const assembled = assembleDneskaiCaption(parsed.data, offer, keyword);
       if ("issue" in assembled) issues.push(assembled.issue);
       // Plain language (2 December 2026) is a soft gate: it sends a draft back once, and the last attempt passes with it.
-      if (!context.finalAttempt) issues.push(...dneskaiPlainLanguageIssues(parsed.data, input.education ? "education" : "news"));
+      if (!context.finalAttempt) issues.push(...dneskaiPlainLanguageIssues(parsed.data));
       if (issues.length || !("caption" in assembled)) return fail(issues);
       let deck: DneskaiDeck;
       try { deck = buildDneskaiDeck(parsed.data, offer); }

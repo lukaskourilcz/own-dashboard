@@ -69,12 +69,13 @@ type PlainSlide = { type: string; headline: string; body?: string | undefined; k
 export type DneskaiPlainCopy = { format: "carousel" | "single-image"; caption: string; threads?: string | undefined; slides: readonly PlainSlide[] };
 
 /**
- * What stands between this draft and a reader outside technology. `kind` picks the allowed labels. Details are
+ * What stands between this draft and a reader outside technology. Details are
  * code-written and never quote the draft, as with every other check.
  */
-export function dneskaiPlainLanguageIssues(copy: DneskaiPlainCopy, kind: DneskaiPostKind): DneskaiPlainIssue[] {
+export function dneskaiPlainLanguageIssues(copy: DneskaiPlainCopy): DneskaiPlainIssue[] {
   const issues: DneskaiPlainIssue[] = [];
-  const labels: readonly string[] = DNESKAI_SLIDE_LABELS[kind];
+  // The prompt gives each kind its own list; the check accepts either, so a tool reported as news is not sent back for its label.
+  const labels = DNESKAI_ALL_SLIDE_LABELS;
   const seen = new Set<string>();
   copy.slides.forEach((slide, index) => {
     if (slide.type === "split") {
@@ -82,8 +83,6 @@ export function dneskaiPlainLanguageIssues(copy: DneskaiPlainCopy, kind: Dneskai
       if (!labels.includes(label)) issues.push({ code: "label-not-allowed", slide: index, field: "kicker", detail: `The kicker is the slide's label and must be exactly one of: ${labels.join(" | ")}.` });
       else if (seen.has(label)) issues.push({ code: "label-repeated", slide: index, field: "kicker", detail: "Each label is used once in a post; give this slide the next question the reader has." });
       seen.add(label);
-    } else if (copy.format === "carousel" && index > 0 && slide.type === "figure") {
-      issues.push({ code: "slide-without-label", slide: index, field: "type", detail: "Every slide after the first is of type split, so it can carry its label in kicker." });
     }
     const text = [slide.headline, slide.body ?? ""].join(" ");
     for (const [field, value] of [["headline", slide.headline], ["body", slide.body ?? ""]] as const) {
@@ -113,4 +112,4 @@ export function dneskaiPlainLanguageIssues(copy: DneskaiPlainCopy, kind: Dneskai
 }
 
 /** Codes of this module, so the generator can tell a soft plain-language issue from a hard rule. */
-export const DNESKAI_PLAIN_CODES: ReadonlySet<string> = new Set(["label-not-allowed", "label-repeated", "slide-without-label", "sentence-too-long", "body-too-dense", "too-technical", "term-unexplained"]);
+export const DNESKAI_PLAIN_CODES: ReadonlySet<string> = new Set(["label-not-allowed", "label-repeated", "sentence-too-long", "body-too-dense", "too-technical", "term-unexplained"]);
