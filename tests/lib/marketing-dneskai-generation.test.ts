@@ -41,7 +41,7 @@ describe("marketing-copy/9 prompt (#116, #158, owner rules of 22 October 2026)",
   it("pins the prompt fingerprint and carries it in the prompt version", () => {
     // Any change to the rules, the Humanizer adaptation, the wire schema or the text limits changes this value on purpose.
     expect(MARKETING_BRIEF_PROMPT_VERSION).toBe("marketing-copy/9");
-    expect(MARKETING_BRIEF_PROMPT_FINGERPRINT).toBe("fdf7e0fb7ff3c86f43ec00f13b7d0389d53431b25c439e2bf3336d3fd17701d9");
+    expect(MARKETING_BRIEF_PROMPT_FINGERPRINT).toBe("51182c375274aec8eb2ee0d141f471e394f137481417afe6591f3a0152c7233f");
     expect(MARKETING_BRIEF_PROMPT_ID).toBe(`marketing-copy/9+${MARKETING_BRIEF_PROMPT_FINGERPRINT.slice(0, 12)}`);
   });
   it("asks for a factual cover hook and a matching first caption sentence, inside the truth rules (owner decision 1, option B)", () => {
@@ -198,11 +198,13 @@ describe("marketing-copy/9 schema", () => {
 describe("deterministic gates before render", () => {
   const codes = (copy: DneskaiCopy, offer = offerFor()) => validateDneskaiCopy(copy, offer).map((entry) => `${entry.slide ?? "-"}:${entry.code}`);
   it("accepts the valid answer", () => { expect(codes(validCopy(pictures))).toEqual([]); });
-  it("draws pictures only from the brief's media and uses each once", () => {
+  it("draws pictures only from the brief's media and shows one at most twice (2 December 2026)", () => {
     const copy = validCopy(pictures);
     copy.slides[1]!.images[0]!.assetSha256 = "f".repeat(64);
     copy.slides[3]!.images[0]!.assetSha256 = pictures.hero.sha256;
-    expect(codes(copy)).toEqual(["1:unknown-asset", "3:asset-repeated"]);
+    expect(codes(copy)).toEqual(["1:unknown-asset"]);
+    copy.slides[1]!.images[0]!.assetSha256 = pictures.hero.sha256;
+    expect(codes(copy)).toEqual(["3:asset-repeated"]);
   });
   it("puts only full-bleed pictures on a cover and only inset pictures in a frame", () => {
     const copy = validCopy(pictures);
@@ -269,10 +271,10 @@ describe("deterministic gates before render", () => {
     const textFourth = validCopy(pictures); textFourth.slides = [textFourth.slides[0]!, textFourth.slides[1]!, textFourth.slides[3]!, { ...textFourth.slides[2]! }];
     expect(codes(textFourth)).toContain("3:slide-needs-picture");
   });
-  it("lets the second slide show the only usable picture again, cropped closer, and nowhere else", () => {
+  it("lets a later slide show a picture again, cropped closer", () => {
     const copy = validCopy(pictures);
     copy.slides = [copy.slides[0]!, { ...copy.slides[1]!, images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }] }, copy.slides[2]!];
-    expect(codes(copy)).toContain("1:asset-repeated");
+    expect(codes(copy)).not.toContain("1:asset-repeated");
     const one = offerFor();
     one.rules.repeatSecondPicture = true;
     expect(codes(copy, one)).not.toContain("1:asset-repeated");
