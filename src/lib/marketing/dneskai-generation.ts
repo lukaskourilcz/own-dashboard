@@ -165,7 +165,7 @@ const SYSTEM_RULES = [
   DNESKAI_STYLE_RULES,
   "Register: natural Czech editorial prose, calm, direct and skeptical. Name the actor and the change. No hype, no clickbait, no exclamation marks, no rhetorical questions, no emoji, no markdown, no URLs, no hashtags in the title, caption or slides, no greetings and no call to follow or comment. Use Czech quotation marks „ “ and plain punctuation; no symbols such as ✓, →, • or ™, which the typefaces cannot draw. Never nest quotations and never use the low single quote ‚ or ‘ as a quotation mark; rephrase instead.",
   "Cover hook: the headline of the first slide (of the single slide in a single-image post) states the most concrete and surprising true fact of the story as a plain declarative sentence: a number, a date, a named actor or a precise change, exactly as strong as the evidence states it. The next slide or the caption backs it up from the evidence. Never a question, an exclamation, a teaser that withholds the subject, a superlative, \"first\" or \"breaking\" unless the evidence says so, or anything the evidence does not carry. Every other slide stays calm and plain.",
-  "Pictures: you cannot see them. Choose them only from media, by the exact assetSha256, using their evidence, credit, origin, position and size. Never describe what a picture shows. fullBleedCapable, insetCapable and singlePhotoCapable say which slides a picture and its credit fit. visionScore (0-10, when present) is how good a reviewer found the picture for this post: put the highest-scored fitting picture on the first slide. Use each picture at most once. Omit crop: the editor sets the focal point.",
+  "Pictures: you cannot see them. Choose them only from media, by the exact assetSha256, using their evidence, credit, origin, position and size. Never describe what a picture shows. fullBleedCapable, insetCapable and singlePhotoCapable say which slides a picture and its credit fit. visionScore (0-10, when present) is how good a reviewer found the picture for this post: put the highest-scored fitting picture on the first slide. Prefer a different picture on every slide; when the brief has fewer pictures than slides, a picture may appear on two slides, never three. Omit crop: the editor sets the focal point.",
   "Formats: a carousel has 4 to 7 slides you write and nothing else; there is no sources slide. A single-image post is exactly one slide of type single. Use only the formats the rules allow.",
   "Slide types, with character targets (the renderer refuses text that does not fit). No slide shows a picture credit or a page number; never write one.",
   `- cover-photo: the first slide of a carousel only. images: image-1, one picture with fullBleedCapable true, drawn to every edge. headline only, up to ${target(DNESKAI_TEXT_LIMITS["dneskai-cover-photo"].headline)}. No kicker, no body: the first slide carries its headline and nothing else.`,
@@ -421,7 +421,7 @@ export function validateDneskaiCopy(copy: DneskaiCopy, offer: DneskaiBriefOffer)
   if (!offer.rules.formats.includes(copy.format)) issues.push(issue("format-not-allowed", null, "format", `This brief allows only ${offer.rules.formats.join(" or ")}.`));
   if (copy.format === "single-image" && (copy.slides.length !== 1 || copy.slides[0]?.type !== "single")) issues.push(issue("single-image-shape", null, "slides", "A single-image post is exactly one slide of type single."));
   if (copy.format === "carousel" && copy.slides.some((slide) => slide.type === "single")) issues.push(issue("single-in-carousel", null, "slides", "Type single belongs only to a single-image post."));
-  const used = new Set<string>();
+  const used = new Set<string>(), usedTwice = new Set<string>();
   copy.slides.forEach((slide, index) => {
     const expected = slide.type === "cover-photo" || slide.type === "figure" || (slide.type === "single" && slide.variant === "photo") ? 1 : slide.type === "split" ? [1, 2] : 0;
     const counts = Array.isArray(expected) ? expected : [expected];
@@ -434,8 +434,11 @@ export function validateDneskaiCopy(copy: DneskaiCopy, offer: DneskaiBriefOffer)
       const offered = media.get(image.assetSha256);
       if (!offered) { issues.push(issue("unknown-asset", index, image.slot, "This assetSha256 is not one of the offered media.")); continue; }
       // With one usable picture the second slide shows it again, closer (owner, 8 November 2026); nowhere else.
-      const repeatAllowed = copy.format === "carousel" && index === 1 && offer.rules.repeatSecondPicture;
-      if (used.has(image.assetSha256) && !repeatAllowed) issues.push(issue("asset-repeated", index, image.slot, "This picture is already used on an earlier slide."));
+      // Since 2 December 2026 any later slide may show a picture a second time (code crops it closer): every slide
+      // carries a photograph and a labelled post has more slides than most briefs have pictures. Never a third time.
+      const repeatAllowed = copy.format === "carousel" && ((index === 1 && offer.rules.repeatSecondPicture) || !usedTwice.has(image.assetSha256));
+      if (used.has(image.assetSha256) && !repeatAllowed) issues.push(issue("asset-repeated", index, image.slot, "This picture is already used twice; choose another or write fewer slides."));
+      if (used.has(image.assetSha256)) usedTwice.add(image.assetSha256);
       used.add(image.assetSha256);
       if (slide.type === "single") { if (!offered.singlePhotoCapable) issues.push(issue("picture-not-single-photo", index, image.slot, "A single photo slide needs a picture with singlePhotoCapable true.")); }
       else if (slide.type === "cover-photo") { if (!offered.fullBleedCapable) issues.push(issue("picture-not-full-bleed", index, image.slot, "A cover-photo slide needs a picture with fullBleedCapable true.")); }
