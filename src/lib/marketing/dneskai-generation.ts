@@ -353,6 +353,8 @@ export function normalizeDneskaiCopy(value: unknown): unknown {
     const slide = { ...(entry as Record<string, unknown>) };
     for (const field of ["body", "kicker", "variant"]) if (slide[field] === null || (typeof slide[field] === "string" && !(slide[field] as string).trim())) delete slide[field];
     if (Array.isArray(slide.images)) slide.images = slide.images.toSorted((left, right) => String((left as { slot?: unknown })?.slot) < String((right as { slot?: unknown })?.slot) ? -1 : 1);
+    // A variant on a slide type that takes none is dropped, not sent back: it draws nothing and cost a whole attempt (2 December 2026).
+    if (slide.type !== "statement" && slide.type !== "single") delete slide.variant;
     if (slide.type === "single" && slide.variant === undefined) slide.variant = Array.isArray(slide.images) && slide.images.length ? "photo" : "type";
     return slide;
   }) };
