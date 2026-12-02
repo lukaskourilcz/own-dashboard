@@ -346,6 +346,9 @@ export function Sidebar({
             <img
               src={user.avatar_url}
               alt=""
+              width={28}
+              height={28}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="h-7 w-7 rounded-full bg-white/10 object-cover"
             />
