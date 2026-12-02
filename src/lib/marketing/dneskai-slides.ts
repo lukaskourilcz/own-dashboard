@@ -121,6 +121,8 @@ export const DneskaiDeckSchema = z.strictObject({
   emphasis: DneskaiEmphasisSchema.optional(),
   /** The post's Threads topic as people write the name (owner, 8 November 2026): `FioBanka`, `OpenAI`. */
   topic: z.string().regex(/^[\p{L}\p{N}_]{1,50}$/u).optional(),
+  /** The post's own Threads text (`marketing-copy/9`, 2 December 2026); absent: Threads takes the caption's first paragraph. */
+  threads: z.string().min(1).max(500).optional(),
   slides: z.array(DneskaiSlideSchema).min(1).max(10),
 }).superRefine((deck, context) => {
   if (deck.format === "single-image" && (deck.slides.length !== 1 || deck.slides[0]?.type !== "single")) {

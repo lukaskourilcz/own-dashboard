@@ -8,6 +8,8 @@ import { DNESKAI_TEXT_LIMITS, dneskaiTemplateId, type DneskaiTemplateId } from "
 import { marketingHumanizerInstructions } from "./humanizer";
 import { dneskaiKeywordLine, dneskaiTopicName } from "./dneskai-caption";
 import { dneskaiEmphasisFor } from "./dneskai-palette";
+import { THREADS_TEXT_MAX } from "./dneskai-threads";
+import { DNESKAI_PLAIN_BODY_CHARS, DNESKAI_PLAIN_BODY_SENTENCES, DNESKAI_PLAIN_SENTENCE_WORDS, DNESKAI_SLIDE_LABELS } from "./dneskai-plain-language";
 
 /**
  * Generation v5 for DNESKAi (#116): one structured Claude call turns a research brief (#115) into the
@@ -19,7 +21,9 @@ import { dneskaiEmphasisFor } from "./dneskai-palette";
  * given is checked here before anything is rendered, and the studio's own gate (`validateDneskaiDeck`)
  * then decides whether the words fit. This module has no I/O; `generation.ts` runs the call.
  */
-export const MARKETING_BRIEF_PROMPT_VERSION = "marketing-copy/8";
+/** What the prompt asks of a labelled slide's headline and of the Threads text; the templates and Threads hold more. */
+const PLAIN_HEADLINE = 90, THREADS_TARGET = 300;
+export const MARKETING_BRIEF_PROMPT_VERSION = "marketing-copy/9";
 /** The `templateVersion` of a DNESKAi deck job and revision: the vendored studio renderer it targets. */
 export const DNESKAI_DECK_TEMPLATE_VERSION = DNESKAI_RENDERER_VERSION;
 /** A carousel carries at most this many slides, all written by the model; no sources slide is appended. */
@@ -102,6 +106,8 @@ export const DneskaiCopySchema = z.strictObject({
   title: z.string().min(1).max(160),
   caption: z.string().min(1).max(1500),
   hashtags: z.array(z.string().min(1).max(40)).max(DNESKAI_HASHTAG_LIMIT),
+  /** The post as Threads tells it (`marketing-copy/9`): its own short text, not a cut of the caption. */
+  threads: z.string().min(1).max(THREADS_TEXT_MAX).optional(),
   /** The main name as people write it, stored as deck metadata. */
   topic: z.string().min(1).max(60).optional(),
   format: z.enum(["carousel", "single-image"]),
@@ -139,6 +145,7 @@ export function dneskaiEducationCopyWireSchema(): Record<string, unknown> {
  */
 export const DNESKAI_STYLE_RULES = [
   "House style (CzechCrunch-like Czech tech journalism):",
+  "- Reader: a curious adult who does not work in technology (a teacher, an accountant, a shop owner). They are smart and busy and do not know the trade's words. Write so they understand every sentence on first reading, and so an expert finds nothing wrong or childish in it. Say what a thing does for a person before, or instead of, what it is called.",
   "- Tone: calm, neutral newsroom Czech with a light conversational edge („pro představu“, „jde o to, že“, „prý“ for a second-hand claim); no slang, no verdicts of your own. Irony and surprise come from putting facts side by side (the plan against the result, the promise against the number), never from adjectives. A strong claim belongs to its named actor („podle Mety“, „OpenAI tvrdí“).",
   "- Cover headline in two beats when it fits: first a concrete, human or surprising hook, then after a full stop the plain news with the actor and a number („Startup psalo pět lidí. Teď ho kupuje Meta.“). Still a statement, never a question.",
   "- Caption opening: sentence one says what happened, who did it and how much; sentence two says why it matters to the reader, firms or the market. Background comes after the hook, not before it.",
@@ -162,15 +169,18 @@ const SYSTEM_RULES = [
   "Formats: a carousel has 4 to 7 slides you write and nothing else; there is no sources slide. A single-image post is exactly one slide of type single. Use only the formats the rules allow.",
   "Slide types, with character targets (the renderer refuses text that does not fit). No slide shows a picture credit or a page number; never write one.",
   `- cover-photo: the first slide of a carousel only. images: image-1, one picture with fullBleedCapable true, drawn to every edge. headline only, up to ${target(DNESKAI_TEXT_LIMITS["dneskai-cover-photo"].headline)}. No kicker, no body: the first slide carries its headline and nothing else.`,
-  `- figure: images: image-1, one picture with insetCapable true, framed. headline up to ${target(DNESKAI_TEXT_LIMITS["dneskai-figure"].headline)}; optional body up to ${target(DNESKAI_TEXT_LIMITS["dneskai-figure"].body)}. No kicker.`,
-  `- split: images: image-1 and optionally image-2, pictures with insetCapable true. Optional kicker up to ${target(DNESKAI_TEXT_LIMITS["dneskai-split"].kicker)}; headline up to ${target(DNESKAI_TEXT_LIMITS["dneskai-split"].headline)}; optional body up to ${target(DNESKAI_TEXT_LIMITS["dneskai-split"].body)} with one picture or ${target(DNESKAI_TEXT_LIMITS["dneskai-split-pair"].body)} with two.`,
+  "- figure: only as the first slide when rules.firstSlide says figure. Never after the first slide: a figure cannot carry a label.",
+  `- split: every slide after the first. images: image-1 and optionally image-2, pictures with insetCapable true. kicker: the slide's label, required, exactly one of the allowed labels below. headline: one plain sentence, up to ${PLAIN_HEADLINE} characters. body: optional, at most ${DNESKAI_PLAIN_BODY_SENTENCES} short sentences and ${DNESKAI_PLAIN_BODY_CHARS} characters; it adds the one detail the headline needs, never a second topic.`,
+  `Labels: each slide after the first answers one question of the reader and names it in kicker. A news post uses, in this order and each at most once: ${DNESKAI_SLIDE_LABELS.news.map((label) => `„${label}“`).join(", ")}. An education post (the turn carries education) uses: ${DNESKAI_SLIDE_LABELS.education.map((label) => `„${label}“`).join(", ")}. „Pojem“ is for the one term the post cannot avoid: the headline says what it is in everyday words. Leave out a label the evidence gives you nothing for; never pad. Write the label exactly, with no other text in kicker.`,
+  `Plain words: at most one technical term per slide (API, open-source, framework, token, prompt, benchmark, repozitář and the like), and only with its explanation on the same slide („…, tedy …“). Never list protocols, formats or file names. No sentence on a slide is longer than ${DNESKAI_PLAIN_SENTENCE_WORDS} words. The slide under „V praxi“ shows one concrete situation from everyday life or work in which the reader meets the thing; build it only from what the evidence states, with no invented numbers, names or results.`,
   "- statement: never use it. Every slide carries a photograph (owner rule, 9 November 2026).",
   `- single: the only slide of a single-image post, headline only. variant photo: image-1 with singlePhotoCapable true, headline up to ${target(DNESKAI_TEXT_LIMITS["dneskai-single-photo"].headline)}. variant type: no picture, headline up to ${target(DNESKAI_TEXT_LIMITS["dneskai-single-type"].headline)}. No kicker, no body.`,
   "Follow rules.firstSlide for the first carousel slide and rules.singleVariant for a single slide. Show pictures on at least rules.minimumPictureSlides carousel slides. Images use slots image-1, then image-2.",
-  "Carousel order: every slide you write carries a picture, the first two always from rules.picturedSlides. With fewer usable pictures than slides, show a picture again on a later slide as a figure; code crops it differently, and the plan may give a slide a fitting library photograph. With fewer than three usable pictures, write at most three slides. Code adds the closing slide after yours; never write one.",
+  "Carousel order: every slide you write carries a picture, the first two always from rules.picturedSlides. With fewer usable pictures than slides, show a picture again on a later slide; code crops it differently, and the plan may give a slide a fitting library photograph. With fewer than three usable pictures, write at most three slides. Code adds the closing slide after yours; never write one.",
   "In every headline, mark the one to three key words a reader must see first with double square brackets, like [[OpenAI]] or [[100 funkcí]]; never mark a whole headline. Marks never go in a body, kicker, alt text, caption or title.",
   "alt: one or two Czech sentences for a reader who cannot see the slide: what kind of slide it is, its message, and whose picture it carries, named from its credit, without describing the picture. Never repeat the headline as the alt text.",
-  `caption: Czech, 300 to 700 characters in two to four short paragraphs: what happened, why it matters, what comes next. Its first sentence, at most 125 characters, states the cover's fact in fuller form under the same rules as the cover hook. Code appends the hashtags; the caption names no source and no picture credit and carries no line saying a language model or AI wrote it. hashtags: 2 to 4 topic tags chosen for this post, the most specific first (product, company, field), Latin letters and digits only, lowercase, without #; for example umelainteligence, technologie, the company or the product, ceskarepublika when the news concerns Czechia and ekonomika when it is about business, markets or money; never ${[DNESKAI_BRAND_HASHTAG, ...DNESKAI_HASHTAG_BASE, ...DNESKAI_HASHTAG_BLOCKED].join(", ")}. Code writes #${DNESKAI_BRAND_HASHTAG} ${DNESKAI_HASHTAG_BASE.map((tag) => `#${tag}`).join(" ")} first, ${DNESKAI_HASHTAG_LIMIT} hashtags in all.`,
+  `caption: Czech, 300 to 700 characters in three short paragraphs, in the order of the slides: what happened, why it matters to the reader, what comes next. It may carry more detail than the slides, in the same plain words. Its first sentence, at most 125 characters, states the cover's fact in fuller form under the same rules as the cover hook. Code appends the hashtags; the caption names no source and no picture credit and carries no line saying a language model or AI wrote it. hashtags: 2 to 4 topic tags chosen for this post, the most specific first (product, company, field), Latin letters and digits only, lowercase, without #; for example umelainteligence, technologie, the company or the product, ceskarepublika when the news concerns Czechia and ekonomika when it is about business, markets or money; never ${[DNESKAI_BRAND_HASHTAG, ...DNESKAI_HASHTAG_BASE, ...DNESKAI_HASHTAG_BLOCKED].join(", ")}. Code writes #${DNESKAI_BRAND_HASHTAG} ${DNESKAI_HASHTAG_BASE.map((tag) => `#${tag}`).join(" ")} first, ${DNESKAI_HASHTAG_LIMIT} hashtags in all.`,
+  `threads: the same post told for Threads, written fresh rather than cut from the caption: one paragraph of two or three short sentences, ${THREADS_TARGET} characters at most. Sentence one is the fact in everyday words, the next says why it matters to the reader. Same truth rules as the caption; no hashtags, no technical term without its explanation, no question and no call to follow or comment.`,
   "title: a short internal working title for the editor.",
   "topic: the post's main subject as one proper name written the way people write it, capitalised, without spaces, dots or ampersands, at most 50 characters: the company, product or field the post is about (FioBanka, Alexa, OpenAI, GitHub, ClaudeCode).",
   `Local response limits remain mandatory: title 1-160 characters; caption 1-1500; headline 1-200; body 1-700; kicker 1-80; alt 1-200; at most ${DNESKAI_HASHTAG_LIMIT} hashtags; 1-${DNESKAI_MAX_CONTENT_SLIDES} slides; at most 2 images per slide.`,
@@ -465,7 +475,7 @@ export function validateDneskaiCopy(copy: DneskaiCopy, offer: DneskaiBriefOffer)
     }
   }
   const prose: { slide: number | null; field: string; value: string }[] = [
-    { slide: null, field: "title", value: copy.title }, { slide: null, field: "caption", value: copy.caption },
+    { slide: null, field: "title", value: copy.title }, { slide: null, field: "caption", value: copy.caption }, ...(copy.threads ? [{ slide: null, field: "threads", value: copy.threads }] : []),
     ...copy.slides.flatMap((slide, index) => (["headline", "body", "kicker", "alt"] as const).flatMap((field) => slide[field] ? [{ slide: index, field, value: slide[field]! }] : [])),
   ];
   for (const entry of prose) {
@@ -477,6 +487,7 @@ export function validateDneskaiCopy(copy: DneskaiCopy, offer: DneskaiBriefOffer)
     if (entry.field !== "title" && dneskaiTalksAboutSources(entry.value)) issues.push(issue("source-talk", entry.slide, entry.field, "Remove the sentence about sources, confirmation or verification; attribute the claim to its actor in the sentence instead."));
   }
   if (/(^|\s)#[\p{L}\p{N}]/u.test(copy.caption)) issues.push(issue("caption-hashtag", null, "caption", "Put hashtags only in the hashtags field."));
+  if (copy.threads && /(^|\s)#[\p{L}\p{N}]/u.test(copy.threads)) issues.push(issue("caption-hashtag", null, "threads", "The Threads text carries no hashtags."));
   return issues;
 }
 
@@ -595,7 +606,8 @@ export function buildDneskaiDeck(copy: DneskaiCopy, offer: DneskaiBriefOffer): D
   const closed = slides;
   // The key words take the colour of the post's place in the plan (owner request, 8 November 2026).
   const emphasis = dneskaiEmphasisFor(offer.brief.scheduledAt);
-  return DneskaiDeckSchema.parse({ schemaVersion: DNESKAI_SLIDES_VERSION, format: copy.format, kit, emphasis, ...(topic ? { topic } : {}), slides: closed });
+  const threads = copy.threads?.replace(/\s+/gu, " ").trim();
+  return DneskaiDeckSchema.parse({ schemaVersion: DNESKAI_SLIDES_VERSION, format: copy.format, kit, emphasis, ...(topic ? { topic } : {}), ...(threads ? { threads } : {}), slides: closed });
 }
 
 export { DNESKAI_AI_DISCLOSURE, dneskaiKeywordLine } from "./dneskai-caption";
