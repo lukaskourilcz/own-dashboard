@@ -9,6 +9,8 @@
    are expressed exclusively through semantic tokens. */
 
 :root {
+  /* Native controls, scrollbars and form pickers follow the theme. */
+  color-scheme: light;
   /* surfaces */
   --background: #f3f4f6;
   --surface: #ffffff;
@@ -120,6 +122,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --primary-button: #dbe8fb;
   --background: #101214;
   --surface: #15181b;
@@ -239,6 +242,10 @@ html {
   text-rendering: optimizeLegibility;
   font-feature-settings: "ss01", "ss03", "cv11";
 }
+
+/* Headings break into even lines; body copy avoids a lone last word. */
+h1, h2, h3, h4 { text-wrap: balance; }
+p, li, figcaption { text-wrap: pretty; }
 
 body {
   background: var(--background);
