@@ -37,12 +37,12 @@ const clean = vi.fn(async (): Promise<DneskaiSlideRenderProblem[]> => []);
 const admit = vi.fn(async (input: { attempt: number; maxCostUsd: number }) => { void input; });
 beforeEach(() => { vi.clearAllMocks(); });
 
-describe("marketing-copy/8 prompt (#116, #158, owner rules of 22 October 2026)", () => {
+describe("marketing-copy/9 prompt (#116, #158, owner rules of 22 October 2026)", () => {
   it("pins the prompt fingerprint and carries it in the prompt version", () => {
     // Any change to the rules, the Humanizer adaptation, the wire schema or the text limits changes this value on purpose.
-    expect(MARKETING_BRIEF_PROMPT_VERSION).toBe("marketing-copy/8");
-    expect(MARKETING_BRIEF_PROMPT_FINGERPRINT).toBe("e4cf73ae4364e0ab5263e05facbea141941ada0f57982fae067645dc18593aca");
-    expect(MARKETING_BRIEF_PROMPT_ID).toBe(`marketing-copy/8+${MARKETING_BRIEF_PROMPT_FINGERPRINT.slice(0, 12)}`);
+    expect(MARKETING_BRIEF_PROMPT_VERSION).toBe("marketing-copy/9");
+    expect(MARKETING_BRIEF_PROMPT_FINGERPRINT).toBe("fdf7e0fb7ff3c86f43ec00f13b7d0389d53431b25c439e2bf3336d3fd17701d9");
+    expect(MARKETING_BRIEF_PROMPT_ID).toBe(`marketing-copy/9+${MARKETING_BRIEF_PROMPT_FINGERPRINT.slice(0, 12)}`);
   });
   it("asks for a factual cover hook and a matching first caption sentence, inside the truth rules (owner decision 1, option B)", () => {
     for (const rule of ["Cover hook: the headline of the first slide", "most concrete and surprising true fact", "exactly as strong as the evidence states it", "Never a question, an exclamation, a teaser that withholds the subject",
@@ -125,7 +125,7 @@ describe("marketing-copy/8 prompt (#116, #158, owner rules of 22 October 2026)",
   });
 });
 
-describe("marketing-copy/8 schema", () => {
+describe("marketing-copy/9 schema", () => {
   it("sends the SDK-transformed schema: enums and limits as descriptions, no unsupported constraints", () => {
     const wire = dneskaiCopyWireSchema() as { properties: Record<string, Record<string, unknown>> & { slides: { items: { properties: Record<string, Record<string, unknown>> } } } };
     expect(wire.properties.slides.items.properties.type!.description).toBe('{enum: ["cover-photo","figure","split","statement","single"]}');
@@ -386,7 +386,7 @@ describe("deck assembly by code", () => {
     const deck = buildDneskaiDeck(copy, offerFor());
     expect(deck.slides[0]).toEqual({ type: "cover-photo", headline: copy.slides[0]!.headline, images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }], alt: copy.slides[0]!.alt });
     expect(deck.slides[1]).not.toHaveProperty("kicker");
-    expect(deck.slides[3]).toMatchObject({ kicker: "Na Instagramu" });
+    expect(deck.slides[3]).toMatchObject({ kicker: "V praxi" });
     // Every generated deck is drawn in one of the generation kits (owner decision, 8 November 2026).
     expect(DNESKAI_GENERATION_KITS).toContain(deck.kit);
     const single: DneskaiCopy = { ...validCopy(pictures), format: "single-image", slides: [{ type: "single", variant: "photo", headline: " Lightroom otevře zavřené oči ", body: "Zdarma jsou 2 použití.", kicker: "Nástroj",

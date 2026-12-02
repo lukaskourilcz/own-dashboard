@@ -48,10 +48,15 @@ export function dneskaiThreadsTwin(instagram: ContentRevision, account: DneskaiT
   void _engagement; void _audio; void _collaborators;
   const images = instagram.assets.filter((asset) => asset.mimeType === 'image/jpeg');
   if (!images.length || images.length !== instagram.assets.length) throw new Error('threads-twin-assets-invalid');
+  // A series post opens with its label and number on Threads too („Slovník AI #3“).
+  const series = instagram.deck?.slides[0]?.series;
+  const written = instagram.deck?.threads ? stripThreadsHashtags(instagram.deck.threads) : '';
+  const own = written ? shorten(series ? `${series}\n${written}` : written, THREADS_TEXT_MAX) : '';
   return parseContentRevision({
     ...rest,
     account: { id: account.remote_account_id, platform: 'threads', handle: account.handle.replace(/^@/, '') },
-    caption: dneskaiThreadsText(instagram.caption) || stripThreadsHashtags(instagram.title),
+    // `marketing-copy/9`: the post's own Threads text; older posts fall back to the caption's first paragraph.
+    caption: own || dneskaiThreadsText(instagram.caption) || stripThreadsHashtags(instagram.title),
     format: images.length >= 2 ? 'carousel' : 'post',
     scheduledAt,
   });

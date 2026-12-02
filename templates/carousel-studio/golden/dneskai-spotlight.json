@@ -4,7 +4,7 @@
     "width": 1080,
     "height": 1350
   },
-  "updatedAt": "2026-11-09",
+  "updatedAt": "2026-12-02",
   "entries": [
     {
       "name": "cover-photo",
@@ -28,13 +28,13 @@
       "name": "split",
       "templateId": "dneskai-spotlight-split",
       "version": "1.1.0",
-      "pngHash": "3e0e80b00ff92d5c199d1a90c8ce0c7ea57ad67f113dcc8a75a5af5f557bff69"
+      "pngHash": "6f011a92f0fcab225591e03eba1fc8a615879c4e1f1bf913354722b0a8ab8ca2"
     },
     {
       "name": "split-pair",
       "templateId": "dneskai-spotlight-split-pair",
       "version": "1.1.0",
-      "pngHash": "b56a192e302839058c4bbe6ee6e9d77ae973a9f6b4d846c06ef3d4aabb773e46"
+      "pngHash": "b81a7975506a3eff632c8e71d9265e8ef82777aa25de962d245bb0476e90b18e"
     },
     {
       "name": "statement",

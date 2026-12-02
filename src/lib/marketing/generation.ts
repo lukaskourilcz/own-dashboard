@@ -19,6 +19,7 @@ import {
    normalizeDneskaiCopy, validateDneskaiCopy,
   type DneskaiBriefOffer, type DneskaiCopy, type DneskaiCopyIssue, type DneskaiEvidencePublishers,
 } from "./dneskai-generation";
+import { dneskaiPlainLanguageIssues } from "./dneskai-plain-language";
 
 export const MARKETING_PROMPT_VERSION = "marketing-copy/4";
 const COPY_VALIDATION_CODES = ["invalid-schema", "locale-mismatch", "unsafe-text", "unsupported-number", "model-code-forbidden", "unknown-evidence", "missing-evidence"] as const;
@@ -248,7 +249,7 @@ interface GenerationProfile<T> {
   outputSchema: Record<string, unknown>;
   /** Bytes the retry turn may add, reserved before the first call. A retry may use more only if it still fits the input budget. */
   feedbackReserveBytes: number;
-  evaluate(copy: unknown, context: { signal: AbortSignal; feedbackBytes: number; stopReason?: "max_tokens" | "refusal" }): Promise<AttemptOutcome<T>>;
+  evaluate(copy: unknown, context: { signal: AbortSignal; feedbackBytes: number; stopReason?: "max_tokens" | "refusal"; finalAttempt?: boolean }): Promise<AttemptOutcome<T>>;
   finish(value: T, traceId: string | null, usage: GeneratedMarketingDraft["usage"]): GeneratedMarketingDraft;
 }
 export type GenerationDependencies = {
@@ -359,6 +360,8 @@ async function briefProfile(input: z.infer<typeof GenerationInputSchema>, source
       if (replyMessage !== null) issues.push(...validateDneskaiReplyMessage(replyMessage, offer));
       const assembled = assembleDneskaiCaption(parsed.data, offer, keyword);
       if ("issue" in assembled) issues.push(assembled.issue);
+      // Plain language (2 December 2026) is a soft gate: it sends a draft back once, and the last attempt passes with it.
+      if (!context.finalAttempt) issues.push(...dneskaiPlainLanguageIssues(parsed.data));
       if (issues.length || !("caption" in assembled)) return fail(issues);
       let deck: DneskaiDeck;
       try { deck = buildDneskaiDeck(parsed.data, offer); }
@@ -480,7 +483,7 @@ export async function generateMarketingDraft(value: GenerationInput, dependencie
       report();
       if (result.usage.inputTokens > budget.maxInputTokens || result.usage.outputTokens > budget.maxOutputTokens || usage.estimatedCostUsd > budget.maxCostUsd) throw new MarketingGenerationError("provider-budget-exceeded");
       if (signal.aborted) throw new MarketingGenerationError("generation-timeout");
-      const outcome = await profile.evaluate(result.copy, { signal, feedbackBytes: budget.maxInputTokens - baseBytes, ...(result.stopReason ? { stopReason: result.stopReason } : {}) });
+      const outcome = await profile.evaluate(result.copy, { signal, feedbackBytes: budget.maxInputTokens - baseBytes, finalAttempt: attempt === budget.maxAttempts, ...(result.stopReason ? { stopReason: result.stopReason } : {}) });
       const issues = outcome.ok ? [] : outcome.issues;
       await diagnostic(() => trace?.stage({ name: "generation", attempt, latencyMs: Date.now() - startedAt, usage: result.usage!, costUsd: cost(result.usage!, model.pricing), issues }));
       if (!outcome.ok) {

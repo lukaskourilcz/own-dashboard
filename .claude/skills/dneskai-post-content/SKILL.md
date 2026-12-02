@@ -31,6 +31,10 @@ enforce them; a change that lets any of them through is a bug.
   usable picture: slide 2 shows it again, cropped closer.
 - **Style**: each post is drawn at random in Spotlight or Plakát (stored in the deck's `kit`; Video-first was dropped on 8 November 2026 and a queued Video-first post is redrawn). Key words of a
   headline are marked `[[like this]]`; Plakát and Video-first colour them, other kits drop the marks. Never a box behind the text.
+- **Labelled slides in plain words** (owner request, 2 December 2026): every slide after the first carries one fixed
+  label above its headline (`DNESKAI_SLIDE_LABELS`), at most two short sentences of body and at most one technical
+  term, explained on the slide. `src/lib/marketing/dneskai-plain-language.ts` checks it; `docs/dneskai-style-guide.md`
+  has the rules.
 - **No text about sources or verification.** No slide says where information comes from, which article,
   text or announcement states it, or whether it is confirmed or independently verified. Never "Zdrojem je
   oznámení samotného…", "Údaj pochází od firmy samotné", "nezávislé potvrzení chybí", "Z dostupného textu
@@ -43,7 +47,8 @@ enforce them; a change that lets any of them through is a bug.
 - No source list, no links, no picture credits.
 - It ends with the hashtags. **No AI disclosure line** ("Text připravil jazykový model…"): the owner removed it
   from every post on 8 November 2026; the publisher drops it from captions stored before that.
-- Threads uses the caption's first written paragraph without hashtags or a topic tag.
+- Threads uses the post's own Threads text (`deck.threads`, `marketing-copy/9`, 2 December 2026) without hashtags or a topic tag;
+  a post without one uses the caption's first written paragraph.
   The Instagram caption retains its hashtags.
 - **Only carousels and classic single-photo posts, never Reels** (owner, 8 November 2026).
 - **No call to comment or follow in model text.** The one allowed call is the keyword line, and code writes it
