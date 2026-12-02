@@ -374,7 +374,9 @@ export async function executeMarketingJob(db: Database, ownerId: string, jobId: 
     // No automatic replay; never persist provider response/credentials/exception text.
     const knownCode = pilotUnavailable ? "pilot-admission-unavailable" : knowledgeUnavailable ? "knowledge-reference-unavailable" : failure instanceof MarketingWorkerRuntimeError || failure instanceof MarketingGenerationError || failure instanceof MarketingRenderError || failure instanceof MarketingPilotError || failure instanceof MarketingTemplateApprovalError
       ? failure.code : failure instanceof Error && ["source-superseded", "template-superseded"].includes(failure.message) ? failure.message : "worker-execution-failed";
-    const failureResult = spent ? { schemaVersion: "marketing-job-failure/1", usage: spent } : null;
+    // The broken rules' codes (2 December 2026): four of five carousels failed that evening and nothing recorded why.
+    const brokenRules = failure instanceof MarketingGenerationError && failure.issues?.length ? { issues: failure.issues.filter((code) => /^[a-z0-9-]{1,64}$/.test(code)).slice(0, 30) } : {};
+    const failureResult = spent ? { schemaVersion: "marketing-job-failure/1", usage: spent, ...brokenRules } : null;
     const { data: finishedStatus, error: finishError } = await db.rpc("marketing_finish_job", { p_owner: ownerId, p_job: jobId, p_fence: fence, p_result: failureResult, p_error: knownCode });
     if (finishError || finishedStatus !== "failed") throw new MarketingWorkerRuntimeError("job-finish-reconciliation-required");
     // A refused DNESKAi deck says what to fix: the renderer's own bounded problems, never exception text.

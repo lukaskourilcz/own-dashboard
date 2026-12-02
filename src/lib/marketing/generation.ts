@@ -124,7 +124,8 @@ export type GeneratedMarketingDraft = {
   deck?: DneskaiDeck;
 };
 export class MarketingGenerationError extends Error {
-  constructor(public readonly code: string, public readonly providerFailure?: MarketingProviderFailure) { super(code); this.name = "MarketingGenerationError"; }
+  /** `issues`: the rule codes the drafts broke, code-written and bounded; stored with a failed job so a failure says why. */
+  constructor(public readonly code: string, public readonly providerFailure?: MarketingProviderFailure, public readonly issues?: readonly string[]) { super(code); this.name = "MarketingGenerationError"; }
 }
 /**
  * Where a deferred copy-validation retry continues (GEN-14): the attempts already made, their running usage,
@@ -508,7 +509,7 @@ export async function generateMarketingDraft(value: GenerationInput, dependencie
     const code = error instanceof MarketingGenerationError ? error.code : "generation-failed";
     // The trace keeps at most 30 issue codes.
     await diagnostic(() => trace?.finish({ status: "failed", revisionHash: null, usage, issues: [...[...failedValidationIssues].slice(0, 29), code] }));
-    throw new MarketingGenerationError(code, error instanceof MarketingGenerationError ? error.providerFailure : undefined);
+    throw new MarketingGenerationError(code, error instanceof MarketingGenerationError ? error.providerFailure : undefined, [...failedValidationIssues].slice(0, 30));
   }
 }
 

@@ -200,7 +200,7 @@ describe("the DNESKAi daily generation ceiling at the paid call", () => {
       .toEqual({ claimed: true, status: "failed", errorCode: "copy-validation-failed" });
     expect(rpc.mock.calls.filter(([name]) => name === "marketing_reserve_dneskai_generation")).toHaveLength(2);
     expect(rpc).toHaveBeenCalledWith("marketing_finish_job", expect.objectContaining({ p_error: "copy-validation-failed",
-      p_result: { schemaVersion: "marketing-job-failure/1", usage: { attempts: 2, inputTokens: 6200, outputTokens: 3000, estimatedCostUsd: 0.0424 } } }));
+      p_result: expect.objectContaining({ schemaVersion: "marketing-job-failure/1", usage: { attempts: 2, inputTokens: 6200, outputTokens: 3000, estimatedCostUsd: 0.0424 }, issues: expect.any(Array) }) }));
   }, 30000);
   it("leaves devShark jobs outside the DNESKAi ledger and hides a failed job's usage record from readers", async () => {
     const base = pendingMarketingTemplate("devshark");
@@ -274,7 +274,7 @@ describe("the copy-validation retry on the next tick (GEN-14)", () => {
     expect(provider.invoke).toHaveBeenCalledTimes(1);
     expect(jobs.update).not.toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledWith("marketing_finish_job", expect.objectContaining({ p_error: "copy-validation-failed",
-      p_result: { schemaVersion: "marketing-job-failure/1", usage: { attempts: 2, inputTokens: 6200, outputTokens: 3000, estimatedCostUsd: 0.0424 } } }));
+      p_result: expect.objectContaining({ schemaVersion: "marketing-job-failure/1", usage: { attempts: 2, inputTokens: 6200, outputTokens: 3000, estimatedCostUsd: 0.0424 }, issues: expect.any(Array) }) }));
   }, 30000);
   it("records the first attempt's usage when the second is refused before the call", async () => {
     const stored = { schemaVersion: "marketing-job-retry/1", resume: { attempt: 1, feedback: "\nTest-only feedback.", issues: ["image-unknown"], usage: { attempts: 1, inputTokens: 3000, outputTokens: 1500, estimatedCostUsd: 0.021 } } };
@@ -286,7 +286,7 @@ describe("the copy-validation retry on the next tick (GEN-14)", () => {
     expect(await executeMarketingJob(base.db, owner, jobId, { env, model: provider, refreshSource: vi.fn(async () => job().generation.source), loadDneskaiMedia, renderDneskaiDeck, deferRetry: true }))
       .toEqual({ claimed: true, status: "failed", errorCode: "dneskai-daily-generation-budget-exhausted" });
     expect(provider.invoke).not.toHaveBeenCalled();
-    expect(base.rpc).toHaveBeenCalledWith("marketing_finish_job", expect.objectContaining({ p_result: { schemaVersion: "marketing-job-failure/1", usage: stored.resume.usage } }));
+    expect(base.rpc).toHaveBeenCalledWith("marketing_finish_job", expect.objectContaining({ p_result: expect.objectContaining({ schemaVersion: "marketing-job-failure/1", usage: stored.resume.usage }) }));
   }, 30000);
   it("never retries a provider failure, deferred or not", async () => {
     const { db, rpc, jobs } = retryDatabase();
