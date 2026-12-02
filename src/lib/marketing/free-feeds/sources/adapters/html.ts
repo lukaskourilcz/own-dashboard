@@ -369,7 +369,7 @@ export async function fetchHtml(
   }
   if (items.length > 0) {
     // Newest first by listing date; equal or missing dates keep the publisher's listing order.
-    const ordered = [...items].sort((left, right) => (right.publishedAt ?? "").localeCompare(left.publishedAt ?? ""));
+    const ordered = items.toSorted((left, right) => (right.publishedAt ?? "").localeCompare(left.publishedAt ?? ""));
     return enrichArticles(ordered.slice(0, Math.max(source.maxItems, 1)), context);
   }
 

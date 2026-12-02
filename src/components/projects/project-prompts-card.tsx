@@ -34,7 +34,7 @@ export function ProjectPromptsCard({
   const t = useDict();
   const [copying, setCopying] = useState<Prompt | null>(null);
   const groups = groupPromptsByKind(
-    [...prompts].sort((a, b) =>
+    prompts.toSorted((a, b) =>
       Number(b.project_id === project.id) - Number(a.project_id === project.id) || a.name.localeCompare(b.name),
     ),
   );

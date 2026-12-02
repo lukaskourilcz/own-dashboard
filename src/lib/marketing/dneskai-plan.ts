@@ -205,7 +205,7 @@ const NEWS_LEAD_MS = 90 * 60_000;
 export function dneskaiNewsPlacement(topics: ReadonlyArray<{ id: string; date: string; rank: number }>, taken: ReadonlyArray<Pick<DneskaiPlanRow, 'date' | 'local_time'>>, now: Date): Array<{ topicId: string; date: string; time: string; instagram: boolean }> {
   const used = new Set(taken.map((slot) => `${slot.date} ${slot.local_time}`));
   const result: Array<{ topicId: string; date: string; time: string; instagram: boolean }> = [];
-  for (const topic of [...topics].sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank)) {
+  for (const topic of topics.toSorted((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank)) {
     // A series slot (19:00 Monday to Saturday from 16 November 2026) belongs to its series, not to the news.
     const time = DNESKAI_PLAN_NEWS_TIMES.find((candidate) => !used.has(`${topic.date} ${candidate}`) && !dneskaiSeriesSlot(topic.date, candidate) && Date.parse(pragueScheduledAt(topic.date, candidate)) >= now.getTime() + NEWS_LEAD_MS);
     if (!time) continue;
@@ -240,7 +240,7 @@ async function fillPlan(db: Database, owner: string, project: string, today: str
   const series = read(await db.from('marketing_dneskai_topics').select('id,evidence').eq('user_id', owner).eq('project_id', project).eq('kind', 'education').eq('status', 'approved')
     .is('evidence->>planDate', null).not('evidence->>series', 'is', null).order('approved_at', { ascending: true }).order('created_at', { ascending: true }).limit(200), 'plan-topics-unavailable') as Topic[];
   const order = (topic: Topic) => typeof topic.evidence?.seriesOrder === 'number' ? topic.evidence.seriesOrder : Number.MAX_SAFE_INTEGER;
-  const pairs = dneskaiSeriesAssignment(empty, [...[...series].sort((a, b) => order(a) - order(b)), ...plain], pragueDayAfter(today, DNESKAI_PLAN_HORIZON_DAYS));
+  const pairs = dneskaiSeriesAssignment(empty, [...series.toSorted((a, b) => order(a) - order(b)), ...plain], pragueDayAfter(today, DNESKAI_PLAN_HORIZON_DAYS));
   let filled = 0;
   for (const { slot, topic } of pairs) {
     const inserted = await db.from('marketing_dneskai_plan').insert({ user_id: owner, project_id: project, date: slot.date, local_time: slot.time, instagram: slot.instagram, threads: true, kind: 'education', topic_id: topic.id }).select('id');

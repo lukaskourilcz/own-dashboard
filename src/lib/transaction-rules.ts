@@ -439,7 +439,7 @@ const STAGE_ORDER: Record<RuleStage, number> = { pre: 0, default: 1, post: 2 };
  * id. Fully deterministic and free of any clock.
  */
 export function sortRules(rules: readonly TransactionRule[]): TransactionRule[] {
-  return [...rules].sort((a, b) => {
+  return rules.toSorted((a, b) => {
     const stage = STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage];
     if (stage !== 0) return stage;
     const specificity = ruleSpecificity(a) - ruleSpecificity(b);

@@ -163,7 +163,7 @@ export function applyDneskaiDeckEdit(deck: DneskaiDeck, value: DneskaiDeckEdit, 
       const allowed = inset ? ["image-1", "image-1,image-2"] : [slotKey(next.images)];
       if (!allowed.includes(slotKey(change.images)) || new Set(change.images.map((image) => image.slot)).size !== change.images.length) return fail("deck-edit-slots-changed");
       if (inset && new Set(change.images.map((image) => image.assetSha256)).size !== change.images.length) return fail("deck-edit-slots-changed");
-      next.images = inset ? [...change.images].sort((a, b) => a.slot.localeCompare(b.slot)).map((image) => structuredClone(image))
+      next.images = inset ? change.images.toSorted((a, b) => a.slot.localeCompare(b.slot)).map((image) => structuredClone(image))
         : next.images.map((image) => structuredClone(change.images!.find((candidate) => candidate.slot === image.slot)!));
     }
     if (shape) {

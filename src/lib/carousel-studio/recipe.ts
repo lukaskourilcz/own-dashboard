@@ -97,7 +97,7 @@ export function chooseFamily(
   history.forEach((entry, position) => {
     if (!lastUsed.has(entry.family)) lastUsed.set(entry.family, position);
   });
-  const ranked = [...pool].sort((left, right) => {
+  const ranked = pool.toSorted((left, right) => {
     const leftAge = lastUsed.get(left) ?? Number.POSITIVE_INFINITY;
     const rightAge = lastUsed.get(right) ?? Number.POSITIVE_INFINITY;
     if (leftAge !== rightAge) return rightAge - leftAge;

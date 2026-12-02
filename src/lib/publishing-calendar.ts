@@ -99,7 +99,7 @@ export const PUBLISHING_CONNECTED: PublishingCalendar["connected"] = { facebook:
 
 /** A post's versions in selector order. */
 export const orderedVersions = (post: Pick<PublishingPost, "versions">) =>
-  [...post.versions].sort((a, b) => PUBLISHING_CHANNELS.indexOf(a.channel) - PUBLISHING_CHANNELS.indexOf(b.channel));
+  post.versions.toSorted((a, b) => PUBLISHING_CHANNELS.indexOf(a.channel) - PUBLISHING_CHANNELS.indexOf(b.channel));
 
 /** Posts with a version on a network switched on, by day, in time order (brand breaks a tie). */
 export function publishingDays(calendar: Pick<PublishingCalendar, "days" | "posts">, networks: ReadonlySet<PublishingNetwork>): Array<{ date: string; posts: PublishingPost[] }> {

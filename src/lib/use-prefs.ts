@@ -229,7 +229,7 @@ export function sortByNavOrder<T extends { value: string }>(
 ): T[] {
   if (order.length === 0) return items;
   const idx = new Map(order.map((v, i) => [v, i]));
-  return [...items].sort(
+  return items.toSorted(
     (a, b) => (idx.get(a.value) ?? Infinity) - (idx.get(b.value) ?? Infinity),
   );
 }

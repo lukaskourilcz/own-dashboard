@@ -45,7 +45,7 @@ export function staleCompetitorCount(competitors: Pick<Competitor, "reviewed_at"
  * rather than in the list component so it is testable outside a client file.
  */
 export function sortCompetitors(list: Competitor[]): Competitor[] {
-  return [...list].sort((a, b) =>
+  return list.toSorted((a, b) =>
     (b.relevance_score ?? 0) - (a.relevance_score ?? 0)
     || a.sort_order - b.sort_order
     || a.name.localeCompare(b.name),

@@ -207,7 +207,7 @@ export const DNESKAI_MOVE_CLEARANCE_MINUTES = 60;
 export function dneskaiNextFreeSlot(input: { today: string; slots: readonly string[]; taken: readonly string[]; now: number }): string | null {
   const earliest = input.now + DNESKAI_MOVE_LEAD_MINUTES * 60_000;
   for (const date of [input.today, pragueDayAfter(input.today, 1)]) {
-    for (const time of [...input.slots].sort()) {
+    for (const time of input.slots.toSorted()) {
       let at: string;
       try { at = pragueScheduledAt(date, time); } catch { continue; }
       const ms = Date.parse(at);

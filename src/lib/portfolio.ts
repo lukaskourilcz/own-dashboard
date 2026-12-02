@@ -190,7 +190,7 @@ export function groupPortfolio(projects: Project[]): { category: PortfolioCatego
     else groups.set(category, [project]);
   };
   const registryOrder = new Map(PORTFOLIO.map((entry, index) => [entry.key, index]));
-  const ordered = [...projects].sort((a, b) => {
+  const ordered = projects.toSorted((a, b) => {
     const ia = registryOrder.get(portfolioEntryFor(a)?.key ?? "") ?? Number.MAX_SAFE_INTEGER;
     const ib = registryOrder.get(portfolioEntryFor(b)?.key ?? "") ?? Number.MAX_SAFE_INTEGER;
     return ia - ib || a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at);

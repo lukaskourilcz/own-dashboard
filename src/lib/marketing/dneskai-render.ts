@@ -229,7 +229,7 @@ export function dneskaiStudioInput(slide: DneskaiSlide, position: Position, imag
  * whitespace is a hit. The alt text is not drawn and is not part of the key.
  */
 export function dneskaiRenderKey(slide: DneskaiSlide, position: Position, encoder: { sharp: string; vips: string }, kit: DneskaiKitId = "editorial", emphasis?: string): string {
-  const images = [...slide.images].sort((left, right) => left.slot < right.slot ? -1 : left.slot > right.slot ? 1 : 0)
+  const images = slide.images.toSorted((left, right) => left.slot < right.slot ? -1 : left.slot > right.slot ? 1 : 0)
     .map((image) => ({ slot: image.slot, assetSha256: image.assetSha256, crop: image.crop ?? null }));
   return sha256(canonicalJson({
     schemaVersion: "dneskai-render-key/2",

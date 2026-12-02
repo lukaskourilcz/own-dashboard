@@ -249,7 +249,7 @@ export function PlansPanel({
 
   const timeline = useMemo(
     () =>
-      [...plans].sort((a, b) => {
+      plans.toSorted((a, b) => {
         if (!a.target_date && !b.target_date) return 0;
         if (!a.target_date) return 1;
         if (!b.target_date) return -1;

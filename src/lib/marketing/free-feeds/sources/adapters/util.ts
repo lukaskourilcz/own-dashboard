@@ -155,7 +155,7 @@ export async function fetchJson<T>(
 }
 
 export function newestFirst(items: readonly SourceItem[]): SourceItem[] {
-  return [...items].sort((left, right) =>
+  return items.toSorted((left, right) =>
     (right.publishedAt ?? right.fetchedAt).localeCompare(
       left.publishedAt ?? left.fetchedAt
     )

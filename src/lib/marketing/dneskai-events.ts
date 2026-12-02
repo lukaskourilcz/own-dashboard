@@ -298,7 +298,7 @@ export function dneskaiFinishEvents<T extends DneskaiEventInput>(events: readonl
   categoryOf: (event: DneskaiEvent<T>) => DneskaiEventCategory | null = () => null): Array<{ eventId: string; anchorId: string; memberIds: string[]; category?: DneskaiEventCategory }> {
   const latest = (event: DneskaiEvent<T>) => Math.max(...event.members.map((member) => Date.parse(member.fetchedAt)));
   const grouped = events.filter((event) => event.members.length > 1 && keep(event));
-  const kept = grouped.length > DNESKAI_FINISH_EVENT_LIMIT ? [...grouped].sort((a, b) => latest(b) - latest(a)).slice(0, DNESKAI_FINISH_EVENT_LIMIT) : grouped;
+  const kept = grouped.length > DNESKAI_FINISH_EVENT_LIMIT ? grouped.toSorted((a, b) => latest(b) - latest(a)).slice(0, DNESKAI_FINISH_EVENT_LIMIT) : grouped;
   return kept.map((event) => {
     const category = categoryOf(event);
     return { eventId: event.eventId, anchorId: event.anchorId, memberIds: event.members.slice(0, DNESKAI_FINISH_EVENT_MEMBER_LIMIT).map((member) => member.id), ...(category ? { category } : {}) };
@@ -344,7 +344,7 @@ export { dneskaiSourceTier };
  * newsroom before an aggregator, then more offerable pictures, then the newer report, then the id.
  */
 export function rankDneskaiEventMembers<T extends Pick<DneskaiCandidate, 'id' | 'sourceId' | 'publishedAt' | 'fetchedAt'>>(members: readonly T[], mediaCount: (id: string) => number = () => 0): T[] {
-  return [...members].sort((a, b) => dneskaiSourceTier(a.sourceId) - dneskaiSourceTier(b.sourceId)
+  return members.toSorted((a, b) => dneskaiSourceTier(a.sourceId) - dneskaiSourceTier(b.sourceId)
     || mediaCount(b.id) - mediaCount(a.id)
     || instant(b) - instant(a)
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
