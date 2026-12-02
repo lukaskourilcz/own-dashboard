@@ -7,7 +7,7 @@ import { SourceRefreshError,refreshMarketingSources,refreshSource } from './sour
 import { enqueueMarketingJob,executeMarketingJob } from './worker-runtime';
 import { trustedMarketingTemplate } from './template-registry';
 import { pragueScheduledAt } from './clock';
-import { CONTAINER_RETRY_CODE,deckReel,publishMarketingRevision,reconcileMarketingPublication,type MarketingPublishAccount,type PublisherState } from './publisher';
+import { CONTAINER_RETRY_CODE,MARKETING_PUBLISH_WINDOW_MS,deckReel,publishMarketingRevision,reconcileMarketingPublication,type MarketingPublishAccount,type PublisherState } from './publisher';
 import { resolveMetaPublisherConfig } from './meta-credentials';
 import { createDneskaiMediaLoader } from './dneskai-media';
 import { dneskaiReelsEnabled,findDneskaiReelForRevision,lastDneskaiReelAudio,requestDneskaiReelRender } from './dneskai-reel';
@@ -35,7 +35,7 @@ export async function prepareUpcomingDneskaiReels(db:Database,owner:string,origi
  if(!dneskaiReelsEnabled())return null;
  const now=Date.now();
  const {data,error}=await db.from('marketing_publications').select('revision_id,marketing_revisions!inner(brand,revision)').eq('user_id',owner).eq('status','queued')
-  .eq('marketing_revisions.brand','dneskai').eq('marketing_revisions.revision->>format','reel').gte('scheduled_at',new Date(now-15*60000).toISOString()).lte('scheduled_at',new Date(now+aheadMs).toISOString()).order('scheduled_at').limit(3);
+  .eq('marketing_revisions.brand','dneskai').eq('marketing_revisions.revision->>format','reel').gte('scheduled_at',new Date(now-MARKETING_PUBLISH_WINDOW_MS).toISOString()).lte('scheduled_at',new Date(now+aheadMs).toISOString()).order('scheduled_at').limit(3);
  if(error)return null;
  for(const row of data??[]){
   const state=await publishingState(db,owner,(row as {revision_id:string}).revision_id,false).catch(()=>null);
@@ -132,7 +132,7 @@ export async function executeOrchestratedMarketingJob(db:Database,owner:string,i
 /** `options.preflight` adds the read-only Meta checks to a dry run and stops before any container. */
 export async function publishDueMarketing(db:Database,owner:string,brand:MarketingBrand,dryRun=true,signal=AbortSignal.timeout(55000),publicationId?:string,options:{preflight?:boolean;origin?:string}={}){
  if(!dryRun&&(process.env.MARKETING_PUBLISH_ENABLED!=='true'||process.env[`MARKETING_${brand.toUpperCase()}_PUBLISH_ENABLED`]!=='true'))throw new Error('publishing-held');
- let dueQuery=db.from('marketing_publications').select('id,revision_id,marketing_revisions!inner(brand)').eq('user_id',owner).eq('marketing_revisions.brand',brand).eq('status','queued').lte('scheduled_at',new Date().toISOString()).gte('scheduled_at',new Date(Date.now()-15*60000).toISOString()).order('scheduled_at').limit(1);if(publicationId)dueQuery=dueQuery.eq('id',publicationId);
+ let dueQuery=db.from('marketing_publications').select('id,revision_id,marketing_revisions!inner(brand)').eq('user_id',owner).eq('marketing_revisions.brand',brand).eq('status','queued').lte('scheduled_at',new Date().toISOString()).gte('scheduled_at',new Date(Date.now()-MARKETING_PUBLISH_WINDOW_MS).toISOString()).order('scheduled_at').limit(1);if(publicationId)dueQuery=dueQuery.eq('id',publicationId);
  const {data:due,error}=await dueQuery;
  if(error)throw new Error('publication-state-unavailable');
  // Recheck live producer before a claim; an unavailable source creates no send.

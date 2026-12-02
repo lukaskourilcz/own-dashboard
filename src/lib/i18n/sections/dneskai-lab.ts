@@ -194,6 +194,8 @@ const en = {
     readyBody: (count: number, time: string) => count === 1 ? `1 post waits for approval. The first slot is at ${time}.` : `${count} posts wait for approval. The first slot is at ${time}.`,
     soonTitle: (time: string) => `DNESKAi: the ${time} post is not approved yet`,
     soonBody: 'Approve it within the hour or it misses its slot. A missed post can be moved to the next free slot and approved again.',
+    silentTitle: 'DNESKAi: no post went out today',
+    silentBody: 'By 18:00 nothing was published on Instagram. A task for an agent is in the backlog; check the plan for today and tomorrow.',
   },
   shortcuts: {
     title: 'Keyboard shortcuts',
@@ -461,6 +463,8 @@ const cs: typeof en = {
     readyBody: (count: number, time: string) => count === 1 ? `Na schválení čeká 1 příspěvek. První čas je v ${time}.` : `Na schválení čeká příspěvků: ${count}. První čas je v ${time}.`,
     soonTitle: (time: string) => `DNESKAi: příspěvek na ${time} ještě není schválený`,
     soonBody: 'Schvalte ho do hodiny, jinak propadne jeho čas. Propadlý příspěvek jde přesunout na další volný čas a znovu schválit.',
+    silentTitle: 'DNESKAi: dnes nevyšel žádný příspěvek',
+    silentBody: 'Do 18:00 nevyšlo na Instagramu nic. V backlogu je úkol pro agenta. Zkontrolujte plán na dnešek a zítřek.',
   },
   shortcuts: {
     title: 'Klávesové zkratky',
