@@ -51,6 +51,41 @@ export function dneskaiReminderText(reminder: DneskaiReminder, lang: 'en' | 'cs'
     : { title: t.soonTitle(prague(reminder.scheduledAt)), body: t.soonBody };
 }
 
+/** From this Prague hour a day with no published Instagram post is reported. */
+export const DNESKAI_SILENT_DAY_HOUR = 18;
+const pragueHour = (now: Date) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Prague', hour: '2-digit', hourCycle: 'h23' }).format(now));
+
+/**
+ * The silent-day alert (2 December 2026). The pipeline once stood still for nineteen days and told nobody. From 18:00
+ * Prague, a day on which `@dneskai` published no Instagram post is reported once: an in-app notification, and a
+ * backlog task marked ready for an agent, which every Claude session on the owner's laptop reads when it starts.
+ * Returns true when it wrote the alert. Pure reads apart from that one write; a failure is the caller's to swallow.
+ */
+export async function sendDneskaiSilentDayAlert(db: Admin, owner: string, project: string, now: Date): Promise<boolean> {
+  if (pragueHour(now) < DNESKAI_SILENT_DAY_HOUR) return false;
+  const today = pragueMarketingDate(now);
+  const key = `silent-day:${today}`;
+  const { data: sent, error: sentError } = await db.from('notifications').select('id').eq('user_id', owner).eq('source_type', DNESKAI_REMINDER_SOURCE).eq('source_id', key).limit(1);
+  if (sentError) throw new Error('reminder-state-unavailable');
+  if (sent?.length) return false;
+  // Twenty hours back covers the whole Prague day at 18:00 and later; the date check below keeps yesterday's posts out.
+  const { data: published, error } = await db.from('marketing_publications').select('scheduled_at,marketing_revisions!inner(brand,revision)').eq('user_id', owner).eq('platform', 'instagram').eq('status', 'published')
+    .eq('marketing_revisions.brand', 'dneskai').gte('scheduled_at', new Date(now.getTime() - 20 * 3_600_000).toISOString()).limit(20);
+  if (error) throw new Error('reminder-state-unavailable');
+  const posts = ((published ?? []) as unknown as Array<{ scheduled_at: string; marketing_revisions: { revision: { format?: string } | null } | null }>)
+    .filter((row) => pragueDate(row.scheduled_at) === today && row.marketing_revisions?.revision?.format !== 'story');
+  if (posts.length) return false;
+  const { data: preference } = await db.from('user_preferences').select('language').eq('user_id', owner).maybeSingle();
+  const t = dneskaiLab[(preference as { language?: unknown } | null)?.language === 'en' ? 'en' : 'cs'].reminder;
+  const { error: insertError } = await db.from('notifications').insert({ user_id: owner, kind: DNESKAI_REMINDER_KIND, source_type: DNESKAI_REMINDER_SOURCE, source_id: key,
+    title: t.silentTitle, body: t.silentBody, action_url: `/projects/${project}` });
+  if (insertError) throw new Error('reminder-write-failed');
+  // The backlog task is a second channel; the notification above already marks the day as reported.
+  await db.from('backlog_items').insert({ user_id: owner, project: 'DNESKAi', status: 'ready_for_agent', source: 'dneskai-silent-day', title: `DNESKAi ${today}: nevyšel žádný příspěvek na Instagramu`,
+    description: 'Do 18:00 dnes nevyšel na @dneskai žádný příspěvek. Zkontroluj marketing_ticks.errors, sloty dneška a zítřka v marketing_dneskai_plan bez příspěvku, poslední marketing_jobs a marketing_publications. Postup a minulé příčiny jsou v docs/marketing-scheduling.md, část „Když DNESKAi mlčí“.' });
+  return true;
+}
+
 const RevisionRowSchema = z.object({ id: z.uuid(), status: z.string(), ready: z.boolean(), scheduled_at: z.string().nullable(), title: z.string().nullable() });
 
 /**
@@ -59,6 +94,8 @@ const RevisionRowSchema = z.object({ id: z.uuid(), status: z.string(), ready: z.
  */
 export async function sendDneskaiReviewReminders(db: Admin, owner: string, project: string, now: Date): Promise<{ due: number; sent: number }> {
   z.uuid().parse(owner); z.uuid().parse(project);
+  // The silent-day alert rides on this step; its failure never stops the review reminders.
+  await sendDneskaiSilentDayAlert(db, owner, project, now).catch(() => false);
   const { data, error } = await db.from('marketing_revisions').select('id,status,ready,scheduled_at:revision->>scheduledAt,title:revision->>title')
     .eq('user_id', owner).eq('brand', 'dneskai').eq('status', 'review').eq('ready', true).gte('created_at', new Date(now.getTime() - 7 * 86_400_000).toISOString()).limit(60);
   if (error) throw new Error('reminder-state-unavailable');

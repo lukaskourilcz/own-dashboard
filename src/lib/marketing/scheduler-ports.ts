@@ -11,7 +11,7 @@ import { executeMarketingJob } from "./worker-runtime";
 import { refreshSource } from "./source-refresh";
 import { dneskaiReelsEnabled } from "./dneskai-reel";
 import { prepareUpcomingDneskaiReels, publishDueMarketing, reconcileStoredMarketingPublication } from "./orchestrator";
-import { CONTAINER_RETRY_CODE } from "./publisher";
+import { CONTAINER_RETRY_CODE, MARKETING_PUBLISH_WINDOW_MS } from "./publisher";
 import { listMetaTokenMetadata, refreshInstagramToken, resolveMetaPublisherConfig, type MetaCredentialAccount } from "./meta-credentials";
 import { pragueMarketingDate } from "./weekly-planning";
 import { renewStoredRevisionAssetUrls } from "./asset-urls";
@@ -44,7 +44,7 @@ import { createClaudeTopicModel, dneskaiTopicModelConfiguration } from "./dneska
  */
 type Database = ReturnType<typeof createAdminClient>;
 type Environment = Record<string, string | undefined>;
-const DUE_WINDOW_MS = 15 * 60_000;
+const DUE_WINDOW_MS = MARKETING_PUBLISH_WINDOW_MS;
 const RunRowSchema = z.object({ id: z.uuid(), date: z.iso.date(), status: z.enum(["running", "complete", "partial", "held", "failed"]), collection_pilot_owner: z.uuid().nullable().optional() })
   .transform(({ collection_pilot_owner, ...run }) => ({ ...run, pilot: Boolean(collection_pilot_owner) }));
 

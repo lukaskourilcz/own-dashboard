@@ -6,6 +6,12 @@ import { dneskaiPublicText } from './dneskai-caption';
 import { dneskaiThreadsText, stripThreadsHashtags } from './dneskai-threads';
 
 export const MARKETING_SOURCE_MAX_AGE_MS = 15 * 60_000;
+/**
+ * How long after its slot a publication may still go out. 25 minutes since 2 December 2026 (was 15): one publication
+ * goes out per five-minute tick, so with an Instagram post, its Threads twin and a container retry due together the
+ * last one could miss a 15-minute window. `marketing_claim_due` holds the same interval in SQL.
+ */
+export const MARKETING_PUBLISH_WINDOW_MS = 25 * 60_000;
 export type MarketingPublishAccount = { id: string; user_id: string; brand: ContentRevision['brand']; platform: ContentRevision['account']['platform'];
   remote_account_id: string; handle: string; verified_at: string | null; enabled: boolean };
 export type MetaPublisherConfig = { enabled: boolean; apiVersion: string; apiVersionVerifiedAt: string;
@@ -124,7 +130,7 @@ export function publicationGate(state: PublisherState, config: MetaPublisherConf
     if (observed > now.getTime() + 60_000 || now.getTime() - observed > MARKETING_SOURCE_MAX_AGE_MS) return 'source-recheck-required';
   }
   if (Date.parse(revision.scheduledAt) > now.getTime()) return 'scheduled-time-not-due';
-  if (Date.parse(revision.scheduledAt) < now.getTime() - 15 * 60_000) return 'publish-window-expired';
+  if (Date.parse(revision.scheduledAt) < now.getTime() - MARKETING_PUBLISH_WINDOW_MS) return 'publish-window-expired';
   if (revision.assets.some(asset => !asset.alt.trim())) return 'asset-alt-required';
   if (revision.account.platform === 'threads' && !['thread', 'post', 'carousel', 'reel'].includes(revision.format)) return 'unsupported-format';
   if (revision.account.platform === 'instagram' && !['post', 'carousel', 'reel', 'story'].includes(revision.format)) return 'unsupported-format';
@@ -163,7 +169,7 @@ type ThreadsGraphStep = 'profile' | 'quota' | 'carousel-item' | 'container' | 's
  * Threads refusals of a carousel parent that clear on a later attempt (13 November 2026): 400/100/4279004 hit 5 of
  * about 30 production carousels between 10 and 12 November, after every child had read FINISHED, with the same
  * kind of slides and text that published at other slots. Nothing exists on Threads when the parent fails, so the
- * publisher forgets the children and the next tick builds them again; the 15-minute publish window bounds the tries.
+ * publisher forgets the children and the next tick builds them again; the publish window bounds the tries.
  */
 const THREADS_RETRYABLE_PARENT_FAILURES = new Set(['400-100-4279004']);
 const metaErrorNumber = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 999_999_999;
@@ -223,7 +229,8 @@ async function verifyRemoteAccount(input: PublishMarketingInput): Promise<string
   const fields = [instagramLogin ? 'id,user_id,username' : 'id,username', ...(story ? ['account_type'] : [])].join(',');
   let profile: Record<string, unknown>;
   try { profile = await graph(input, input.account.remote_account_id, 'GET', { fields }, 'profile'); }
-  catch (error) { if (story) return 'story-business-account-unverified'; throw error; }
+  // A passing fault (timeout, 5xx) is tried again on the next tick, not taken as proof the account cannot post stories.
+  catch (error) { if (story && !(error instanceof MetaFailure && error.transient)) return 'story-business-account-unverified'; throw error; }
   const identity = instagramLogin && typeof profile.user_id === 'string' ? profile.user_id : profile.id;
   if (identity !== input.account.remote_account_id || typeof profile.username !== 'string' || profile.username.toLowerCase() !== normalizedHandle(input.account.handle)) return 'remote-account-mismatch';
   // Story publishing is restricted to Business accounts. Scopes or a stored
@@ -351,8 +358,8 @@ async function verifyRecordedStory(input: PublishMarketingInput, media: string):
 
 /** How far before the scheduled slot the account's media list is read after an ambiguous publish. */
 export const RECONCILE_LOOKBACK_MS = 5 * 60_000;
-/** A publish intent is accepted at most 15 minutes after the slot; the extra 5 minutes cover the request deadline. */
-export const RECONCILE_LOOKAHEAD_MS = 20 * 60_000;
+/** A publish intent is accepted at most `MARKETING_PUBLISH_WINDOW_MS` after the slot; the extra 5 minutes cover the request deadline. */
+export const RECONCILE_LOOKAHEAD_MS = MARKETING_PUBLISH_WINDOW_MS + 5 * 60_000;
 const RECONCILE_CAPTION_PREFIX = 100;
 const RECONCILE_PAGE_SIZE = 50;
 const normalizedCaption = (value: string) => value.normalize('NFC').replace(/\s+/g, ' ').trim();

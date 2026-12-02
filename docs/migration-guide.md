@@ -1156,3 +1156,11 @@ The migration was applied through Supabase MCP; the filename matches the recorde
 `20261202190000_dneskai_topic_brief_ranks.sql` widens the `marketing_dneskai_briefs_rank_range` check from 16 to 2,004. Topic briefs take ranks from 5 up in the collection run of their report, so one run held twelve at most. On 19 November 2026 a thirteenth approved topic of the run of 23 October made the topic bridge throw `topic-brief-rank-unavailable` on every tick, and no post was generated until 2 December. Ranks 1 to 4 remain the night's own selection, and a rank above 4 still needs a `topic_id`.
 
 The migration was applied through Supabase MCP. Rollback: restore the old check (`rank <= 16`) after making sure no row holds a higher rank.
+
+## Marketing: 25-minute publish window and story after its post (2 December 2026)
+
+`20261202210000_marketing_publish_window.sql` rewrites `marketing_claim_due`, `marketing_checkpoint_publication` and `marketing_requeue_publication` in place, replacing their 15-minute publish window with 25 minutes. One publication goes out per five-minute tick, so an Instagram post, its Threads twin and one container retry due at the same slot could not all fit into 15 minutes. `MARKETING_PUBLISH_WINDOW_MS` in `src/lib/marketing/publisher.ts` holds the same value. `marketing_sources_valid` keeps its 15 minutes, which is the freshness of a source check.
+
+`marketing_claim_due` also gains one condition: a revision that is a DNESKAi plan slot's story is claimed only when the Instagram publication of that slot's post is `published`. A story whose post failed runs out of its window and expires.
+
+The migration was applied through Supabase MCP. Rollback: run the same block with the two intervals swapped and remove the `story_revision_id` condition from `marketing_claim_due`.

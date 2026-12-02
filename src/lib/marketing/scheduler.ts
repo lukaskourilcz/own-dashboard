@@ -139,6 +139,8 @@ const JOB_BLOCK_MS = 60 * 60_000;
 const MAX_BLOCKED_JOBS = 10;
 const TOKEN_FAILED_BACKOFF_MS = 24 * 60 * 60_000;
 const TOKEN_HELD_BACKOFF_MS = 60 * 60_000;
+/** An uncertain refresh is sent again after this long (2 December 2026); before, one lost answer ended refreshing for good. */
+export const TOKEN_UNCERTAIN_RETRY_MS = 6 * 60 * 60_000;
 const RENEWALS_PER_TICK = 10;
 const RENEWAL_RESERVE_MS = 10_000;
 /** Codes that say a revision can never be renewed (for example one stored before #118); it waits a week. */
@@ -524,27 +526,30 @@ export async function runMarketingTick(deps: MarketingSchedulerDependencies, val
       async run({ state, signal: abort, now, saveState }): Promise<StepOutcome> {
         const at = now().getTime();
         // An uncertain refresh is never retried for the same stored token; a new token (account verification) lifts it.
-        const uncertain = Object.fromEntries(Object.entries(stringRecord(state.uncertain)).filter(([account, refreshedAt]) => dueTokens.some((token) => token.accountId === account && token.refreshedAt === refreshedAt)));
+        // The mark lifts after `TOKEN_UNCERTAIN_RETRY_MS`: a second refresh of a token that was in fact refreshed is harmless, a token that expires is not.
+        const uncertainSince = liveUntil(state.uncertainUntil, at);
+        const uncertain = Object.fromEntries(Object.entries(stringRecord(state.uncertain)).filter(([account, refreshedAt]) => uncertainSince[account] !== undefined && dueTokens.some((token) => token.accountId === account && token.refreshedAt === refreshedAt)));
         const backoff = liveUntil(state.backoff, at);
         const token = dueTokens.find((item) => uncertain[item.accountId] === undefined && backoff[item.accountId] === undefined);
         if (!token) {
-          return { status: "skipped", code: Object.keys(uncertain).length ? "token-refresh-uncertain" : "token-refresh-backoff", state: { uncertain, backoff } };
+          return { status: "skipped", code: Object.keys(uncertain).length ? "token-refresh-uncertain" : "token-refresh-backoff", state: { uncertain, uncertainUntil: uncertainSince, backoff } };
         }
         const detail = { accountId: token.accountId };
         // The refresh is marked uncertain before it is sent: if its answer, or the release below, is
         // lost, the next tick still finds the mark and never sends a second refresh for this token.
         const marked = { ...uncertain, [token.accountId]: token.refreshedAt };
-        if (!(await saveState({ uncertain: marked, backoff }).catch(() => false))) return { status: "error", code: "scheduler-state-unavailable", detail };
+        const markedUntil = { ...uncertainSince, [token.accountId]: iso(at + TOKEN_UNCERTAIN_RETRY_MS) };
+        if (!(await saveState({ uncertain: marked, uncertainUntil: markedUntil, backoff }).catch(() => false))) return { status: "error", code: "scheduler-state-unavailable", detail };
         let outcome: InstagramTokenRefreshOutcome;
         try { outcome = await ports.refreshToken(token, abort); }
         catch { outcome = { status: "uncertain", accountId: token.accountId, code: "refresh-request-uncertain" }; }
         if (outcome.status === "refreshed") {
           delete backoff[token.accountId];
-          return { status: "done", detail: { ...detail, expiresAt: outcome.expiresAt }, state: { uncertain, backoff } };
+          return { status: "done", detail: { ...detail, expiresAt: outcome.expiresAt }, state: { uncertain, uncertainUntil: uncertainSince, backoff } };
         }
-        if (outcome.status === "uncertain") return { status: "error", code: outcome.code, detail, state: { uncertain: marked, backoff } };
+        if (outcome.status === "uncertain") return { status: "error", code: outcome.code, detail, state: { uncertain: marked, uncertainUntil: markedUntil, backoff } };
         const wait = outcome.status === "failed" ? TOKEN_FAILED_BACKOFF_MS : TOKEN_HELD_BACKOFF_MS;
-        return { status: outcome.status === "failed" ? "error" : "skipped", code: outcome.code, detail, state: { uncertain, backoff: { ...backoff, [token.accountId]: iso(at + wait) } } };
+        return { status: outcome.status === "failed" ? "error" : "skipped", code: outcome.code, detail, state: { uncertain, uncertainUntil: uncertainSince, backoff: { ...backoff, [token.accountId]: iso(at + wait) } } };
       },
     },
   ];

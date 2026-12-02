@@ -65,7 +65,7 @@ describe('guarded Meta publishing', () => {
       const fresh = fixture(); mutate(fresh.input);
       expect((await publishMarketingRevision(fresh.input)).status).toBe('held'); expect(fresh.requests).toHaveLength(0);
     }
-    input.revisionRow.revision.scheduledAt = '2026-10-13T08:44:59Z'; const hash = revisionHash(input.revisionRow.revision);
+    input.revisionRow.revision.scheduledAt = '2026-10-13T08:34:59Z'; const hash = revisionHash(input.revisionRow.revision);
     input.revisionRow.content_hash = hash; input.revisionRow.approved_hash = hash;
     expect(publicationGate(input, input.config, now)).toBe('publish-window-expired');
   });

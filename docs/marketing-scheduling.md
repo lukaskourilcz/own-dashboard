@@ -373,3 +373,18 @@ pilots or n8n: Preview-only names are ignored elsewhere (`src/lib/marketing/prev
 - `tests/lib/marketing-scheduler-ports.test.ts`: the wiring to the owning modules.
 
 A real pg_cron run, a real pg_net request and the Vault read are verified only in Supabase.
+
+## Když DNESKAi mlčí
+
+Od 13. listopadu do 2. prosince 2026 nevyšlo skoro nic a nikdo se to nedozvěděl. Od 2. prosince hlídá plánovač den bez příspěvku: když do 18:00 nevyjde na Instagramu `@dneskai` nic, zapíše upozornění do aplikace a úkol do backlogu ve stavu `ready_for_agent` (`sendDneskaiSilentDayAlert` v `src/lib/marketing/dneskai-reminders.ts`).
+
+Postup hledání příčiny, v tomto pořadí:
+
+1. **Chyby plánovače:** `select e->>'category', e->>'code', count(*) from marketing_ticks t, jsonb_array_elements(t.errors) e where started_at > now() - interval '1 day' group by 1, 2`. Stejný kód v každém běhu znamená zaseknutý krok.
+2. **Sloty bez příspěvku:** řádky `marketing_dneskai_plan` na dnešek a zítřek, kde `head_revision_id` je prázdné. Slot, kterému minul čas, plán sám smaže a námět naplánuje znovu (`dneskaiSlotLapse`).
+3. **Náměty:** `evidence->>'bridgeCode'` u námětů ve stavu `approved`, `enriching` a `briefed` říká, proč z námětu nevzniklo zadání.
+4. **Generování:** poslední řádky `marketing_jobs`. Kód `copy-validation-failed` znamená, že text neprošel kontrolou ani na druhý pokus, a `media-photo-missing`, že námět nemá použitelnou fotku.
+5. **Odeslání:** `marketing_publications` za poslední den. `publish-window-expired` znamená, že publikace nestihla okno 25 minut po svém čase.
+6. **Tokeny:** `marketing_account_tokens.expires_at`. Plánovač token obnovuje deset dní před vypršením a nejistý pokus opakuje po šesti hodinách.
+
+Příčiny výpadku z listopadu 2026 (opraveno v PR #329): krok s náměty četl jen dvanáct nejstarších námětů a všechna místa obsadily náměty, které už nešly zpracovat. Od 19. listopadu ho navíc shazoval limit dvanácti zadání na jeden noční sběr.
