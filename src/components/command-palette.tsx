@@ -175,6 +175,7 @@ export function CommandPalette({
       e.preventDefault();
       setActive(Math.max(0, safeActive - 1));
     } else if (e.key === "Enter") {
+      if (e.nativeEvent.isComposing) return;
       e.preventDefault();
       const item = filtered[safeActive];
       if (item) item.run();
