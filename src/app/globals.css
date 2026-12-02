@@ -255,7 +255,7 @@ body {
 }
 
 .mac-window {
-  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--background);
 }
 
@@ -332,7 +332,7 @@ body {
 @media (min-width: 768px) {
   .mac-desktop {
     box-sizing: border-box;
-    height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     padding: var(--desktop-padding-block) var(--desktop-padding-inline);
     background: var(--desktop-wallpaper);
@@ -353,7 +353,7 @@ body {
   }
 
   .mac-content-scroll {
-    height: calc(100vh - (var(--desktop-padding-block) * 2) - var(--toolbar-height));
+    height: calc(100dvh - (var(--desktop-padding-block) * 2) - var(--toolbar-height));
     overflow-y: auto;
     overscroll-behavior: contain;
   }
