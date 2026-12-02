@@ -173,8 +173,9 @@ export function JobsPanel({
     [applications],
   );
 
-  // Saved positions and applications are the owner's history, including the
-  // retired Oslo search. They stay visible; only discovery is Czech-scoped.
+  // Saved positions and applications are the owner's history. Discovery is
+  // Prague-first: Prague offices, then fully remote roles open to Czechia.
+  // The Oslo saved positions were removed on 2026-12-02 at the owner's request.
   // A saved position whose link already has an application belongs only in
   // Sent applications, whichever way the application was recorded.
   const visibleSaved = useMemo(
