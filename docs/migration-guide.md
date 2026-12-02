@@ -1164,3 +1164,9 @@ The migration was applied through Supabase MCP. Rollback: restore the old check 
 `marketing_claim_due` also gains one condition: a revision that is a DNESKAi plan slot's story is claimed only when the Instagram publication of that slot's post is `published`. A story whose post failed runs out of its window and expires.
 
 The migration was applied through Supabase MCP. Rollback: run the same block with the two intervals swapped and remove the `story_revision_id` condition from `marketing_claim_due`.
+
+## DNESKAi: a replanned brief replaces its source (2 December 2026)
+
+`20261202220000_dneskai_replanned_brief_source.sql` changes `marketing_ingest_source` for sources of kind `brief` only. A brief's source revision is its member hash, so a topic planned again from the same reports arrives with the same revision and different content (another day and time). The function used to raise `revision hash conflict`, and every topic the plan had released stopped at `brief-source-save-failed`. Now the newer packet replaces the stored one, in `marketing_source_history` as well. Other source kinds keep the conflict check.
+
+The migration was applied through Supabase MCP. Rollback: remove the `kind<>'brief'` condition and restore `do nothing` on the history insert.
