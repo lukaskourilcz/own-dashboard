@@ -222,6 +222,7 @@ The migrations, in the order they run:
 122. `20261112172222_lead_contacts.sql` — Opportunities → Contacts and Emails: trades, contacts, one outreach template per trade, and the service-role import.
 123. `20261202190000_dneskai_topic_brief_ranks.sql` — DNESKAi: a collection run may hold up to 2,000 topic briefs instead of twelve.
 124. `20261202210000_marketing_publish_window.sql` — Marketing: a 25-minute publish window, and a DNESKAi story is claimed only after its Instagram post is published.
+125. `20261202220000_dneskai_replanned_brief_source.sql` — DNESKAi: a replanned topic's brief replaces its stored source instead of failing on a revision hash conflict.
 
 
 The migration guide describes migrations 1–6 under Apply and Verify and gives every later migration its own entry. The first 38 migrations were verified in production on 2026-09-28. Production holds migrations 1–63 (through `20261021125123`); its history matches this list since the 22 October reconciliation. Migrations 64–86, the 23 files marked unapplied, wait for the owner's `npx supabase db push --linked`.
