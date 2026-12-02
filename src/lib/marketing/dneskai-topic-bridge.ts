@@ -51,7 +51,7 @@ export function dneskaiTopicPlanSlot(topic: Pick<DneskaiBridgeTopic, 'evidence'>
 
 export interface DneskaiTopicBridgeStore {
   /** Approved, enriching and briefed topics, oldest approval first (bounded); with `plannedUntil` only planned topics up to that day. */
-  topics(owner: string, project: string, options?: { plannedUntil?: string }): Promise<DneskaiBridgeTopic[]>;
+  topics(owner: string, project: string, options?: { plannedUntil?: string; plannedFrom?: string }): Promise<DneskaiBridgeTopic[]>;
   brief(owner: string, project: string, briefId: string): Promise<DneskaiBriefRow | null>;
   candidate(owner: string, project: string, candidateId: string): Promise<DneskaiBridgeCandidate | null>;
   /** Marks a report selected for a day, so media collection and the brief's member checks accept it. */
@@ -71,7 +71,15 @@ export interface DneskaiTopicBridgeStore {
   insertCandidate?(owner: string, project: string, runId: string, row: ReturnType<typeof dneskaiOwnerLinkCandidate>): Promise<{ id: string }>;
 }
 
-export type DneskaiTopicBridgeResult = { enriching: number; briefed: number; generated: number; waiting: number; unsupported: number };
+/** Topics one pass reads. */
+export const DNESKAI_BRIDGE_TOPICS = 24;
+/**
+ * Topic briefs one collection run may hold (ranks 5 and up). It was 12 until 2 December 2026; the thirteenth approved
+ * topic of one night then stopped the whole step for two weeks.
+ */
+export const DNESKAI_TOPIC_RANKS = 2000;
+
+export type DneskaiTopicBridgeResult = { enriching: number; briefed: number; generated: number; waiting: number; unsupported: number; /** Topics whose step threw, and the last such code. */ failed?: number; failedCode?: string };
 
 /** A stable 64-hex event id per topic, so one topic is one brief and one calendar entry. */
 export function dneskaiTopicEventId(topicId: string): string {
@@ -169,41 +177,42 @@ export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBr
     result.waiting++;
   };
 
-  for (let topic of await stores.topics.topics(owner, project, input.plannedUntil ? { plannedUntil: input.plannedUntil } : undefined)) {
-    if (!time()) break;
+  /** One topic's step. A failure stays with its topic (its code is stored) and the pass goes on to the next one. */
+  const advance = async (first: DneskaiBridgeTopic) => {
+    let topic = first;
     if (topic.status === 'briefed') {
       // Generation finished: the topic is generated and points at its draft.
       const row = topic.brief_id ? await stores.topics.brief(owner, project, topic.brief_id) : null;
       const jobId = row?.job_id ?? (typeof topic.evidence?.jobId === 'string' ? topic.evidence.jobId : null);
       const job = jobId ? await stores.topics.job(owner, jobId) : null;
       if (job?.status === 'review') { await stores.topics.updateTopic(owner, topic.id, { status: 'generated', evidence: evidence(topic, { revisionId: job.revisionId }) }); result.generated++; }
-      continue;
+      return;
     }
     if (topic.source_ref.startsWith('event:')) {
       const row = topic.brief_id ? await stores.topics.brief(owner, project, topic.brief_id) : null;
-      if (!row) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: 'topic-brief-unavailable' }) }); result.unsupported++; continue; }
-      if (row.status === 'queued' && row.job_id) { await stores.topics.updateTopic(owner, topic.id, { status: 'briefed', evidence: evidence(topic, { jobId: row.job_id, bridgeCode: null }) }); result.briefed++; continue; }
-      if (row.status === 'skipped') { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: row.code ?? 'brief-skipped' }) }); result.waiting++; continue; }
+      if (!row) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: 'topic-brief-unavailable' }) }); result.unsupported++; return; }
+      if (row.status === 'queued' && row.job_id) { await stores.topics.updateTopic(owner, topic.id, { status: 'briefed', evidence: evidence(topic, { jobId: row.job_id, bridgeCode: null }) }); result.briefed++; return; }
+      if (row.status === 'skipped') { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: row.code ?? 'brief-skipped' }) }); result.waiting++; return; }
       // #156: a news event belongs to its own day; it waits while that day already has the news posts the mix asks for.
       if (input.mix && topic.status === 'approved') {
         const used = stores.topics.committed ? (await stores.topics.committed(owner, project, row.target_date)).filter((kind) => kind === 'news').length : 0;
-        if (used >= input.mix.newsPerDay) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: 'topic-daily-mix-full' }) }); result.waiting++; continue; }
+        if (used >= input.mix.newsPerDay) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: 'topic-daily-mix-full' }) }); result.waiting++; return; }
         await stores.topics.updateTopic(owner, topic.id, { status: 'enriching', evidence: evidence(topic, { targetDate: row.target_date, bridgeCode: null }) });
         topic = { ...topic, status: 'enriching', evidence: evidence(topic, { targetDate: row.target_date }) };
       }
-      await admit(topic, row); continue;
+      await admit(topic, row); return;
     }
     const ownerLink = topic.source_ref.startsWith('library:') || topic.source_ref.startsWith('manual:');
     if (!topic.source_ref.startsWith('report:') && !ownerLink) {
       if (topic.evidence?.bridgeCode !== 'topic-source-unsupported') await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: 'topic-source-unsupported' }) });
-      result.unsupported++; continue;
+      result.unsupported++; return;
     }
     if (topic.status === 'enriching' && topic.brief_id) {
       const row = await stores.topics.brief(owner, project, topic.brief_id);
-      if (!row) { result.unsupported++; continue; }
-      if (row.status === 'queued' && row.job_id) { await stores.topics.updateTopic(owner, topic.id, { status: 'briefed', evidence: evidence(topic, { jobId: row.job_id, bridgeCode: null }) }); result.briefed++; continue; }
-      if (row.status === 'skipped') { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: row.code ?? 'brief-skipped' }) }); result.waiting++; continue; }
-      await admit(topic, row); continue;
+      if (!row) { result.unsupported++; return; }
+      if (row.status === 'queued' && row.job_id) { await stores.topics.updateTopic(owner, topic.id, { status: 'briefed', evidence: evidence(topic, { jobId: row.job_id, bridgeCode: null }) }); result.briefed++; return; }
+      if (row.status === 'skipped') { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: row.code ?? 'brief-skipped' }) }); result.waiting++; return; }
+      await admit(topic, row); return;
     }
     // approved, from a report: pick the day, select the report and write the brief row.
     let reportId = topic.source_ref.slice('report:'.length);
@@ -212,7 +221,7 @@ export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBr
       if ('code' in report) {
         if (topic.evidence?.bridgeCode !== report.code || report.evidence) await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { ...report.evidence, bridgeCode: report.code }) });
         if (report.waiting) result.waiting++; else result.unsupported++;
-        continue;
+        return;
       }
       if (topic.evidence?.reportId !== report.id) {
         await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { reportId: report.id, bridgeCode: null }) });
@@ -221,7 +230,7 @@ export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBr
       reportId = report.id;
     }
     const candidate = await stores.topics.candidate(owner, project, reportId);
-    if (!candidate) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: 'topic-source-unavailable' }) }); result.unsupported++; continue; }
+    if (!candidate) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: 'topic-source-unavailable' }) }); result.unsupported++; return; }
     let extras: DneskaiBridgeCandidate[] = [];
     if (ownerLink) {
       const found = await ownerLinkExtras(stores.topics, input.reader, topic, input);
@@ -233,15 +242,25 @@ export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBr
       extras = rows.filter((row): row is DneskaiBridgeCandidate => !!row);
     }
     const planned = input.plannedUntil ? dneskaiTopicPlanSlot(topic) : null;
-    if (input.plannedUntil && (!planned || planned.date > input.plannedUntil)) { result.waiting++; continue; }
+    if (input.plannedUntil && (!planned || planned.date > input.plannedUntil)) { result.waiting++; return; }
     const targetDate = planned ? planned.date : await dneskaiTopicTargetDate(stores.briefs, owner, project, now, input.mix ? { daily: input.mix, kind: topic.kind, committed: stores.topics.committed } : undefined);
-    if (!targetDate) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: input.mix ? 'topic-daily-mix-full' : 'topic-slot-unavailable' }) }); result.waiting++; continue; }
+    if (!targetDate) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: input.mix ? 'topic-daily-mix-full' : 'topic-slot-unavailable' }) }); result.waiting++; return; }
     const members = [candidate, ...extras];
     for (const member of members) if (member.status !== 'selected' || member.target_date !== targetDate) await stores.topics.selectCandidate(owner, project, member, targetDate);
     const row = await stores.topics.insertTopicBrief(owner, { project_id: project, run_id: candidate.run_id, event_id: dneskaiTopicEventId(topic.id), target_date: targetDate,
       category: topic.kind === 'news' ? 'ai-news' : 'tool', member_ids: members.map((member) => member.id), lead_candidate_id: candidate.id, member_hash: dneskaiMemberHash(members), topic_id: topic.id });
     await stores.topics.updateTopic(owner, topic.id, { status: 'enriching', brief_id: row.id, evidence: evidence(topic, { targetDate, bridgeCode: null }) });
     result.enriching++;
+    };
+  for (const topic of await stores.topics.topics(owner, project, input.plannedUntil ? { plannedUntil: input.plannedUntil, plannedFrom: pragueMarketingDate(now) } : undefined)) {
+    if (!time()) break;
+    try { await advance(topic); }
+    catch (failure) {
+      const message = failure instanceof Error ? failure.message : '';
+      const code = /^[a-z0-9-]{1,64}$/.test(message) ? message : 'topic-bridge-error';
+      result.failed = (result.failed ?? 0) + 1; result.failedCode = code;
+      try { if (topic.evidence?.bridgeCode !== code) await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: code }) }); } catch { /* the next pass tries again */ }
+    }
   }
   return result;
 }
@@ -255,7 +274,11 @@ export function createDneskaiTopicBridgeStore(db: Database): DneskaiTopicBridgeS
       let query = db.from('marketing_dneskai_topics').select('id,kind,status,source_ref,title_cs,summary,brief_id,evidence').eq('user_id', owner).eq('project_id', project)
         .in('status', ['approved', 'enriching', 'briefed']);
       if (options?.plannedUntil) query = query.not('evidence->>planDate', 'is', null).lte('evidence->>planDate', options.plannedUntil);
-      return (read(await query.order('approved_at', { ascending: true }).limit(12), 'topic-bridge-unavailable') ?? []) as DneskaiBridgeTopic[];
+      // A planned topic is worked in the order of its slot, soonest first, and only while its day has not passed
+      // (2 December 2026): ordered by approval, a dozen old topics that could never be briefed held every seat.
+      if (options?.plannedFrom) query = query.gte('evidence->>planDate', options.plannedFrom);
+      const ordered = options?.plannedUntil ? query.order('evidence->>planDate', { ascending: true }).order('evidence->>planTime', { ascending: true }) : query.order('approved_at', { ascending: true });
+      return (read(await ordered.limit(DNESKAI_BRIDGE_TOPICS), 'topic-bridge-unavailable') ?? []) as DneskaiBridgeTopic[];
     },
     async brief(owner, project, briefId) {
       return read(await db.from('marketing_dneskai_briefs').select('*').eq('user_id', owner).eq('project_id', project).eq('id', briefId).maybeSingle(), 'topic-bridge-unavailable') as DneskaiBriefRow | null;
@@ -272,9 +295,15 @@ export function createDneskaiTopicBridgeStore(db: Database): DneskaiTopicBridgeS
     },
     async insertTopicBrief(owner, row) {
       const existing = read(await db.from('marketing_dneskai_briefs').select('*').eq('user_id', owner).eq('topic_id', row.topic_id).maybeSingle(), 'topic-bridge-unavailable') as DneskaiBriefRow | null;
+      // A topic planned again after its first brief lapsed takes that row for the new day; a row with a job stays as it is.
+      if (existing && existing.status === 'skipped' && !existing.job_id && existing.target_date !== row.target_date) {
+        const reset = await db.from('marketing_dneskai_briefs').update({ target_date: row.target_date, member_ids: row.member_ids, lead_candidate_id: row.lead_candidate_id, member_hash: row.member_hash,
+          status: 'pending', code: null, brief: null, scheduled_at: null, updated_at: new Date().toISOString() }).eq('user_id', owner).eq('id', existing.id).select('*').single();
+        return read(reset, 'topic-bridge-write-failed') as DneskaiBriefRow;
+      }
       if (existing) return existing;
       const ranks = (read(await db.from('marketing_dneskai_briefs').select('rank').eq('user_id', owner).eq('run_id', row.run_id), 'topic-bridge-unavailable') ?? []) as Array<{ rank: number }>;
-      const rank = Array.from({ length: 12 }, (_, index) => index + 5).find((value) => !ranks.some((item) => item.rank === value));
+      const rank = Array.from({ length: DNESKAI_TOPIC_RANKS }, (_, index) => index + 5).find((value) => !ranks.some((item) => item.rank === value));
       if (!rank) throw new Error('topic-brief-rank-unavailable');
       const inserted = await db.from('marketing_dneskai_briefs').insert({ user_id: owner, ...row, rank, status: 'pending' }).select('*').single();
       return read(inserted, 'topic-bridge-write-failed') as DneskaiBriefRow;
