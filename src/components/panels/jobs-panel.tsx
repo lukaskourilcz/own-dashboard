@@ -74,7 +74,7 @@ import { cn } from "@/lib/utils";
 
 import { isCareerRelevant, isPrague, careerSeniority } from "@/lib/jobs/filter";
 import { CareerResearchWorkspace, CareerLetterReview } from "./career-research-workspace";
-import { careerPositionKey } from "@/lib/jobs/research";
+import { appliedPositionMatcher, careerPositionKey } from "@/lib/jobs/research";
 import { CareerBoard } from "./career-board";
 import { CareerCompanies } from "./career-companies";
 import { CareerProgressDialog } from "./career-progress-dialog";
@@ -176,11 +176,14 @@ export function JobsPanel({
   // Saved positions and applications are the owner's history. Discovery is
   // Prague-first: Prague offices, then fully remote roles open to Czechia.
   // The Oslo saved positions were removed on 2026-12-02 at the owner's request.
-  // A saved position whose link already has an application belongs only in
-  // Sent applications, whichever way the application was recorded.
+  // A saved position that already has an application (same link, or same
+  // company and title) belongs only in Sent applications.
   const visibleSaved = useMemo(
-    () => savedPositions.filter((row) => !appliedUrls.has(careerPositionKey(row.url))),
-    [savedPositions, appliedUrls],
+    () => {
+      const isApplied = appliedPositionMatcher(applications);
+      return savedPositions.filter((row) => !isApplied(row));
+    },
+    [savedPositions, applications],
   );
   const visibleApplications = applications;
 
