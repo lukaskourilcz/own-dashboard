@@ -115,9 +115,12 @@ const headline = (frame: Frame, options: Parameters<typeof text>[2]): CarouselLa
 const mark = (frame: Frame): CarouselLayerInput =>
   text("quote-mark", frame, { colorToken: "foreground", fontToken: "headline", fontWeight: 800, align: "start", minFontSize: MARK, maxFontSize: MARK, maxChars: 2, maxLines: 1 });
 
-/** The speaker line under a quote: Inter 700, uppercase, flush left. */
-const speaker = (frame: Frame): CarouselLayerInput =>
-  text("kicker", frame, { colorToken: "foreground", fontToken: "body", fontWeight: 700, minFontSize: 30, maxFontSize: 30, maxChars: 28, maxLines: 1, uppercase: true, tracking: 0.02, align: "start" });
+/**
+ * The slide's label above its headline („Co se stalo“, „Proč na tom záleží“): Inter 700, uppercase, white,
+ * flush left. Until 2 December 2026 this was a speaker line under a quote.
+ */
+const label = (frame: Frame): CarouselLayerInput =>
+  text("kicker", frame, { colorToken: "foreground", fontToken: "body", fontWeight: 700, minFontSize: 28, maxFontSize: 28, maxChars: 28, maxLines: 1, uppercase: true, tracking: 0.08, align: "start" });
 
 /**
  * A series post's label and running number above the cover headline ("Slovník AI #3", owner decision, 8 November
@@ -158,18 +161,20 @@ const figure = template({
   ]
 });
 
-/** The quote group's declared frames, the largest each may take, stacked on the floor by the flow. */
+/**
+ * The labelled group's declared frames, the largest each may take, stacked on the floor by the flow: the label, the
+ * headline under it and the explanation. No quotation marks (2 December 2026): these slides state facts, not quotes.
+ */
 const quote = (bodyChars: number): CarouselLayerInput[] => [
-  mark(box(LEFT, 668, MEASURE, 180)),
-  speaker(box(LEFT, 1_088, MEASURE, 34)),
-  headline(box(LEFT, 850, MEASURE, 236), { minFontSize: 42, maxFontSize: 96, maxChars: 110, maxLines: 5 }),
-  copy(box(LEFT, 1_126, MEASURE, 160), { minFontSize: 28, maxFontSize: 32, maxChars: bodyChars, maxLines: 6 })
+  label(box(LEFT, 760, MEASURE, 34)),
+  headline(box(LEFT, 810, MEASURE, 280), { minFontSize: 42, maxFontSize: 80, maxChars: 110, maxLines: 5 }),
+  copy(box(LEFT, 1_110, MEASURE, 176), { minFontSize: 28, maxFontSize: 34, maxChars: bodyChars, maxLines: 6 })
 ];
 
 const split = template({
   id: "dneskai-spotlight-split",
   name: "DNESKAi spotlight · split",
-  description: "A photograph across the top fading into ink, a quote under a pair of quotation marks, the speaker in capitals under it and the explanation below.",
+  description: "A photograph across the top fading into ink, the slide's label in capitals, the headline under it and the explanation below.",
   backgroundToken: "background",
   version: FLOWED,
   layers: [photo("image-1", 0, W, DEPTH, DEPTH_FADE), logo, ...quote(330)]
@@ -178,7 +183,7 @@ const split = template({
 const splitPair = template({
   id: "dneskai-spotlight-split-pair",
   name: "DNESKAi spotlight · split, two images",
-  description: "Two photographs side by side, each half the width and edge to edge, fading into ink, with the quote, the speaker and the explanation set flush left under them.",
+  description: "Two photographs side by side, each half the width and edge to edge, fading into ink, with the label, the headline and the explanation set flush left under them.",
   backgroundToken: "background",
   version: FLOWED,
   layers: [photo("image-1", 0, W / 2, DEPTH, DEPTH_FADE), photo("image-2", W / 2, W / 2, DEPTH, DEPTH_FADE), logo, ...quote(320)]
@@ -278,7 +283,7 @@ const floor = (...list: Item[]): DneskaiFlow => ({ kind: "stack", anchor: "floor
 /** A group centred on a plain ground. */
 const centre = (...list: Item[]): DneskaiFlow => ({ kind: "stack", anchor: "centre", items: items(list) });
 
-const QUOTE: Item[] = [["quote-mark", 0], ["headline", 2, MARK_PULL], ["kicker", "labelToText"], ["body", "headlineToBody"]];
+const QUOTE: Item[] = [["kicker", 0], ["headline", "labelToText"], ["body", "headlineToBody"]];
 
 const SOURCES = Array.from({ length: DNESKAI_MAX_THUMBNAILS + 1 }, (_, count) => sources(count));
 
