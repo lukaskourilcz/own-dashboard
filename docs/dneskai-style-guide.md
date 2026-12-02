@@ -4,6 +4,27 @@ Platí pro každý text, který DNESKAi generuje: texty slidů, popisky na Insta
 
 Generátor dostává tato pravidla v `DNESKAI_STYLE_RULES` (`src/lib/marketing/dneskai-generation.ts`). Pravidla vlastníka v `.claude/skills/dneskai-post-content/SKILL.md` mají přednost.
 
+## Pro koho píšeme (2. prosince 2026)
+
+Čtenář je zvídavý dospělý, který v technologiích nepracuje: učitelka, účetní, majitel obchodu. Každé větě musí rozumět napoprvé. Odborník v ní zároveň nesmí najít chybu ani dětinské zjednodušení.
+
+Každý slide po titulním odpovídá na jednu otázku a nese její štítek nad titulkem. Štítky jsou pevné, model si jiný vymyslet nesmí:
+
+- **Zprávy:** Co se stalo, Proč na tom záleží, V praxi, Co bude dál, Pojem.
+- **Vzdělávací příspěvky:** Co to je, K čemu to je, Jak to funguje, Jak začít, Na co si dát pozor, Pojem.
+
+Pravidla jednoho slidu:
+
+- Titulek je jedna obyčejná věta do 90 znaků.
+- Text pod ním má nejvýš dvě krátké věty a 220 znaků. Žádná věta nemá víc než 22 slov.
+- Nejvýš jeden odborný pojem, a jen s vysvětlením hned vedle („API, tedy rozhraní, přes které si programy posílají data“).
+- Žádné výčty protokolů, formátů a názvů souborů.
+- Slide „V praxi“ ukáže jednu situaci z běžného života nebo práce. Staví jen na tom, co je ve zdroji.
+
+Popisek jde ve stejném pořadí jako slidy: co se stalo, proč na tom záleží, co bude dál. Smí být podrobnější, slova zůstávají stejně obyčejná.
+
+Pravidla hlídá kód (`src/lib/marketing/dneskai-plain-language.ts`). První návrh, který je poruší, se vrátí modelu s přesnou výtkou. Druhý návrh už projde i s výhradou, aby téma kvůli jednomu pojmu nevypadlo z plánu.
+
 ## Tón
 
 - Klidný novinářský tón s lehce hovorovým okrajem. Občas napiš „prý“, „pro představu“ nebo „jde o to, že“, slang ale ne.
@@ -67,12 +88,13 @@ Používej:
 
 ## Threads
 
-- Jeden odstavec, nejvýš 500 znaků:
-  1. háček;
-  2. fakt s číslem;
-  3. proč na tom záleží.
-- Bez hashtagů a bez štítku tématu.
-- Tón je stejný jako v popisku, jen sevřenější.
+- Vlastní text, ne výřez z popisku. Model ho píše zvlášť do pole `threads`.
+- Jeden odstavec, dvě až tři krátké věty, nejvýš 300 znaků:
+  1. fakt obyčejnými slovy;
+  2. proč na tom čtenáři záleží.
+- Bez hashtagů, bez otázky, bez nevysvětleného pojmu.
+- Příspěvek ze seriálu začíná štítkem seriálu („Slovník AI #3“).
+- Starší příspěvky bez pole `threads` berou první odstavec popisku.
 
 ## Příklad (parafráze, smyšlené zadání)
 

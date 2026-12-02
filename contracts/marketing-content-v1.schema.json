@@ -241,6 +241,11 @@
           "type": "string",
           "pattern": "^[\\p{L}\\p{N}_]{1,50}$"
         },
+        "threads": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
         "slides": {
           "minItems": 1,
           "maxItems": 10,
