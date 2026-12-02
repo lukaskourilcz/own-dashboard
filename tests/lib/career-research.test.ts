@@ -120,3 +120,17 @@ describe("Czech careers directory", () => {
     }
   });
 });
+
+describe("appliedPositionMatcher", () => {
+  it("matches the same link or the same company and title", async () => {
+    const { appliedPositionMatcher } = await import("@/lib/jobs/research");
+    const isApplied = appliedPositionMatcher([
+      { url: "https://www.jobs.cz/rpd/1/?utm=x", company: "Air Bank", title: "Frontend vývojář/ka" },
+      { url: null, company: "CoolPeople Technology s.r.o.", title: "Frontend Engineer (44596)" },
+    ]);
+    expect(isApplied({ url: "https://www.jobs.cz/rpd/1/", company: "Other", title: "Other" })).toBe(true);
+    expect(isApplied({ url: "https://linkedin.com/jobs/view/9", company: "CoolPeople Technology (agency)", title: "Frontend Engineer (44596)" })).toBe(true);
+    expect(isApplied({ url: "https://linkedin.com/jobs/view/8", company: "Air Bank", title: "Backend vývojář" })).toBe(false);
+    expect(isApplied({ url: "https://linkedin.com/jobs/view/7", company: null, title: null })).toBe(false);
+  });
+});

@@ -81,6 +81,35 @@ export function careerPositionKey(url: string | null | undefined): string {
   return researchForUrl(url)?.id ?? canonicalJobUrl(url);
 }
 
+/** Company and title folded for comparison: case, diacritics, legal suffixes
+ * ("s.r.o.", "a.s.", "(agency)") and punctuation do not count. */
+function foldName(value: string | null | undefined): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\((?:agency|agentura)\)|\b(?:s\.?\s?r\.?\s?o|a\.?\s?s|inc|ltd|gmbh)\b\.?/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+type PositionRef = { url: string | null; company?: string | null; title?: string | null };
+
+/** A saved position belongs only in Sent applications once an application
+ * exists for it: the same posting link, or the same company and role title
+ * when the application was recorded by hand or from another link. */
+export function appliedPositionMatcher(applications: readonly PositionRef[]): (position: PositionRef) => boolean {
+  const urls = new Set(applications.filter((a) => !!a.url).map((a) => careerPositionKey(a.url)));
+  const names = new Set(
+    applications
+      .map((a) => `${foldName(a.company)}|${foldName(a.title)}`)
+      .filter((key) => !key.startsWith("|") && !key.endsWith("|")),
+  );
+  return (position) =>
+    (!!position.url && urls.has(careerPositionKey(position.url))) ||
+    names.has(`${foldName(position.company)}|${foldName(position.title)}`);
+}
+
 export function researchIsStale(job: ResearchJob, now = new Date()): boolean {
   return (
     !!job.needsRecheck ||
