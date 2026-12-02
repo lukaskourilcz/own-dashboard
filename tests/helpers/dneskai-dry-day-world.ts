@@ -266,7 +266,7 @@ export function fixtureCopy(offer: Offer) {
         { type: 'cover-photo', headline: 'Aplikace Meta AI začíná živě překládat hlasové rozhovory', images: image(cover), alt: 'Úvodní slide o živém překladu v aplikaci Meta AI s obrázkem z příspěvku účtu meta.ai.' },
         { type: 'figure', headline: 'Mluvíte jedním jazykem, odpověď slyšíte v jiném', body: 'Podle Mety funkce překládá hlasový rozhovor průběžně. Zatím umí angličtinu, španělštinu, francouzštinu, němčinu a italštinu.', images: image(inset[0]), alt: 'Slide s vysvětlením, jak živý překlad funguje, s druhým obrázkem z příspěvku meta.ai.' },
         { type: 'statement', headline: 'Meta zatím neuvádí, ve kterých zemích bude překlad dostupný.', images: [], alt: 'Textový slide o tom, co Meta ve svém oznámení neuvedla.' },
-        { type: 'split', kicker: 'Co sledovat', headline: 'Kvalitu překladu ukáže až běžné používání', body: 'Oznámení nezmiňuje nezávislé testy přesnosti. Sledujte, jak si funkce poradí s nářečím a odbornými pojmy.', images: image(inset[1]), alt: 'Slide s tím, co u nové funkce sledovat, s třetím obrázkem z příspěvku meta.ai.' },
+        { type: 'split', kicker: 'Co bude dál', headline: 'Kvalitu překladu ukáže až běžné používání', body: 'Oznámení nezmiňuje nezávislé testy přesnosti. Sledujte, jak si funkce poradí s nářečím a odbornými pojmy.', images: image(inset[1]), alt: 'Slide s tím, co u nové funkce sledovat, s třetím obrázkem z příspěvku meta.ai.' },
       ],
     };
   }

@@ -24,7 +24,7 @@ import { dneskaiDailyGenerationCeiling } from './worker-runtime';
 type Database = Pick<SupabaseClient<any>, 'from' | 'rpc'>;
 type Environment = Record<string, string | undefined>;
 
-export const DNESKAI_TITLING_BATCH = 40;
+export const DNESKAI_TITLING_BATCH = 20;
 export const DNESKAI_TITLING_RESERVATION_USD = 0.02;
 export const DNESKAI_TITLE_MAX = 60;
 export const DNESKAI_NEWS_TOPIC_TTL_MS = 48 * 3_600_000;

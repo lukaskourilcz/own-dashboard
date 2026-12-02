@@ -252,6 +252,82 @@ async function fillPlan(db: Database, owner: string, project: string, today: str
   return filled;
 }
 
+/**
+ * Bridge codes after which a topic's brief is never built for its slot: the slot is given up and, where another day
+ * can help, the topic is planned again.
+ */
+const FINAL_TOPIC_CODES = new Set(['brief-slot-unavailable', 'brief-target-date-passed', 'brief-evidence-unavailable', 'brief-skipped', 'collection-already-covered',
+  'topic-source-unreadable', 'topic-source-missing', 'topic-source-unsupported', 'topic-brief-unavailable', 'media-photo-missing']);
+/** Codes another day cannot cure: the topic leaves the queue for good. */
+const HOPELESS_TOPIC_CODES = new Set(['collection-already-covered', 'topic-source-unreadable', 'topic-source-missing', 'topic-source-unsupported', 'media-photo-missing']);
+/** How often an education topic is planned again after losing its slot before it is set aside. */
+export const DNESKAI_TOPIC_MAX_LAPSES = 3;
+const RELEASE_LIMIT = 15;
+
+export type DneskaiLapse = { release: false } | { release: true; code: string; topic: 'expire' | 'reject' | 'replan' };
+/**
+ * Whether a slot that still has no post must be given up (2 December 2026). Until then nothing looked back: a slot
+ * whose time passed stayed "generating" for good and its topic kept its seat in the topic bridge, which is how the
+ * plan stood still from 13 November. A slot is released when its time has passed, when its topic's brief can never be
+ * built, or when its generation job failed. News expires with its day; an education topic is planned again, up to
+ * `DNESKAI_TOPIC_MAX_LAPSES` times, unless another day cannot help it.
+ */
+export function dneskaiSlotLapse(slot: Pick<DneskaiPlanRow, 'date' | 'local_time' | 'kind'>, topic: { status: string; evidence: Record<string, unknown> | null }, jobError: string | null, now: Date): DneskaiLapse {
+  if (!['approved', 'enriching', 'briefed'].includes(topic.status)) return { release: false };
+  const bridgeCode = typeof topic.evidence?.bridgeCode === 'string' ? topic.evidence.bridgeCode : null;
+  const code = jobError ?? (bridgeCode && FINAL_TOPIC_CODES.has(bridgeCode) ? bridgeCode : null) ?? (Date.parse(dneskaiPlanSlotAt(slot)) < now.getTime() ? 'plan-slot-lapsed' : null);
+  if (!code) return { release: false };
+  if (slot.kind === 'news') return { release: true, code, topic: 'expire' };
+  const lapses = typeof topic.evidence?.lapses === 'number' ? topic.evidence.lapses : 0;
+  return { release: true, code, topic: HOPELESS_TOPIC_CODES.has(code) || lapses + 1 >= DNESKAI_TOPIC_MAX_LAPSES ? 'reject' : 'replan' };
+}
+
+/**
+ * Gives up the slots `dneskaiSlotLapse` names, oldest first: the plan row is deleted, so the time is free again, and
+ * the topic expires, is rejected or goes back to the approved queue without its slot and its lapsed brief. A slot with
+ * a post (a head revision) is never touched here.
+ */
+async function releaseLapsed(db: Database, owner: string, project: string, now: Date): Promise<Record<string, number>> {
+  const until = pragueDayAfter(pragueMarketingDate(now), DNESKAI_PLAN_HORIZON_DAYS);
+  const slots = read(await db.from('marketing_dneskai_plan').select('id,date,local_time,kind,topic_id').eq('user_id', owner).eq('project_id', project).in('status', ['planned', 'generating', 'failed'])
+    .is('head_revision_id', null).is('revision_id', null).not('topic_id', 'is', null).lte('date', until).order('date').order('local_time').limit(60), 'plan-unavailable') as Array<Pick<DneskaiPlanRow, 'id' | 'date' | 'local_time' | 'kind'> & { topic_id: string }>;
+  const codes: Record<string, number> = {};
+  if (!slots.length) return codes;
+  const topics = read(await db.from('marketing_dneskai_topics').select('id,status,evidence').eq('user_id', owner).in('id', slots.map((slot) => slot.topic_id)).limit(60), 'plan-topics-unavailable') as Array<{ id: string; status: string; evidence: Record<string, unknown> | null }>;
+  const jobIds = topics.flatMap((topic) => typeof topic.evidence?.jobId === 'string' ? [topic.evidence.jobId] : []);
+  const jobs = jobIds.length ? read(await db.from('marketing_jobs').select('id,status,error_code').eq('user_id', owner).in('id', jobIds).limit(60), 'plan-topic-unavailable') as Array<{ id: string; status: string; error_code: string | null }> : [];
+  let released = 0;
+  for (const slot of slots) {
+    if (released >= RELEASE_LIMIT) break;
+    const topic = topics.find((item) => item.id === slot.topic_id);
+    if (!topic) continue;
+    const job = jobs.find((item) => item.id === topic.evidence?.jobId);
+    const lapse = dneskaiSlotLapse(slot, topic, job?.status === 'failed' ? job.error_code ?? 'generation-failed' : null, now);
+    if (!lapse.release) {
+      // The bridge briefs a topic for the time in its evidence; a slot the owner moved must not leave the old time there.
+      if (topic.status === 'approved' && (topic.evidence?.planDate !== slot.date || topic.evidence?.planTime !== slot.local_time)) {
+        await db.from('marketing_dneskai_topics').update({ evidence: { ...(topic.evidence ?? {}), planDate: slot.date, planTime: slot.local_time }, updated_at: now.toISOString() }).eq('user_id', owner).eq('id', topic.id);
+      }
+      continue;
+    }
+    const removed = await db.from('marketing_dneskai_plan').delete().eq('user_id', owner).eq('id', slot.id);
+    if (removed.error) throw new Error('plan-write-failed');
+    const { planDate: _date, planTime: _time, targetDate: _target, bridgeCode: _code, jobId: _job, revisionId: _revision, ...kept } = topic.evidence ?? {};
+    void _date; void _time; void _target; void _code; void _job; void _revision;
+    const lapses = (typeof topic.evidence?.lapses === 'number' ? topic.evidence.lapses : 0) + 1;
+    const patch = lapse.topic === 'replan'
+      ? { status: 'approved', evidence: { ...kept, lapses, lastLapse: lapse.code } }
+      : { status: lapse.topic === 'expire' ? 'expired' : 'rejected', evidence: { ...(topic.evidence ?? {}), lapses, bridgeCode: lapse.code } };
+    const updated = await db.from('marketing_dneskai_topics').update({ ...patch, updated_at: now.toISOString() }).eq('user_id', owner).eq('id', topic.id);
+    if (updated.error) throw new Error('plan-topic-write-failed');
+    // An education topic's own brief row goes with the slot, so the next plan builds a fresh one; a news topic's brief is the event's and stays.
+    if (lapse.topic === 'replan') await db.from('marketing_dneskai_briefs').delete().eq('user_id', owner).eq('topic_id', topic.id);
+    codes[lapse.code] = (codes[lapse.code] ?? 0) + 1;
+    released++;
+  }
+  return codes;
+}
+
 const RevisionRowSchema = z.object({ id: z.uuid(), status: z.string(), ready: z.boolean(), content_hash: z.string(), revision: z.unknown(), render_report: z.unknown().optional(), slides: z.unknown().optional() });
 async function topicLacksPhoto(db: Database, owner: string, topicId: string): Promise<boolean> {
   const topic = read(await db.from('marketing_dneskai_topics').select('evidence').eq('user_id', owner).eq('id', topicId).maybeSingle(), 'plan-topic-unavailable') as { evidence: Record<string, unknown> | null } | null;
@@ -434,6 +510,8 @@ export async function advanceDneskaiPlan(db: Database, owner: string, project: s
   z.uuid().parse(owner); z.uuid().parse(project);
   const result: DneskaiPlanResult = { filled: 0, worked: 0, rendered: 0, approved: 0, twins: 0, codes: {} };
   const today = pragueMarketingDate(input.now);
+  // First give up what can no longer be published, so the freed times and topics are planned in this same pass.
+  for (const [code, count] of Object.entries(await releaseLapsed(db, owner, project, input.now))) result.codes[code] = (result.codes[code] ?? 0) + count;
   if (input.news) result.news = await placeNews(db, owner, project, input.now);
   result.filled = await fillPlan(db, owner, project, today, { news: !!input.news, now: input.now });
   const slots = read(await db.from('marketing_dneskai_plan').select(SLOT_COLUMNS).eq('user_id', owner).eq('project_id', project).gte('date', today)
