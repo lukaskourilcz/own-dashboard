@@ -54,7 +54,7 @@ export const JOB_SOURCE_META: Record<string, JobSourceMeta> = {
   startupjobs: {
     label: "StartupJobs.cz",
     kind: "json",
-    endpoint: "https://www.startupjobs.cz/api/offers",
+    endpoint: "https://back.startupjobs.cz/api/search-offers",
     site: "https://www.startupjobs.cz",
     scope: {
       en: "React roles in Prague and remote Czech roles",

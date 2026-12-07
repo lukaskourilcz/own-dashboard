@@ -51,16 +51,17 @@ describe("parseCzechDate", () => {
 });
 
 describe("normalizeStartupJobsItem", () => {
+  // Mirrors a member of POST back.startupjobs.cz/api/search-offers.
   const base = {
     id: 102781,
-    name: "Frontend vývojář (React)",
-    company: "Ecomail.cz",
-    url: "/nabidka/102781/frontend-vyvojar",
-    locations: "Praha",
-    isRemote: true,
+    name: { cs: "Frontend vývojář (React)", en: "" },
+    slug: { cs: "frontend-vyvojar", en: "" },
+    company: { name: "Ecomail.cz" },
+    locations: [
+      { name: { cs: "Praha, Česko", en: "Prague, Czechia" }, place: { cs: "Praha", en: "Prague" } },
+    ],
+    locationPreferences: ["hybrid", "remote"],
     salary: null,
-    areaNames: ["Frontend vývojář", "Vývoj"],
-    mainAreaName: "Frontend vývojář",
     seniorities: ["medior", "senior"],
   };
 
@@ -70,24 +71,29 @@ describe("normalizeStartupJobsItem", () => {
     expect(job!.source).toBe("startupjobs");
     expect(job!.externalId).toBe("102781");
     expect(job!.role).toBe("frontend");
+    expect(job!.company).toBe("Ecomail.cz");
+    expect(job!.location).toBe("Praha");
     expect(job!.url).toBe("https://www.startupjobs.cz/nabidka/102781/frontend-vyvojar");
     expect(job!.remote).toBe(true);
     expect(job!.seniority).toBe("medior, senior");
   });
 
   it("accepts Prague office offers but excludes other office locations", () => {
-    expect(normalizeStartupJobsItem({ ...base, isRemote: false })?.remote).toBe(false);
-    expect(normalizeStartupJobsItem({ ...base, locations: "Brno", isRemote: false })).toBeNull();
+    expect(
+      normalizeStartupJobsItem({ ...base, locationPreferences: ["onsite"] })?.remote,
+    ).toBe(false);
+    expect(
+      normalizeStartupJobsItem({
+        ...base,
+        locationPreferences: ["onsite"],
+        locations: [{ name: { cs: "Brno, Česko" }, place: { cs: "Brno" } }],
+      }),
+    ).toBeNull();
   });
 
   it("drops non-matching roles", () => {
     expect(
-      normalizeStartupJobsItem({
-        ...base,
-        name: "PPC Specialista pro SaaS",
-        areaNames: ["Marketing"],
-        mainAreaName: "PPC specialista",
-      }),
+      normalizeStartupJobsItem({ ...base, name: { cs: "PPC Specialista pro SaaS" } }),
     ).toBeNull();
   });
 
@@ -95,6 +101,9 @@ describe("normalizeStartupJobsItem", () => {
     expect(
       startupJobsSalary({ from: 60000, to: 90000, currency: "Kč" }),
     ).toMatch(/60.*90.*Kč/);
+    expect(
+      startupJobsSalary({ min: 6000000, max: 10000000, currency: "CZK", period: "month" }),
+    ).toMatch(/^60\s000 – 100\s000 CZK$/);
     expect(startupJobsSalary(null)).toBeNull();
     expect(startupJobsSalary({ currency: "Kč" })).toBeNull();
   });
