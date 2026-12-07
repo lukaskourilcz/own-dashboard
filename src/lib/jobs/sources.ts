@@ -13,8 +13,10 @@ import type { ScrapedJob } from "./types";
  * and exported for unit tests; only the `fetch*` functions touch the
  * network.
  *
- * Shapes were verified against the live endpoints (July 2026):
- * - startupjobs.cz  JSON  GET /api/offers?page=N (20/page, paginator.max)
+ * Shapes were verified against the live endpoints (July 2026; startupjobs
+ * December 2026, after their old /api/offers started returning 404):
+ * - startupjobs.cz  JSON  POST back.startupjobs.cz/api/search-offers?page=N
+ *                         (20/page, totalItems)
  * - jobs.cz         HTML  GET /prace/?q[]=<term>  (SearchResultCard articles)
  * - prace.cz        HTML  GET /nabidky/?q=<term>  (advert-link job cards)
  * - remoteok.com    JSON  GET /api                (first element = legal note)
@@ -106,39 +108,50 @@ function stripQuery(url: string, base?: string): string {
 }
 
 /* ======================================================================== *
- * startupjobs.cz — public JSON API used by their own SPA.                  *
+ * startupjobs.cz — public JSON search API used by their own SPA.           *
  * ======================================================================== */
+
+type LocalizedText = { cs?: string | null; en?: string | null } | string | null;
 
 type StartupJobsItem = {
   id: number | string;
-  name?: string;
-  company?: string;
-  url?: string;
-  locations?: string;
-  isRemote?: boolean;
+  name?: LocalizedText;
+  slug?: LocalizedText;
+  company?: { name?: string | null } | string | null;
+  locations?: { name?: LocalizedText; place?: LocalizedText }[] | string | null;
+  locationPreferences?: string[];
   salary?: unknown;
-  areaNames?: string[];
-  mainAreaName?: string;
   seniorities?: string[];
 };
 
 type StartupJobsPage = {
-  resultSet?: StartupJobsItem[];
-  paginator?: { current?: number; max?: number };
+  member?: StartupJobsItem[];
+  totalItems?: number;
 };
 
-/** Render startupjobs' salary field (null | string | {from,to,currency}). */
+function localized(v: LocalizedText | undefined): string | null {
+  if (v == null) return null;
+  if (typeof v === "string") return clean(v);
+  return clean(v.cs) ?? clean(v.en);
+}
+
+/** Render startupjobs' salary field. The search API sends
+ * {min,max,currency,period} in hundredths of the currency unit; plain
+ * strings and {from,to} objects are rendered as they are. */
 export function startupJobsSalary(salary: unknown): string | null {
   if (!salary) return null;
   if (typeof salary === "string") return clean(salary);
   if (typeof salary === "object") {
     const o = salary as Record<string, unknown>;
-    const nums = [o.from ?? o.min, o.to ?? o.max].filter(
-      (v): v is number => typeof v === "number" && v > 0,
-    );
+    const minor = o.from == null && o.to == null;
+    const nums = [o.from ?? o.min, o.to ?? o.max]
+      .filter((v): v is number => typeof v === "number" && v > 0)
+      .map((n) => (minor ? Math.round(n / 100) : n));
     if (nums.length === 0) return null;
     const cur = typeof o.currency === "string" ? ` ${o.currency}` : "";
-    return `${nums.map((n) => n.toLocaleString("cs-CZ")).join(" – ")}${cur}`;
+    const per =
+      o.period === "hour" ? "/h" : o.period === "day" ? "/day" : "";
+    return `${nums.map((n) => n.toLocaleString("cs-CZ")).join(" – ")}${cur}${per}`;
   }
   return null;
 }
@@ -146,57 +159,78 @@ export function startupJobsSalary(salary: unknown): string | null {
 export function normalizeStartupJobsItem(
   item: StartupJobsItem,
 ): ScrapedJob | null {
-  const title = clean(item.name);
+  const title = localized(item.name);
   if (!title || item.id == null) return null;
+  const places = Array.isArray(item.locations)
+    ? item.locations
+        .map((l) => localized(l.place) ?? localized(l.name))
+        .filter((l): l is string => l !== null)
+        .join(", ")
+    : (clean(item.locations) ?? "");
+  const remote = (item.locationPreferences ?? []).includes("remote");
   // Only remote-capable offers qualify; Czech board ⇒ European by location.
-  if (item.isRemote !== true && !isPrague(item.locations)) return null;
-  const areas = [item.mainAreaName, ...(item.areaNames ?? [])]
-    .filter(Boolean)
-    .join(" ");
-  const role = matchRole(title, areas);
+  if (!remote && !isPrague(places)) return null;
+  const role = matchRole(title);
   if (!role) return null;
+  const slug = localized(item.slug);
+  const company =
+    typeof item.company === "string"
+      ? clean(item.company)
+      : clean(item.company?.name);
   return {
     source: "startupjobs",
     externalId: String(item.id),
     title,
-    company: clean(item.company),
-    url: item.url?.startsWith("http")
-      ? item.url
-      : `https://www.startupjobs.cz${item.url ?? `/nabidka/${item.id}`}`,
-    location: clean(item.locations) ?? "Czechia",
-    remote: item.isRemote === true,
+    company,
+    url: `https://www.startupjobs.cz/nabidka/${item.id}${slug ? `/${slug}` : ""}`,
+    location: places || "Czechia",
+    remote,
     role,
     salary: startupJobsSalary(item.salary),
-    description: null, // list endpoint carries no body; title+tags drive fit
-    tags: (item.areaNames ?? []).map((a) => a.trim()).filter(Boolean),
+    description: null, // list endpoint carries no body; the title drives fit
+    tags: [],
     seniority: clean((item.seniorities ?? []).join(", ")),
     postedAt: null,
   };
 }
 
-const STARTUPJOBS_MAX_PAGES = 12;
+const STARTUPJOBS_API = "https://back.startupjobs.cz/api/search-offers";
+const STARTUPJOBS_PAGE_SIZE = 20;
+const STARTUPJOBS_MAX_PAGES = 25;
+
+async function startupJobsPage(page: number): Promise<StartupJobsPage> {
+  const res = await fetch(`${STARTUPJOBS_API}?page=${page}`, {
+    method: "POST",
+    headers: {
+      "user-agent": API_UA,
+      "content-type": "application/ld+json",
+      accept: "application/ld+json",
+    },
+    body: "{}",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`back.startupjobs.cz responded ${res.status}`);
+  return (await res.json()) as StartupJobsPage;
+}
 
 async function fetchStartupJobs(): Promise<ScrapedJob[]> {
-  const first = await getJson<StartupJobsPage>(
-    "https://www.startupjobs.cz/api/offers",
+  const first = await startupJobsPage(1);
+  const pages = Math.min(
+    Math.ceil((first.totalItems ?? 0) / STARTUPJOBS_PAGE_SIZE) || 1,
+    STARTUPJOBS_MAX_PAGES,
   );
-  const pages = Math.min(first.paginator?.max ?? 1, STARTUPJOBS_MAX_PAGES);
-  const items: StartupJobsItem[] = [...(first.resultSet ?? [])];
+  const items: StartupJobsItem[] = [...(first.member ?? [])];
   // Fetch the remaining pages in small parallel batches to stay polite.
   const BATCH = 6;
   for (let start = 2; start <= pages; start += BATCH) {
     const nums = [];
     for (let p = start; p < start + BATCH && p <= pages; p++) nums.push(p);
-    const results = await Promise.allSettled(
-      nums.map((p) =>
-        getJson<StartupJobsPage>(
-          `https://www.startupjobs.cz/api/offers?page=${p}`,
-        ),
-      ),
-    );
-    if (results.some(r=>r.status === "rejected")) throw new Error("StartupJobs pagination partially failed");
+    const results = await Promise.allSettled(nums.map(startupJobsPage));
+    if (results.some((r) => r.status === "rejected"))
+      throw new Error("StartupJobs pagination partially failed");
     for (const r of results) {
-      if (r.status === "fulfilled") items.push(...(r.value.resultSet ?? []));
+      if (r.status === "fulfilled") items.push(...(r.value.member ?? []));
     }
   }
   return items
