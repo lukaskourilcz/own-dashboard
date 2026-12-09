@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { boundedRequestText } from '@/lib/marketing/http';
-import { authenticateAutomation } from '@/lib/marketing/automation-auth';
+import { authenticateAutomation, authenticateJaniceSource } from '@/lib/marketing/automation-auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { ingestSource,saveRevision } from '@/lib/marketing/store';
 export const maxDuration=60;
@@ -12,7 +12,7 @@ const RequestSchema=z.discriminatedUnion('action',[
 ]);
 export async function POST(request:Request) {
  let raw:string;try{raw=await boundedRequestText(request,1024*1024);}catch{return NextResponse.json({error:'payload-too-large'},{status:413});}
- const principal=authenticateAutomation(request,raw);
+ const principal=authenticateAutomation(request,raw)??authenticateJaniceSource(request);
  if(!principal) return NextResponse.json({error:'unauthorized'},{status:401});
  try{
   const input=RequestSchema.parse(JSON.parse(raw));const db=createAdminClient();
