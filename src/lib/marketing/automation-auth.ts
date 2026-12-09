@@ -28,6 +28,24 @@ export function authenticateAutomation(request: Request, body: string, env: Reco
  }
  return null;
 }
+/**
+ * Janice bridge: a bearer-only token that can submit DNESKAi source packets through
+ * /api/marketing/automation and nothing else. That route is the only caller, and its
+ * role check rejects every action except source ingestion for the dneskai brand.
+ * The token must be at least 32 characters and live only in Vercel and Janice's
+ * secure credential store.
+ */
+export function authenticateJaniceSource(request: Request, env: Record<string,string|undefined> = process.env, now=Date.now()): AutomationPrincipal | null {
+ const ownerId=env.MARKETING_OWNER_ID;
+ const configured=env.MARKETING_JANICE_SOURCE_TOKEN;
+ if(!ownerId||!z.uuid().safeParse(ownerId).success||!Number.isFinite(now)||!configured||configured.length<32) return null;
+ try{marketingPilotConfiguration(ownerId,env,new Date(now));}catch{return null;}
+ const token=request.headers.get('authorization')?.replace(/^Bearer /,'');
+ if(!token) return null;
+ const received=Buffer.from(token),expected=Buffer.from(configured);
+ if(received.length!==expected.length||!timingSafeEqual(received,expected)) return null;
+ return {ownerId,brand:'dneskai',role:'source'};
+}
 export function signAutomationBody(body:string,secret:string,now=Date.now()) {
  const timestamp=String(Math.floor(now/1000));
  return {Authorization:`Bearer ${secret}`,'Content-Type':'application/json','X-Marketing-Timestamp':timestamp,'X-Marketing-Signature':createHmac('sha256',secret).update(`${timestamp}.${body}`).digest('hex')};

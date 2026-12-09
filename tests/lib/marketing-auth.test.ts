@@ -1,6 +1,6 @@
 import { describe,expect,it,vi } from 'vitest';
 vi.mock('server-only',()=>({}));
-import { authenticateAutomation,signAutomationBody } from '@/lib/marketing/automation-auth';
+import { authenticateAutomation,authenticateJaniceSource,signAutomationBody } from '@/lib/marketing/automation-auth';
 import { authenticateN8n } from '@/lib/marketing/http';
 const secret='a'.repeat(40);const now=Date.now();
 const env={MARKETING_OWNER_ID:'11111111-1111-4111-8111-111111111111',MARKETING_DEVSHARK_SECRET:secret};
@@ -75,5 +75,17 @@ describe('bounded marketing pilot key admission',()=>{
  it('rejects invalid clocks rather than bypassing date comparisons',()=>{
   expect(authenticateN8n(n8n(),pilotEnv,new Date(NaN))).toBeNull();
   expect(authenticateAutomation(signed(starts),body,pilotEnv,NaN)).toBeNull();
+ });
+});
+
+describe('Janice DNESKAi source bridge',()=>{
+ const token='j'.repeat(40);
+ const janiceEnv={MARKETING_OWNER_ID:env.MARKETING_OWNER_ID,MARKETING_JANICE_SOURCE_TOKEN:token};
+ function bearer(credential=token){return new Request('https://example.test/api/marketing/automation',{method:'POST',headers:{Authorization:`Bearer ${credential}`},body});}
+ it('admits only the configured token as a dneskai source',()=>{
+  expect(authenticateJaniceSource(bearer(),janiceEnv,now)).toEqual({ownerId:env.MARKETING_OWNER_ID,brand:'dneskai',role:'source'});
+  expect(authenticateJaniceSource(bearer('wrong-token'),janiceEnv,now)).toBeNull();
+  expect(authenticateJaniceSource(bearer(),{...janiceEnv,MARKETING_JANICE_SOURCE_TOKEN:'short'},now)).toBeNull();
+  expect(authenticateJaniceSource(bearer(),{MARKETING_OWNER_ID:env.MARKETING_OWNER_ID},now)).toBeNull();
  });
 });
