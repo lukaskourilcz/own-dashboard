@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterPublicLinks, groupPublicLinks, publicLinkHost, type PublicLinkRow } from "@/lib/public-links-model";
+import { countPublicLinks, filterPublicLinks, groupPublicLinks, publicLinkHost, type PublicLinkRow } from "@/lib/public-links-model";
 
 const row = (title: string, category: string | null, extra: Partial<PublicLinkRow> = {}): PublicLinkRow => ({
   title, url: `https://${title.toLowerCase().replace(/\s+/g, "")}.dev/`, public_description: `Popis nástroje ${title}.`, pricing: "free",
@@ -23,16 +23,42 @@ describe("public link library", () => {
 
   it("keeps only the public fields and a known pricing value", () => {
     const [group] = groupPublicLinks([row("Tool", "Testing", { pricing: "enterprise" })]);
-    expect(group!.links[0]).toEqual({ title: "Tool", url: "https://tool.dev/", description: "Popis nástroje Tool.", pricing: null });
+    expect(group!.links[0]).toEqual({ title: "Tool", url: "https://tool.dev/", description: "Popis nástroje Tool.", pricing: null, rank: 0 });
   });
 
   it("searches title, description, host and category without case or diacritics", () => {
     const groups = groupPublicLinks([row("Vitest", "Testing"), row("Motion", "Animation", { public_description: "Knihovna pro plynulé animace." })]);
-    expect(filterPublicLinks(groups, "PLYNULE").map((group) => group.name)).toEqual(["Animation"]);
-    expect(filterPublicLinks(groups, "testing").flatMap((group) => group.links.map((link) => link.title))).toEqual(["Vitest"]);
-    expect(filterPublicLinks(groups, "vitest.dev")).toHaveLength(1);
-    expect(filterPublicLinks(groups, "nothing here")).toEqual([]);
-    expect(filterPublicLinks(groups, "  ")).toHaveLength(2);
+    const titles = (query: string) => filterPublicLinks(groups, { query }).flatMap((group) => group.links.map((link) => link.title));
+    expect(filterPublicLinks(groups, { query: "PLYNULE" }).map((group) => group.name)).toEqual(["Animation"]);
+    expect(titles("testing")).toEqual(["Vitest"]);
+    expect(titles("vitest.dev")).toEqual(["Vitest"]);
+    expect(titles("nothing here")).toEqual([]);
+    expect(titles("  ")).toEqual(["Motion", "Vitest"]);
+    expect(filterPublicLinks(groups)).toHaveLength(2);
+  });
+
+  it("filters by category and by pricing, with links of unknown pricing as their own group", () => {
+    const groups = groupPublicLinks([
+      row("Vitest", "Testing"), row("Knip", "Testing", { pricing: "freemium" }), row("Motion", "Animation", { pricing: "paid" }), row("Zod", "Animation", { pricing: null }),
+    ]);
+    const titles = (filter: Parameters<typeof filterPublicLinks>[1]) => filterPublicLinks(groups, filter).flatMap((group) => group.links.map((link) => link.title));
+    expect(titles({ category: "Testing" })).toEqual(["Knip", "Vitest"]);
+    expect(titles({ category: "" })).toHaveLength(4);
+    expect(titles({ pricing: "free" })).toEqual(["Vitest"]);
+    expect(titles({ pricing: "freemium" })).toEqual(["Knip"]);
+    expect(titles({ pricing: "paid" })).toEqual(["Motion"]);
+    expect(titles({ pricing: "unknown" })).toEqual(["Zod"]);
+    expect(titles({ category: "Testing", pricing: "paid" })).toEqual([]);
+    expect(titles({ category: "Animation", pricing: "paid", query: "motion" })).toEqual(["Motion"]);
+  });
+
+  it("orders links inside a category by name, or newest first by their place in the rows", () => {
+    // Rows arrive newest first: Zod is the newest, Knip the oldest.
+    const rows = [row("Zod", "Testing"), row("Vitest", "Testing"), row("Knip", "Testing")];
+    const titles = (sort: "name" | "newest") => filterPublicLinks(groupPublicLinks(rows), { sort })[0]!.links.map((link) => link.title);
+    expect(titles("name")).toEqual(["Knip", "Vitest", "Zod"]);
+    expect(titles("newest")).toEqual(["Zod", "Vitest", "Knip"]);
+    expect(countPublicLinks(groupPublicLinks(rows))).toBe(3);
   });
 
   it("shows a host without www", () => {
