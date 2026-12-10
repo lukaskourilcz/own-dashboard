@@ -225,6 +225,7 @@ The migrations, in the order they run:
 125. `20261202220000_dneskai_replanned_brief_source.sql` — DNESKAi: a replanned topic's brief replaces its stored source instead of failing on a revision hash conflict.
 126. `20261210200000_growth_plan_checks.sql` — Growth plans: the ticks for the daily tasks of the two 21-day plans, own-only.
 127. `20261210210000_public_link_library.sql` — Links: `public_description`, the text a link needs to show on the public link library page.
+128. `20261210230000_link_icons.sql` — Links: `icon_url`, an icon address for a link whose site the favicon service does not know.
 
 
 The migration guide describes migrations 1–6 under Apply and Verify and gives every later migration its own entry. The first 38 migrations were verified in production on 2026-09-28. Production holds migrations 1–63 (through `20261021125123`); its history matches this list since the 22 October reconciliation. Migrations 64–86, the 23 files marked unapplied, wait for the owner's `npx supabase db push --linked`.

@@ -1169,8 +1169,16 @@ The migration was applied through Supabase MCP. Rollback: run the same block wit
 
 `20261202220000_dneskai_replanned_brief_source.sql` changes `marketing_ingest_source` for sources of kind `brief` only. A brief's source revision is its member hash, so a topic planned again from the same reports arrives with the same revision and different content (another day and time). The function used to raise `revision hash conflict`, and every topic the plan had released stopped at `brief-source-save-failed`. Now the newer packet replaces the stored one, in `marketing_source_history` as well. Other source kinds keep the conflict check.
 
+The migration was applied through Supabase MCP. Rollback: remove the `kind<>'brief'` condition and restore `do nothing` on the history insert.
+
+## Growth plans: daily task checks (10 December 2026)
+
 `20261210200000_growth_plan_checks.sql` adds `growth_plan_checks`, the ticks for the daily tasks of the two 21-day growth plans. The plans are data in `src/lib/growth-plans.ts`; a row exists while its task is done and unticking deletes it. The key is `(user_id, task_id)`, `user_id` defaults to `auth.uid()`, and the signed-in owner may select, insert and delete only his own rows. There is no update grant. Rolling back is `drop table public.growth_plan_checks`, which loses the ticks and nothing else.
+
+## Links: a public link library (10 December 2026)
 
 `20261210210000_public_link_library.sql` adds the nullable `ai_links.public_description` and a partial index over the links that have one. A link shows on the public page `/odkazy` only when its public description is set; the private `description`, ratings, project relevance and sources never leave the table. The anon role gets no access: `ai_links` keeps its own-only RLS and the page reads on the server with the service role, selecting title, URL, public description, pricing and category name, and skipping ideas and saved Instagram tips (`src/lib/public-links.ts`). To take a link off the page, set its `public_description` to null. Rolling back is `drop index public.ai_links_public; alter table public.ai_links drop column public_description;`, which loses the public texts.
 
-The migration was applied through Supabase MCP. Rollback: remove the `kind<>'brief'` condition and restore `do nothing` on the history insert.
+## Links: an icon for every link (10 December 2026)
+
+`20261210230000_link_icons.sql` adds the nullable `ai_links.icon_url`. Both link lists show a link's logo from Google's favicon service by host name; that service has no icon for some small sites and for GitHub repositories it shows the GitHub mark, not the project's. When `icon_url` is set, the lists load that address instead: the site's own icon, the icon of the project's homepage, or the avatar of a repository's owner. The check allows only `https://` addresses and inline `data:image/` icons of at most 2,000 characters. The migration was applied through Supabase MCP. Rolling back is `alter table public.ai_links drop column icon_url;`, which brings back the favicon-service logos.
