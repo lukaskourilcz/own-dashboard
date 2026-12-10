@@ -9,9 +9,13 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
-## 2026-12-10 — Muse proposals come back as finished DNESKAi posts
+## 2026-12-10 — Career reads like an application tracker; Muse proposals come back as finished DNESKAi posts
 
 ### Shipped
+
+- **Career as a pipeline** — Career navigation now runs in the order of the search: Researched roles, Open positions, Saved, Applications to send and Sent applications. Documents and Career links sit in a second group. Sent applications open with one counted stage filter (Applied, Interviewing, Offer, Rejected, Withdrawn) and one line of response numbers where eight stat tiles used to be. Each application starts with a company monogram, carries a stage dot and says whether its cover letter is on Google Drive, stored as text or missing.
+
+- **Documents: CVs and cover letters in one place** — The former letters tab is now Documents. It links both CVs and lists the cover letter of every sent application and every prepared position with its date, so a missing letter is visible at a glance. The list filters by where the letter lives, and a stored letter opens in place. The draft letter and the templates stay below it.
 
 - **Morning proposals from Muse become rendered drafts** — Each DNESKAi proposal that Muse (Janice in the code) sends in the morning now becomes a post without a click: the article's photos are collected, the slides and caption are written and the images rendered. The draft waits in review at a time after 23:00 and takes no publishing slot. The plan never approves or publishes it; you post it by hand.
 

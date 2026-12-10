@@ -46,6 +46,19 @@ The review targeted multi-area shells, dense operational views, triage, project 
 - Generated dashboards, charts, invoices, labels, or fake product screenshots.
 - Board views for Inbox, Money, Notes, or any area where comparison and trust matter more than stage movement.
 
+## Career tracking references (Mobbin, 10 December 2026)
+
+The owner asked for Career to follow the pages people use to look for work and to track CVs and cover letters. The review looked at job search and applicant tracking screens on Mobbin:
+
+| Reference | Pattern taken | Where it landed |
+|---|---|---|
+| Peerlist Jobs (Jobs, Saved, Applied tabs; one compact row per job with a logo tile) | The search reads as steps in order, and a row starts with a company tile | Career navigation is one pipeline group (Researched roles, Open positions, Saved, Applications to send, Sent applications); rows carry a company monogram |
+| Wellfound Applications (Ongoing and Archived; status with a dot; the CV sent with the application) | An application shows its stage and the document that went with it | Each sent application has a stage dot and says whether its letter is on Google Drive, stored as text or missing |
+| Homerun, Deputy and Employment Hero candidate pipelines (stages in one row, each with a count) | Counted stages work as the filter | The eight stat tiles gave way to one counted stage filter and one line of response numbers |
+| Glassdoor and Wellfound resume settings; HoneyBook Files (name, date, status, linked record) | Documents have a home of their own | Documents lists both CVs and every cover letter with its application, date and location |
+
+Rejected from the same screens: kanban as the default view (the board stays one click away), company logos fetched from third parties (a monogram needs no request), match insights from a model (Career keeps its no-model-call boundary) and recruiter-side features such as candidate cards and hiring teams.
+
 ## OwnDashboard synthesis
 
 The references support a distinct direction rather than a composite clone: **calm operational intelligence for one professional**, expressed as **operational cartography**. Warm paper and graphite provide ownership and trust; deep ink/cobalt defines structure and selection; amber marks attention; entity relationships and line-based alignment create the map language. Authentic data, restrained density, localized status semantics, explicit consequences, and source-backed AI remain more important than decoration.
