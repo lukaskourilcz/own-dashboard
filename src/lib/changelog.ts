@@ -62,7 +62,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: "A public page with your links",
         summary:
-          "The link library has a public page at /odkazy that works without signing in, so you can send it to friends. It lists the links by category with a search over names, descriptions and categories. A link shows there only once it has a public description, a separate text that says what the tool is and never which project uses it. Links about adult and AI companion products stay private. The Links section has a button that opens the page, and search engines are asked not to index it.",
+          "The link library has a public page at /odkazy that works without signing in, so you can send it to friends. It is laid out like the Links section: one card per category in up to four columns, each link with its logo and a green dot when it is fully free, yellow when it is partly free and red when it is paid only. Visitors filter by words, category and pricing, sort by name or newest, and open a description with one click or all of them at once. A link shows there only once it has a public description, a separate text that says what the tool is and never which project uses it. Links about adult and AI companion products stay private. The Links section has a button that opens the page, and search engines are asked not to index it.",
         media: null,
       },
       {
