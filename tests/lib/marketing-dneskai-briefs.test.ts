@@ -274,6 +274,24 @@ describe('createDneskaiBriefs over a store', () => {
     expect(await createDneskaiBriefsWithStore(store, { owner, project, runId }, { now })).toEqual({ created: [], skipped: [], pending: false });
   });
 
+  it('admits a brief for a review-only slot while every publishing slot of the day is taken', async () => {
+    const rows = [briefRow(ids('a', 1), 1, [a1, a2])];
+    const { store, calls, requests } = fakeStore(rows, [a1, a2], { account: true, media: { [a1.id]: [asset(9, 0)] } });
+    const reviewOnly = dneskaiReviewOnlySlots('2026-10-21');
+    store.takenSlots = async () => [...dneskaiBriefSlots('2026-10-21'), reviewOnly[0]!];
+    // The same day with publishing slots only has nothing left.
+    const full = fakeStore([briefRow(ids('a', 1), 1, [a1, a2])], [a1, a2], { account: true });
+    full.store.takenSlots = async () => dneskaiBriefSlots('2026-10-21');
+    expect((await createDneskaiBriefsWithStore(full.store, { owner, project, runId }, { now })).skipped).toEqual([{ eventId: rows[0]!.event_id, code: 'brief-slot-unavailable' }]);
+    const result = await createDneskaiBriefsWithStore(store, { owner, project, runId }, { now, slotInstants: dneskaiReviewOnlySlots });
+    expect(result.created).toEqual([{ briefId: rows[0]!.id, eventId: rows[0]!.event_id, jobId: '99999999-9999-4999-8999-999999999999' }]);
+    expect(calls[0]).toEqual(['prepare', rows[0]!.id, 'ready', null, reviewOnly[1]]);
+    expect((requests[0] as ReturnType<typeof dneskaiBriefGenerationRequest>).generation.scheduledAt).toBe(reviewOnly[1]);
+    // After the day's last publishing slot the review-only day is still open: 21:30 in Prague.
+    const late = fakeStore([briefRow(ids('a', 1), 1, [a1, a2])], [a1, a2], { account: true });
+    expect((await createDneskaiBriefsWithStore(late.store, { owner, project, runId }, { now: () => new Date('2026-10-21T19:30:00Z'), slotInstants: dneskaiReviewOnlySlots })).created).toHaveLength(1);
+  });
+
   it('skips a repeat of recent coverage and marks its reports as duplicates of what covered it', async () => {
     const rows = [briefRow(ids('a', 1), 1, [a1, a2])];
     const { store, calls } = fakeStore(rows, [a1, a2], { account: true, coverage: [{ id: 'rev', duplicateOf: 'revision-1', urls: [a2.url], assetSha256s: [] }] });
