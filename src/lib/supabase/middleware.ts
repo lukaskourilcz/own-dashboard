@@ -17,6 +17,12 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  // /odkazy is the public link library the owner shares with friends. It reads
+  // only published links on the server and has no session to refresh.
+  if (request.nextUrl.pathname === "/odkazy") {
+    return NextResponse.next({ request });
+  }
+
   // API routes authenticate themselves — each one calls getUser() (returning
   // 401), verifies `Authorization: Bearer $CRON_SECRET` (the cron jobs), or is
   // intentionally public (the cron registry). Running the page-level
