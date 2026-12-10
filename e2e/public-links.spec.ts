@@ -11,4 +11,7 @@ test("the public link library is reachable logged out and reports a failed read"
   await expect(page.getByRole("heading", { level: 1, name: "Odkazy pro vývojáře" })).toBeVisible();
   await expect(page.getByTestId("public-links").getByRole("alert")).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  // The page and its link preview carry their own title, not the dashboard's name.
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", "Odkazy pro vývojáře");
+  await expect(page.locator('meta[name="application-name"]')).toHaveAttribute("content", "Odkazy pro vývojáře");
 });
