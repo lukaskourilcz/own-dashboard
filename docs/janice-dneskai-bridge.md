@@ -170,7 +170,7 @@ Answer with any 2xx status. Anything else is tried again on later scheduler pass
 
 1. `source` stores the packet in `marketing_sources`.
 2. Within five minutes the scheduler's enrichment step (`advanceJaniceDrafts` in `src/lib/marketing/dneskai-janice.ts`) makes an approved news topic for the packet, with the reference `manual:janice:<sourceId>`.
-3. The topic bridge stores Janice's title and body as the topic's report and selects it. The media step downloads the photos of the article at `canonicalUrl`.
+3. The topic bridge stores Janice's title and body as the topic's report and selects it. The media step downloads the photos of the article at `canonicalUrl`. When the night's collection already holds a report for the same URL, that report and its photos are used.
 4. The brief is built and a generation job is queued. Generation writes the copy, picks the photos and renders the slides in the carousel studio. One job runs per five-minute pass, so four proposals take about half an hour.
 5. The draft is in review. `drafts` now returns it as `ready`, and the callback fires if it is set.
 
