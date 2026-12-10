@@ -1169,4 +1169,6 @@ The migration was applied through Supabase MCP. Rollback: run the same block wit
 
 `20261202220000_dneskai_replanned_brief_source.sql` changes `marketing_ingest_source` for sources of kind `brief` only. A brief's source revision is its member hash, so a topic planned again from the same reports arrives with the same revision and different content (another day and time). The function used to raise `revision hash conflict`, and every topic the plan had released stopped at `brief-source-save-failed`. Now the newer packet replaces the stored one, in `marketing_source_history` as well. Other source kinds keep the conflict check.
 
+`20261210200000_growth_plan_checks.sql` adds `growth_plan_checks`, the ticks for the daily tasks of the two 21-day growth plans. The plans are data in `src/lib/growth-plans.ts`; a row exists while its task is done and unticking deletes it. The key is `(user_id, task_id)`, `user_id` defaults to `auth.uid()`, and the signed-in owner may select, insert and delete only his own rows. There is no update grant. Rolling back is `drop table public.growth_plan_checks`, which loses the ticks and nothing else.
+
 The migration was applied through Supabase MCP. Rollback: remove the `kind<>'brief'` condition and restore `do nothing` on the history insert.
