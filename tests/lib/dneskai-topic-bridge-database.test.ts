@@ -175,3 +175,69 @@ describe('link-library and manual topics (#210)', () => {
     expect(await real.latestRun!(owner, project)).toEqual({ id: runId });
   });
 });
+
+describe('Janice / Muse topics (10 December 2026)', () => {
+  const janiceId = '99999999-9999-4999-8999-999999999999';
+  const url = 'https://news.example.test/ai-agent-search';
+
+  it('briefs her text for a review-only slot the SQL guards accept, and queues one job at 23:00', async () => {
+    await db.query(`insert into marketing_dneskai_topics(id,user_id,project_id,kind,source_kind,source_ref,title_cs,summary,status,approved_at,evidence)
+      values($1,$2,$3,'news','manual','manual:janice:janice-2026-10-20-a','Vyhledávač pro AI agenty získal investici','Syntetické shrnutí.','approved',now(),$4)`, [janiceId, owner, project, json({ urls: [url], approvedBy: 'janice-bridge' })]);
+    const real = createDneskaiTopicBridgeStore(pgliteRestClient(db) as never);
+    const store: DneskaiTopicBridgeStore = { ...topics, candidateByUrl: real.candidateByUrl, latestRun: real.latestRun, insertCandidate: real.insertCandidate, insertTopicBrief: real.insertTopicBrief };
+    const reader = vi.fn<DneskaiTopicReader>(async () => ({ title: 'Vyhledávač pro AI agenty získal investici', text: 'Syntetický český text, který napsala Janice, s ověřenými fakty. '.repeat(8) }));
+    const jobsBefore = (await rows('select id from marketing_jobs')).length;
+    // Every publishing slot of the day is taken: her brief must not need one.
+    const full: DneskaiBriefStore = { ...briefs, takenSlots: async () => ['2026-10-21T06:00:00.000Z', '2026-10-21T10:30:00.000Z', '2026-10-21T17:00:00.000Z', '2026-10-21T19:00:00.000Z'] };
+    const pass = () => advanceDneskaiTopicBriefs({ topics: store, briefs: full }, { owner, project, now: new Date(instant), signal: new AbortController().signal, remainingMs: () => 40_000, reader, janice: true });
+
+    // 22:30 in Prague: today's 23:00 is too close, so the draft is for tomorrow.
+    expect(await pass()).toMatchObject({ enriching: 1, unsupported: 0 });
+    const reportId = `owner-link:${janiceId}`;
+    const [candidate] = await rows<{ status: string; target_date: string; candidate: { text: string; category: string } }>('select status,target_date::text,candidate from marketing_dneskai_candidates where id=$1', [reportId]);
+    expect(candidate).toMatchObject({ status: 'selected', target_date: '2026-10-21', candidate: { category: 'ai-news' } });
+    expect(candidate!.candidate.text).toContain('napsala Janice');
+    expect(await pass()).toMatchObject({ waiting: 1, briefed: 0 });
+
+    await db.query("insert into marketing_media_collections(user_id,project_id,candidate_id,status,asset_count) values($1,$2,$3,'complete',0)", [owner, project, reportId]);
+    expect(await pass()).toMatchObject({ briefed: 1 });
+    const state = (await rows<{ status: string; brief_id: string; evidence: Record<string, unknown> }>('select status,brief_id,evidence from marketing_dneskai_topics where id=$1', [janiceId]))[0]!;
+    expect(state.status).toBe('briefed');
+    const jobs = await rows<{ id: string; status: string; request: { calendarEntryId: string; generation: { scheduledAt: string; education?: unknown; source: { kind: string; brief: { category: string; evidence: Array<{ candidateId: string; excerpt: string }> } } } } }>('select id,status,request from marketing_jobs where id=$1', [state.evidence.jobId]);
+    expect(jobs).toHaveLength(1);
+    expect((await rows('select id from marketing_jobs')).length).toBe(jobsBefore + 1);
+    expect(jobs[0]!.status).toBe('queued');
+    // 23:00 Prague on 21 October is 21:00 UTC.
+    expect(jobs[0]!.request.generation.scheduledAt).toBe('2026-10-21T21:00:00.000Z');
+    expect(jobs[0]!.request.generation.education).toBeUndefined();
+    expect(jobs[0]!.request.generation.source).toMatchObject({ kind: 'brief', brief: { category: 'ai-news' } });
+    expect(jobs[0]!.request.generation.source.brief.evidence[0]).toMatchObject({ candidateId: reportId });
+    expect(jobs[0]!.request.generation.source.brief.evidence[0]!.excerpt).toContain('napsala Janice');
+    const [entry] = await rows<{ local_time: string; date: string; status: string }>('select local_time,date::text,status from marketing_calendar_entries where id=$1', [jobs[0]!.request.calendarEntryId]);
+    expect(entry).toEqual({ local_time: '23:00', date: '2026-10-21', status: 'planned' });
+    const [brief] = await rows<{ status: string; scheduled_at: string }>('select status,scheduled_at::text from marketing_dneskai_briefs where id=$1', [state.brief_id]);
+    expect(brief!.status).toBe('queued');
+
+    // Another pass creates nothing; the ordinary pass never touches her topic.
+    expect(await pass()).toMatchObject({ briefed: 0, enriching: 0 });
+    expect((await rows('select id from marketing_jobs')).length).toBe(jobsBefore + 1);
+  });
+
+  it('gives a second draft of the same day the next minute', async () => {
+    const secondId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', secondUrl = 'https://news.example.test/second-story';
+    await db.query(`insert into marketing_dneskai_topics(id,user_id,project_id,kind,source_kind,source_ref,title_cs,status,approved_at,evidence)
+      values($1,$2,$3,'news','manual','manual:janice:janice-2026-10-20-b','Druhá zpráva dne','approved',now(),$4)`, [secondId, owner, project, json({ urls: [secondUrl] })]);
+    const real = createDneskaiTopicBridgeStore(pgliteRestClient(db) as never);
+    const store: DneskaiTopicBridgeStore = { ...topics, candidateByUrl: real.candidateByUrl, latestRun: real.latestRun, insertCandidate: real.insertCandidate, insertTopicBrief: real.insertTopicBrief };
+    const reader: DneskaiTopicReader = async () => ({ title: 'Druhá zpráva dne', text: 'Jiný syntetický český text o druhé události dne s vlastními fakty. '.repeat(8) });
+    // The first draft's slot is taken, as the production store reports it.
+    const taken: DneskaiBriefStore = { ...briefs, takenSlots: async () => ['2026-10-21T21:00:00.000Z'] };
+    const pass = () => advanceDneskaiTopicBriefs({ topics: store, briefs: taken }, { owner, project, now: new Date(instant), signal: new AbortController().signal, remainingMs: () => 40_000, reader, janice: true });
+    expect(await pass()).toMatchObject({ enriching: 1 });
+    await db.query("insert into marketing_media_collections(user_id,project_id,candidate_id,status,asset_count) values($1,$2,$3,'complete',0)", [owner, project, `owner-link:${secondId}`]);
+    expect(await pass()).toMatchObject({ briefed: 1 });
+    const [row] = await rows<{ scheduled: string }>("select to_char(scheduled_at at time zone 'Europe/Prague','HH24:MI') scheduled from marketing_dneskai_briefs where topic_id=$1", [secondId]);
+    expect(row).toEqual({ scheduled: '23:01' });
+  });
+});
+
