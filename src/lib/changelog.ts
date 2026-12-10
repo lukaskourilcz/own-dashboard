@@ -56,6 +56,25 @@ export const SHIPPED_ENTRY_LIMIT = 2;
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-10",
+    title: "Muse proposals come back as finished DNESKAi posts",
+    features: [
+      {
+        title: "Morning proposals from Muse become rendered drafts",
+        summary:
+          "Each DNESKAi proposal that Muse (Janice in the code) sends in the morning now becomes a post without a click: the article's photos are collected, the slides and caption are written and the images rendered. The draft waits in review at a time after 23:00 and takes no publishing slot. The plan never approves or publishes it; you post it by hand.",
+        media: null,
+      },
+      {
+        title: "Muse reads the finished posts back",
+        summary:
+          "The same endpoint and token now answer a drafts request: for each proposal its state (received, generating, ready or failed with a reason) and, once ready, the caption, the hashtags and the slide images as links that work for 24 hours. With MARKETING_JANICE_CALLBACK_URL set, a ready post is also pushed to that address once. docs/janice-dneskai-bridge.md has the request and answer examples.",
+        media: null,
+      },
+    ],
+    fixes: [],
+  },
+  {
     date: "2026-11-06",
     title: "Career searches the Czech market; DNESKAi makes every post in Spotlight and pauses new topics",
     features: [

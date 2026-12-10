@@ -9,6 +9,14 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
+## 2026-12-10 — Muse proposals come back as finished DNESKAi posts
+
+### Shipped
+
+- **Morning proposals from Muse become rendered drafts** — Each DNESKAi proposal that Muse (Janice in the code) sends in the morning now becomes a post without a click: the article's photos are collected, the slides and caption are written and the images rendered. The draft waits in review at a time after 23:00 and takes no publishing slot. The plan never approves or publishes it; you post it by hand.
+
+- **Muse reads the finished posts back** — The same endpoint and token now answer a drafts request: for each proposal its state (received, generating, ready or failed with a reason) and, once ready, the caption, the hashtags and the slide images as links that work for 24 hours. With MARKETING_JANICE_CALLBACK_URL set, a ready post is also pushed to that address once. docs/janice-dneskai-bridge.md has the request and answer examples.
+
 ## 2026-11-06 — Career searches the Czech market; DNESKAi makes every post in Spotlight and pauses new topics
 
 ### Shipped
