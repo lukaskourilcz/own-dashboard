@@ -2196,10 +2196,6 @@ function ApplicationRow({
                 {app.title}
               </span>
             )}
-            <span className="inline-flex items-center gap-1.5 text-xs text-foreground-muted">
-              <span aria-hidden className={cn("size-2 rounded-full", STAGE_DOT[app.status])} />
-              {statusLabel[app.status]}
-            </span>
           </div>
           <p className="mt-0.5 truncate text-xs text-foreground-muted">
             {subtitle}
@@ -2211,6 +2207,7 @@ function ApplicationRow({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <span aria-hidden className={cn("mr-1 size-2 rounded-full", STAGE_DOT[app.status])} />
           <SimpleSelect
             value={app.status}
             onValueChange={(v) => onStatus(v as JobApplicationStatus)}
