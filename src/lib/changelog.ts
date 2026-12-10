@@ -57,8 +57,14 @@ export const SHIPPED_ENTRY_LIMIT = 2;
 export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-10",
-    title: "Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts",
+    title: "Growth plans get a section and daily tasks on Home; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts",
     features: [
+      {
+        title: "Growth plans with daily tasks on Home",
+        summary:
+          "The two 21-day plans to the end of 2026, your Threads profile and devShark, have their own section under Planning. Each plan shows what it should prove, its targets, the decision table for 31 December and every day from 11 to 31 December with tasks to tick off. Home lists today's tasks from both plans in the order of the day, and says how many earlier tasks are still unticked. The numbers the plans ask you to record are not stored here yet.",
+        media: null,
+      },
       {
         title: "Career as a pipeline",
         summary:
