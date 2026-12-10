@@ -21,6 +21,8 @@ Invoice PDF extraction is deliberately not an AI workflow. The PDF is read local
 
 Provider configuration is limited to the optional `JINA_API_KEY`, which only raises Jina's anonymous rate limit. The Anthropic SDK and every Claude-backed route (project copilot, career copilot, weekly brief, knowledge review, quick-add intent, AI search) were removed in the drop-AI-features commit.
 
+**Public link library (owner request, 10 December 2026).** `/odkazy` is the one page that shows owner data without a session. It shows a link only when its `public_description` is set, and only the title, URL, that description, pricing and category name. The private description, ratings, project relevance, sources, ideas and saved Instagram tips are never read for it. No model is called and nothing is sent to a third party.
+
 ## Marketing-only exception (2026-10-13)
 
 The owner also requested DNESKAi source rotation and Jev classification on this date.
