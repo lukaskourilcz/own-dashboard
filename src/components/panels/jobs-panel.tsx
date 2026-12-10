@@ -1,5 +1,6 @@
 "use client";
 
+import { CareerDocuments } from "@/components/panels/career-documents";
 import { letterKind } from "@/lib/jobs/documents";
 import { CareerResponseMetrics, CareerStageFilter, STAGE_DOT, type StageFilter } from "@/components/panels/career-stage-filter";
 import { useMemo, useState } from "react";
@@ -302,8 +303,8 @@ export function JobsPanel({
                         ? t.jobs.appliedTab
                         : v === "letters"
                           ? lang === "cs"
-                            ? "Dopisy"
-                            : "Cover letters"
+                            ? "Dokumenty"
+                            : "Documents"
                           : lang === "cs"
                             ? "Kariérní odkazy"
                             : "Career links"}
@@ -327,7 +328,7 @@ export function JobsPanel({
       ) : view === "companies" ? (
         <CareerCompanies userId={userId} isPreview={isPreview} />
       ) : view === "letters" ? (
-        <><CareerLetterReview /><LetterWorkspace
+        <><CareerDocuments applications={visibleApplications} savedPositions={visibleSaved} cs={lang === "cs"} /><h2 className="mb-3 text-base font-semibold">{lang === "cs" ? "Rozpracovaný dopis a šablony" : "Draft letter and templates"}</h2><CareerLetterReview /><LetterWorkspace
           templates={templates}
           setTemplates={setTemplates}
           userId={userId}
