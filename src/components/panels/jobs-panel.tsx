@@ -1,6 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { companyMonogram } from "@/lib/jobs/monogram";
+import { CareerDocuments } from "@/components/panels/career-documents";
+import { letterKind } from "@/lib/jobs/documents";
+import { CareerResponseMetrics, CareerStageFilter, STAGE_DOT, type StageFilter } from "@/components/panels/career-stage-filter";
+import { Fragment, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import {
@@ -20,6 +25,7 @@ import {
   Star,
   Target,
   Trash2,
+  ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -273,12 +279,16 @@ export function JobsPanel({
                 )}
               </div>
             )}
-            {(view !== "open" || !activated) && <Button onClick={() => { setView("open"); void checkOffers(); }} disabled={checking}><RefreshCw className={cn("size-4",checking && "animate-spin")} aria-hidden />{checking ? t.jobs.checking : t.jobs.checkOffers}</Button>}
-            <div className="flex max-w-full flex-wrap rounded-md border border-border bg-surface p-0.5">
-              {(["research", "open", "saved", "ready", "applied", "letters", "companies"] as const).map(
-                (v) => (
+            {([
+              { key: "pipeline", label: lang === "cs" ? "Od nabídky k odeslané přihlášce" : "From offer to sent application", views: ["research", "open", "saved", "ready", "applied"] },
+              { key: "library", label: lang === "cs" ? "Dokumenty a odkazy" : "Documents and links", views: ["letters", "companies"] },
+            ] as const).map((group) => (
+              <div key={group.key} role="group" aria-label={group.label} className="flex max-w-full flex-wrap items-center rounded-md border border-border bg-surface p-0.5">
+                {group.views.map((v, index) => (
+                  <Fragment key={v}>
+                    {group.key === "pipeline" && index > 0 && <ChevronRight aria-hidden className="hidden h-3.5 w-3.5 shrink-0 text-foreground-subtle sm:block" />}
+
                   <button
-                    key={v}
                     type="button"
                     onClick={() => { setView(v); if (v !== "research" && !activated) void loadCareer(); }}
                     className={cn(
@@ -300,8 +310,8 @@ export function JobsPanel({
                         ? t.jobs.appliedTab
                         : v === "letters"
                           ? lang === "cs"
-                            ? "Dopisy"
-                            : "Cover letters"
+                            ? "Dokumenty"
+                            : "Documents"
                           : lang === "cs"
                             ? "Kariérní odkazy"
                             : "Career links"}
@@ -311,9 +321,11 @@ export function JobsPanel({
                       </span>
                     )}
                   </button>
-                ),
-              )}
-            </div>
+                  </Fragment>
+                ))}
+              </div>
+            ))}
+            {(view !== "open" || !activated) && <Button variant="outline" className="ml-auto" onClick={() => { setView("open"); void checkOffers(); }} disabled={checking}><RefreshCw className={cn("size-4",checking && "animate-spin")} aria-hidden /><span className="sr-only 2xl:not-sr-only">{checking ? t.jobs.checking : t.jobs.checkOffers}</span></Button>}
           </div>
         }
       />
@@ -325,7 +337,7 @@ export function JobsPanel({
       ) : view === "companies" ? (
         <CareerCompanies userId={userId} isPreview={isPreview} />
       ) : view === "letters" ? (
-        <><CareerLetterReview /><LetterWorkspace
+        <><CareerDocuments applications={visibleApplications} savedPositions={visibleSaved} cs={lang === "cs"} /><h2 className="mb-3 text-base font-semibold">{lang === "cs" ? "Rozpracovaný dopis a šablony" : "Draft letter and templates"}</h2><CareerLetterReview /><LetterWorkspace
           templates={templates}
           setTemplates={setTemplates}
           userId={userId}
@@ -1401,15 +1413,21 @@ function SavedPositionsView({
       ) : (
         <div className="divide-y divide-border rounded-md border border-border bg-surface">
           {visible.map((position) => (
-            <article key={position.id} className="flex flex-col gap-3 p-4">
+            <article key={position.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-start">
+              <span aria-hidden className="hidden size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-inset text-xs font-semibold text-foreground-muted sm:inline-flex">
+                {companyMonogram(position.company ?? position.title)}
+              </span>
               <div className="min-w-0 flex-1">
-                <a href={position.url} target="_blank" rel="noopener noreferrer" className="break-words text-base font-semibold hover:underline focus-ring rounded-sm">{position.title}</a>
-                <p className="mt-1 text-sm text-foreground-muted">{[position.company, position.location].filter(Boolean).join(" · ")}</p>
-                <p className="mt-1 text-sm text-foreground-muted">{readinessLabel(position.readiness,cs)}</p>
-                {position.notes && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground-muted">{position.notes}</p>}
-                <p className="mt-1 text-xs text-foreground-subtle">{cs ? "Uloženo" : "Saved"} {formatDistanceToNow(new Date(position.saved_at), { addSuffix: true, locale })}</p>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <a href={position.url} target="_blank" rel="noopener noreferrer" className="break-words text-sm font-semibold hover:underline focus-ring rounded-sm">{position.title}</a>
+                  <StatusBadge value={position.readiness ?? "draft"} label={readinessLabel(position.readiness,cs)} tone={position.readiness === "ready" ? "success" : position.readiness === "needs_review" ? "warning" : "neutral"} />
+                  {letterKind(position) === "missing" && <span className="inline-flex min-h-6 items-center rounded-sm border border-dashed border-border px-2 text-xs text-foreground-muted">{cs?"Bez dopisu":"No letter"}</span>}
+                </div>
+                <p className="mt-0.5 text-xs text-foreground-muted">{[position.company, position.location].filter(Boolean).join(" · ")}</p>
+                {position.notes && <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm text-foreground-muted">{position.notes}</p>}
+                <p className="mt-1 text-[11px] text-foreground-subtle">{cs ? "Uloženo" : "Saved"} {formatDistanceToNow(new Date(position.saved_at), { addSuffix: true, locale })}</p>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 lg:shrink-0 lg:justify-end">
                 <Button asChild variant="outline" size="sm"><a href={position.url} target="_blank" rel="noopener noreferrer">{cs?"Inzerát":"Job posting"}<ExternalLink className="h-4 w-4"/></a></Button>
                 {position.cover_letter_url && isGoogleLetterUrl(position.cover_letter_url) && <Button asChild variant="outline" size="sm"><a href={position.cover_letter_url} target="_blank" rel="noopener noreferrer">{cs?"Dopis na Google Drive":"Cover letter on Google Drive"}<ExternalLink className="h-4 w-4"/></a></Button>}
                 <Button variant="ghost" size="sm" onClick={() => remove.mutate(position.id)} aria-label={cs ? "Odebrat uloženou pozici" : "Remove saved position"}><Trash2 className="h-4 w-4" /></Button>
@@ -1958,9 +1976,10 @@ function AppliedView({
   const [since, setSince] = useState("");
   const [layout, setLayout] = useState<"list" | "board">("list");
   const [responseFilter, setResponseFilter] = useState("all");
+  const [stage, setStage] = useState<StageFilter>("all");
   const [progressFor, setProgressFor] = useState<JobApplication | null>(null);
   const cohort = useMemo(()=>applications.filter(row=>(!since || row.applied_on >= since) && `${row.company} ${row.title}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())),[applications,since,search]);
-  const visible = cohort.filter(row=>responseFilter === "all" || (responseFilter === "responded" ? !!row.responded_on : !row.responded_on));
+  const visible = cohort.filter(row=>(stage === "all" || row.status === stage) && (responseFilter === "all" || (responseFilter === "responded" ? !!row.responded_on : !row.responded_on)));
   // The board's "Saved" column holds positions that have no application yet, so
   // the applied-date and response filters cannot apply to them; the search box
   // still does.
@@ -2046,61 +2065,37 @@ function AppliedView({
 
   return (
     <div>
-      {/* stats strip */}
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {(
-          [
-            [t.jobs.statsTotal, stats.total],
-            [t.jobs.statsLast7, stats.last7],
-            [t.jobs.statsLast30, stats.last30],
-            [t.jobs.statsActive, stats.active],
-            [cs?"Odpovědi":"Responses", stats.responses],
-            [cs?"Podíl odpovědí":"Response rate", stats.responseRate === null ? "—" : `${stats.responseRate}%`],
-            [cs?"Medián dnů do odpovědi":"Median days to response", stats.medianResponseDays ?? "—"],
-            [cs?"K připomenutí":"Follow-ups due", stats.overdueFollowUps],
-          ] as const
-        ).map(([label, value]) => (
-          <Card key={label} className="px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">
-              {label}
-            </p>
-            <p className="mt-1 text-xl font-semibold tabular">{value}</p>
-          </Card>
-        ))}
-      </div>
-
-      <p className="mb-3 text-sm text-foreground-muted">{cs?"Statistiky vycházejí z vybraného období a hledání. Podíl odpovědí počítá přihlášky se zaznamenanou skutečnou odpovědí; u čerstvých přihlášek může být zatím nižší.":"Metrics use the selected period and search. Response rate counts applications with a recorded substantive response; recent applications have had less time to receive one."}</p>
-      <div className="mb-4 flex flex-wrap items-end gap-3"><Input value={search} onChange={event=>setSearch(event.target.value)} className="max-w-sm" aria-label={cs?"Hledat odeslané přihlášky":"Search sent applications"} placeholder={cs?"Firma nebo pozice":"Company or position"}/>
-      <div><Label htmlFor="applications-since">{cs?"Odesláno od":"Applied since"}</Label><Input id="applications-since" type="date" value={since} onChange={event=>setSince(event.target.value)}/></div>
-      <SimpleSelect value={responseFilter} onValueChange={setResponseFilter} aria-label={cs?"Filtrovat odpovědi":"Filter responses"} options={[{value:"all",label:cs?"Všechny přihlášky":"All applications"},{value:"responded",label:cs?"S odpovědí":"With response"},{value:"waiting",label:cs?"Bez odpovědi":"Without response"}]}/></div>
-      {/* toolbar */}
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-        <div role="group" aria-label={t.jobs.layoutLabel} className="flex rounded-md border border-border bg-surface p-0.5">
-          {([["list", t.jobs.listView], ["board", t.jobs.boardView]] as const).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setLayout(value)}
-              aria-pressed={layout === value}
-              className={cn(
-                "min-h-11 rounded px-3 py-1.5 text-sm font-medium transition-colors focus-ring",
-                layout === value ? "bg-accent text-foreground" : "text-foreground-muted hover:text-foreground",
-              )}
-            >
-              {label}
-            </button>
-          ))}
+      {/* stage filter, the way an applicant tracker shows its pipeline */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <CareerStageFilter stats={stats} value={stage} onChange={setStage} statuses={STATUSES} statusLabel={statusLabel} cs={cs} />
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label={t.jobs.layoutLabel} className="flex rounded-md border border-border bg-surface p-0.5">
+            {([["list", t.jobs.listView], ["board", t.jobs.boardView]] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setLayout(value)}
+                aria-pressed={layout === value}
+                className={cn(
+                  "min-h-11 rounded px-3 py-1.5 text-sm font-medium transition-colors focus-ring",
+                  layout === value ? "bg-accent text-foreground" : "text-foreground-muted hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
+            <Files className="h-3.5 w-3.5" />
+            {t.jobs.manageTemplates}
+          </Button>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setTemplatesOpen(true)}
-        >
-          <Files className="h-3.5 w-3.5" />
-          {t.jobs.manageTemplates}
-        </Button>
       </div>
-
+      <div className="mb-3"><CareerResponseMetrics stats={stats} cs={cs} /></div>
+      <div className="mb-2 flex flex-wrap items-end gap-3"><Input value={search} onChange={event=>setSearch(event.target.value)} className="max-w-sm" aria-label={cs?"Hledat odeslané přihlášky":"Search sent applications"} placeholder={cs?"Firma nebo pozice":"Company or position"}/>
+      <div><Label htmlFor="applications-since">{cs?"Odesláno od":"Applied since"}</Label><Input id="applications-since" type="date" value={since} onChange={event=>setSince(event.target.value)}/></div>
+      <SimpleSelect value={responseFilter} onValueChange={setResponseFilter} className="w-auto min-w-44" aria-label={cs?"Filtrovat odpovědi":"Filter responses"} options={[{value:"all",label:cs?"Všechny přihlášky":"All applications"},{value:"responded",label:cs?"S odpovědí":"With response"},{value:"waiting",label:cs?"Bez odpovědi":"Without response"}]}/></div>
+      <p className="mb-4 text-xs text-foreground-muted">{cs?"Čísla vycházejí z vybraného období a hledání. Podíl odpovědí počítá přihlášky se zaznamenanou skutečnou odpovědí; u čerstvých přihlášek může být zatím nižší.":"The numbers use the selected period and search. Response rate counts applications with a recorded substantive response; recent applications have had less time to receive one."}</p>
       {layout === "board" ? (
         <CareerBoard
           applications={visible}
@@ -2189,8 +2184,11 @@ function ApplicationRow({
   return (
     <li className="px-4 py-3">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <span aria-hidden className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-inset text-xs font-semibold text-foreground-muted">
+          {companyMonogram(app.company ?? app.title)}
+        </span>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             {app.url ? (
               <a
                 href={app.url}
@@ -2217,6 +2215,7 @@ function ApplicationRow({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <span aria-hidden className={cn("mr-1 size-2 rounded-full", STAGE_DOT[app.status])} />
           <SimpleSelect
             value={app.status}
             onValueChange={(v) => onStatus(v as JobApplicationStatus)}
@@ -2263,14 +2262,16 @@ function ApplicationRow({
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-12">
         {app.cover_letter_url && isGoogleLetterUrl(app.cover_letter_url) && <Button asChild size="sm" variant="outline"><a href={app.cover_letter_url} target="_blank" rel="noopener noreferrer">{cs?"Dopis na Google Drive":"Cover letter on Google Drive"}<ExternalLink className="h-4 w-4"/></a></Button>}
+        {letterKind(app) === "text" && <Button size="sm" variant="outline" onClick={onLetter}><FileText className="h-4 w-4" aria-hidden />{cs?"Dopis uložený u přihlášky":"Letter stored with the application"}</Button>}
+        {letterKind(app) === "missing" && <span className="inline-flex min-h-6 items-center rounded-sm border border-dashed border-border px-2 text-xs text-foreground-muted">{cs?"Bez dopisu":"No letter"}</span>}
         <Button size="sm" variant="outline" onClick={onProgress}>{cs?"Odpověď / další postup":"Response / follow-up"}</Button>
         <span className="text-sm text-foreground-muted">{app.responded_on ? `${cs?"První odpověď":"First response"}: ${format(new Date(`${app.responded_on}T00:00:00`),"PP",{locale})}` : cs?"Zatím bez zaznamenané odpovědi":"No response recorded yet"}</span>
         {app.next_follow_up_at && <span className="text-sm text-foreground-muted">{cs?"Připomenout":"Follow up"}: {format(new Date(app.next_follow_up_at),"PP",{locale})}</span>}
       </div>
       {historyOpen && (
-        <ul className="mt-2 space-y-1 border-l-2 border-border pl-3">
+        <ul className="mt-2 space-y-1 border-l-2 border-border pl-3 sm:ml-12">
           {events.length === 0 && (
             <li className="text-[11px] text-foreground-subtle">—</li>
           )}
@@ -2294,7 +2295,7 @@ function ApplicationRow({
       )}
 
       {(app.contact_name || app.contact_email) && (
-        <p className="mt-2 break-words text-[11px] text-foreground-muted">
+        <p className="mt-2 break-words text-[11px] text-foreground-muted sm:pl-12">
           {t.jobs.contactLabel}:{" "}
           {app.contact_name}
           {app.contact_name && app.contact_email ? " · " : null}
@@ -2307,7 +2308,7 @@ function ApplicationRow({
       )}
 
       {app.notes && (
-        <p className="mt-2 whitespace-pre-wrap text-[11px] text-foreground-muted">
+        <p className="mt-2 whitespace-pre-wrap text-[11px] text-foreground-muted sm:pl-12">
           {app.notes}
         </p>
       )}
