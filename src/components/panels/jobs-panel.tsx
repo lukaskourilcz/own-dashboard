@@ -1,5 +1,6 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
 import { companyMonogram } from "@/lib/jobs/monogram";
 import { CareerDocuments } from "@/components/panels/career-documents";
 import { letterKind } from "@/lib/jobs/documents";
@@ -1412,15 +1413,21 @@ function SavedPositionsView({
       ) : (
         <div className="divide-y divide-border rounded-md border border-border bg-surface">
           {visible.map((position) => (
-            <article key={position.id} className="flex flex-col gap-3 p-4">
+            <article key={position.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-start">
+              <span aria-hidden className="hidden size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-inset text-xs font-semibold text-foreground-muted sm:inline-flex">
+                {companyMonogram(position.company ?? position.title)}
+              </span>
               <div className="min-w-0 flex-1">
-                <a href={position.url} target="_blank" rel="noopener noreferrer" className="break-words text-base font-semibold hover:underline focus-ring rounded-sm">{position.title}</a>
-                <p className="mt-1 text-sm text-foreground-muted">{[position.company, position.location].filter(Boolean).join(" · ")}</p>
-                <p className="mt-1 text-sm text-foreground-muted">{readinessLabel(position.readiness,cs)}</p>
-                {position.notes && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground-muted">{position.notes}</p>}
-                <p className="mt-1 text-xs text-foreground-subtle">{cs ? "Uloženo" : "Saved"} {formatDistanceToNow(new Date(position.saved_at), { addSuffix: true, locale })}</p>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <a href={position.url} target="_blank" rel="noopener noreferrer" className="break-words text-sm font-semibold hover:underline focus-ring rounded-sm">{position.title}</a>
+                  <StatusBadge value={position.readiness ?? "draft"} label={readinessLabel(position.readiness,cs)} tone={position.readiness === "ready" ? "success" : position.readiness === "needs_review" ? "warning" : "neutral"} />
+                  {letterKind(position) === "missing" && <span className="inline-flex min-h-6 items-center rounded-sm border border-dashed border-border px-2 text-xs text-foreground-muted">{cs?"Bez dopisu":"No letter"}</span>}
+                </div>
+                <p className="mt-0.5 text-xs text-foreground-muted">{[position.company, position.location].filter(Boolean).join(" · ")}</p>
+                {position.notes && <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm text-foreground-muted">{position.notes}</p>}
+                <p className="mt-1 text-[11px] text-foreground-subtle">{cs ? "Uloženo" : "Saved"} {formatDistanceToNow(new Date(position.saved_at), { addSuffix: true, locale })}</p>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 lg:shrink-0 lg:justify-end">
                 <Button asChild variant="outline" size="sm"><a href={position.url} target="_blank" rel="noopener noreferrer">{cs?"Inzerát":"Job posting"}<ExternalLink className="h-4 w-4"/></a></Button>
                 {position.cover_letter_url && isGoogleLetterUrl(position.cover_letter_url) && <Button asChild variant="outline" size="sm"><a href={position.cover_letter_url} target="_blank" rel="noopener noreferrer">{cs?"Dopis na Google Drive":"Cover letter on Google Drive"}<ExternalLink className="h-4 w-4"/></a></Button>}
                 <Button variant="ghost" size="sm" onClick={() => remove.mutate(position.id)} aria-label={cs ? "Odebrat uloženou pozici" : "Remove saved position"}><Trash2 className="h-4 w-4" /></Button>
