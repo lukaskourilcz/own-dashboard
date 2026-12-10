@@ -15,7 +15,7 @@ Headers for every call:
 - `Authorization: Bearer <MARKETING_JANICE_SOURCE_TOKEN>`
 - `Content-Type: application/json`
 
-The token allows two actions, `source` and `drafts`.
+The token allows three actions: `source` and `drafts` described here, and `growth`, the daily growth plan reminder (`docs/janice-growth-reminders.md`).
 
 ## 1. Send a proposal
 
@@ -161,7 +161,7 @@ Answer with any 2xx status. Anything else is tried again on later scheduler pass
 
 - `MARKETING_JANICE_SOURCE_TOKEN` must be at least 32 characters.
 - Set it only in Vercel environment variables and Janice's secure credential store. Never commit it or paste it into chat.
-- The token is accepted only by `/api/marketing/automation`, only for the `dneskai` brand, and only for `source` and `drafts`. It cannot save revisions, approve, publish, tick the scheduler or call worker routes.
+- The token is accepted only by `/api/marketing/automation`, only for the `dneskai` brand, and only for `source`, `drafts` and the read-only `growth`. It cannot save revisions, approve, publish, tick the scheduler or call worker routes.
 - `drafts` returns only posts made from packets that came in through `source` for DNESKAi. It never returns devShark content, other DNESKAi posts, accounts, tokens or costs.
 - The signed producer, worker, publisher and scheduler secrets cannot call `drafts`.
 - Rotating the token means updating Vercel and Janice's credential store together. The callback signature changes with it.
