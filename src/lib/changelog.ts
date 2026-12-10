@@ -57,8 +57,14 @@ export const SHIPPED_ENTRY_LIMIT = 2;
 export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-10",
-    title: "Links get a public page; growth plans get a section and daily tasks on Home; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts",
+    title: "Links get a public page; growth plans get a section, daily tasks on Home and reminders from Muse; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts",
     features: [
+      {
+        title: "Muse reminds you of the growth plan tasks every day",
+        summary:
+          "Muse can now read the growth plans' tasks for a day, which of them you ticked and how far each plan has got, and remind you every morning and evening. She only reads; you still tick the tasks in the Growth plans section or on Home. Before the plans start on 11 December, Home already shows the first day's tasks.",
+        media: null,
+      },
       {
         title: "A public page with your links",
         summary:

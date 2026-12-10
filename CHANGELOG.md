@@ -9,9 +9,11 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
-## 2026-12-10 — Links get a public page; growth plans get a section and daily tasks on Home; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
+## 2026-12-10 — Links get a public page; growth plans get a section, daily tasks on Home and reminders from Muse; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
 
 ### Shipped
+
+- **Muse reminds you of the growth plan tasks every day** — Muse can now read the growth plans' tasks for a day, which of them you ticked and how far each plan has got, and remind you every morning and evening. She only reads; you still tick the tasks in the Growth plans section or on Home. Before the plans start on 11 December, Home already shows the first day's tasks.
 
 - **A public page with your links** — The link library has a public page at /odkazy that works without signing in, so you can send it to friends. It is laid out like the Links section: one card per category in up to four columns, each link with its logo and a green dot when it is fully free, yellow when it is partly free and red when it is paid only. Visitors filter by words, category and pricing, sort by name or newest, and open a description with one click or all of them at once. A link shows there only once it has a public description, a separate text that says what the tool is and never which project uses it. Links about adult and AI companion products stay private. The Links section has a button that opens the page, and search engines are asked not to index it.
 
