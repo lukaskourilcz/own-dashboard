@@ -3,7 +3,7 @@
 import { CareerDocuments } from "@/components/panels/career-documents";
 import { letterKind } from "@/lib/jobs/documents";
 import { CareerResponseMetrics, CareerStageFilter, STAGE_DOT, type StageFilter } from "@/components/panels/career-stage-filter";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import {
@@ -23,6 +23,7 @@ import {
   Star,
   Target,
   Trash2,
+  ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -276,12 +277,16 @@ export function JobsPanel({
                 )}
               </div>
             )}
-            {(view !== "open" || !activated) && <Button onClick={() => { setView("open"); void checkOffers(); }} disabled={checking}><RefreshCw className={cn("size-4",checking && "animate-spin")} aria-hidden />{checking ? t.jobs.checking : t.jobs.checkOffers}</Button>}
-            <div className="flex max-w-full flex-wrap rounded-md border border-border bg-surface p-0.5">
-              {(["research", "open", "saved", "ready", "applied", "letters", "companies"] as const).map(
-                (v) => (
+            {([
+              { key: "pipeline", label: lang === "cs" ? "Od nabídky k odeslané přihlášce" : "From offer to sent application", views: ["research", "open", "saved", "ready", "applied"] },
+              { key: "library", label: lang === "cs" ? "Dokumenty a odkazy" : "Documents and links", views: ["letters", "companies"] },
+            ] as const).map((group) => (
+              <div key={group.key} role="group" aria-label={group.label} className="flex max-w-full flex-wrap items-center rounded-md border border-border bg-surface p-0.5">
+                {group.views.map((v, index) => (
+                  <Fragment key={v}>
+                    {group.key === "pipeline" && index > 0 && <ChevronRight aria-hidden className="hidden h-3.5 w-3.5 shrink-0 text-foreground-subtle sm:block" />}
+
                   <button
-                    key={v}
                     type="button"
                     onClick={() => { setView(v); if (v !== "research" && !activated) void loadCareer(); }}
                     className={cn(
@@ -314,9 +319,11 @@ export function JobsPanel({
                       </span>
                     )}
                   </button>
-                ),
-              )}
-            </div>
+                  </Fragment>
+                ))}
+              </div>
+            ))}
+            {(view !== "open" || !activated) && <Button variant="outline" className="ml-auto" onClick={() => { setView("open"); void checkOffers(); }} disabled={checking}><RefreshCw className={cn("size-4",checking && "animate-spin")} aria-hidden /><span className="sr-only 2xl:not-sr-only">{checking ? t.jobs.checking : t.jobs.checkOffers}</span></Button>}
           </div>
         }
       />
