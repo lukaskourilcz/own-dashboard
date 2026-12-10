@@ -76,6 +76,8 @@ const TAB_DATA: Record<NavTab, readonly DashboardDataKey[]> = {
   // Both read their own data: the plans through /api/publishing-calendar, the backlog through the owner's session.
   schedule: [],
   backlog: [],
+  // Growth plans are data in code; the ticks are read through the owner's session (qk.growthChecks).
+  growth: [],
   // Náměty finds the DNESKAi project in the projects list, then reads its topics through /api/marketing/dneskai/topics.
   topics: ["projects"],
   // IG Kolekce reads its saved posts through /api/marketing/collection.

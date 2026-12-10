@@ -8,6 +8,7 @@ import { FinancesPanel } from "@/components/panels/finances-panel";
 import { InboxPanel } from "@/components/panels/inbox-panel";
 import { ImportantDatesPanel } from "@/components/panels/important-dates-panel";
 import { BacklogPanel } from "@/components/panels/backlog-panel";
+import { GrowthPlansPanel } from "@/components/panels/growth-plans-panel";
 import { PublishingCalendarPanel } from "@/components/panels/publishing-calendar-panel";
 import { InvoicesPanel } from "@/components/panels/invoices-panel";
 import { JobsPanel } from "@/components/panels/jobs-panel";
@@ -366,7 +367,7 @@ export function DashboardShell(props: Props) {
         <MobileNav tab={tab} setTab={setTab} />
         <div key={tab}>
           {isHiddenNavTab(tab) && <p className="mb-3 text-xs text-foreground-subtle">{t.nav.hiddenFromNavigation}</p>}
-          {tab === "home" && <ExecutionHome isPreview={props.isPreview} positions={savedJobPositions} applications={jobApplications} careerStatus={{ ready: savedPositionsStatus.ready && applicationsStatus.ready, failed: savedPositionsStatus.failed || applicationsStatus.failed }} onBacklog={() => setTab("backlog")} onCareer={() => setTab("career")} />}
+          {tab === "home" && <ExecutionHome isPreview={props.isPreview} positions={savedJobPositions} applications={jobApplications} careerStatus={{ ready: savedPositionsStatus.ready && applicationsStatus.ready, failed: savedPositionsStatus.failed || applicationsStatus.failed }} onBacklog={() => setTab("backlog")} onGrowth={() => setTab("growth")} onCareer={() => setTab("career")} />}
           {tab === "inbox" && <InboxPanel items={inboxItems} setItems={setInboxItems} notifications={notifications} setNotifications={setNotifications} />}
           {tab === "work" && <WorkOverviewPanel projects={activeProjects} organizations={organizations} invoices={invoices} jobApplications={jobApplications} importantDates={importantDates} todos={operationalTodos} costs={projectCosts} crons={crons} reviews={weeklyReviews} setReviews={setWeeklyReviews} reviewsStatus={weeklyReviewsStatus} lastWeekCalendar={lastWeekCalendar} lastWeekCalendarStatus={lastWeekCalendarStatus} isPreview={props.isPreview} previewMarketingCalendars={props.previewMarketingCalendars} />}
           {tab === "projects" && <ProjectsPanel projects={projects} setProjects={setProjects} costs={projectCosts} setCosts={setProjectCosts} crons={crons} setCrons={setCrons} displayCurrency={displayCurrency} setDisplayCurrency={setDisplayCurrency} initialVisibleIds={props.repoVisibleIds} selectedProjectId={selectedProjectId ?? undefined} onOpenProject={openProject} todos={todos} notes={notes} setNotes={setNotes} invoices={invoices} invoiceItems={invoiceItems} subscriptions={subscriptions} subscriptionAllocations={subscriptionAllocations} transactions={transactions} organizations={organizations} importantDates={importantDates} prompts={prompts} inboxItems={inboxItems} repoNotes={repoNotes} setRepoNotes={setRepoNotes} repoLinks={repoLinks} setRepoLinks={setRepoLinks} communications={projectCommunications} setCommunications={setProjectCommunications} aiLinks={aiLinks} aiCategories={aiCategories} projectLinks={projectLinks} setProjectLinks={setProjectLinks} promptLinks={promptLinks} competitors={competitors} setCompetitors={setCompetitors} syncRepositories={!props.isPreview} isPreview={props.isPreview} />}
@@ -381,6 +382,7 @@ export function DashboardShell(props: Props) {
           {tab === "tasks" && <div className="space-y-8"><BacklogPanel isPreview={props.isPreview} strategyOnly /><TodosPanel todos={operationalTodos} projects={activeProjects} organizations={organizations} /></div>}
           {tab === "calendar" && <div className="grid gap-4 lg:grid-cols-2"><CalendarPanel /><WeekView calendar={weekCalendar} selectedCalendarIds={props.selectedCalendarIds} /></div>}
           {tab === "backlog" && <BacklogPanel isPreview={props.isPreview} />}
+          {tab === "growth" && <GrowthPlansPanel isPreview={props.isPreview} />}
           {tab === "schedule" && <PublishingCalendarPanel isPreview={props.isPreview} />}
           {tab === "topics" && <DneskaiTopicsPanel projects={projects} projectsStatus={projectsStatus} isPreview={props.isPreview} />}
           {tab === "goals" && <PlansPanel plans={plans} setPlans={setPlans} />}

@@ -9,8 +9,9 @@ for (const lang of ['cs','en'] as const) {
     page.on('request',r=>{if(r.url().includes('/api/finances/operating-costs'))calls.push(r.url());});
     await gotoPreview(page,{lang,theme:lang==='cs'?'dark':'light'});
     const home=page.getByTestId('execution-home');
-    await expect(home.getByRole('list').first().getByRole('listitem')).toHaveCount(5);
-    await expect(home.getByRole('list').nth(1).getByRole('listitem')).toHaveCount(1);
+    // The plan tasks above are an unordered list; the two execution queues are the ordered ones.
+    await expect(home.locator('ol').first().getByRole('listitem')).toHaveCount(5);
+    await expect(home.locator('ol').nth(1).getByRole('listitem')).toHaveCount(1);
     await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
     for(const width of [360,430,768,1024,1440,1728]){
       await page.setViewportSize({width,height:900});

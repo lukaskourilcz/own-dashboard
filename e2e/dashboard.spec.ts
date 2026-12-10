@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { CHANGELOG } from "../src/lib/changelog";
 import { gotoPreview, watchConsole } from "./helpers";
 
 // Section labels in English (gotoPreview forces lang=en).
@@ -329,10 +330,11 @@ test.describe("dashboard sections", () => {
     // The fixture review closed the week of 2026-09-07, so the two newest
     // changelog entries published after it are the ones the block should name.
     await expect(page.getByText("Shipped since last review")).toBeVisible();
-    const newest = "Career searches the Czech market; DNESKAi makes every post in Spotlight and pauses new topics";
-    await expect(page.getByText(newest)).toBeVisible();
-    await expect(page.locator("li").filter({ hasText: newest })).toContainText("2026-11-06");
-    await expect(page.getByText("DNESKAi gets a design lab, a smaller workspace and the next phase behind switches")).toBeVisible();
+    // Read from the changelog itself, so a new entry does not break the check.
+    const [newest, second] = CHANGELOG;
+    await expect(page.getByText(newest!.title)).toBeVisible();
+    await expect(page.locator("li").filter({ hasText: newest!.title })).toContainText(newest!.date);
+    await expect(page.getByText(second!.title)).toBeVisible();
     // Only the two newest are named; the third is beyond SHIPPED_ENTRY_LIMIT.
     await expect(page.getByText("IG TIPS meet the marketing calendars")).toHaveCount(0);
   });

@@ -9,9 +9,11 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
-## 2026-12-10 — Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
+## 2026-12-10 — Growth plans get a section and daily tasks on Home; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
 
 ### Shipped
+
+- **Growth plans with daily tasks on Home** — The two 21-day plans to the end of 2026, your Threads profile and devShark, have their own section under Planning. Each plan shows what it should prove, its targets, the decision table for 31 December and every day from 11 to 31 December with tasks to tick off. Home lists today's tasks from both plans in the order of the day, and says how many earlier tasks are still unticked. The numbers the plans ask you to record are not stored here yet.
 
 - **Career as a pipeline** — Career navigation now runs in the order of the search: Researched roles, Open positions, Saved, Applications to send and Sent applications. Documents and Career links sit in a second group. Sent applications open with one counted stage filter (Applied, Interviewing, Offer, Rejected, Withdrawn) and one line of response numbers where eight stat tiles used to be. Each application starts with a company monogram, carries a stage dot and says whether its cover letter is on Google Drive, stored as text or missing.
 
