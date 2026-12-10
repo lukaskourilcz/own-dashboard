@@ -23,7 +23,8 @@ function database() {
   const proof = { ownerId: owner, sha256, revisionId: revision, templateSha256: template, designExportSha256: "b".repeat(64), svgSha256: "c".repeat(64), rendererVersion: "test-only" };
   const info = { name: key, bucketId: "marketing-assets", size: bytes.length, contentType: "image/jpeg", metadata: proof };
   const files = { info: vi.fn(async () => ({ data: info, error: null })), download: vi.fn(async () => ({ data: new Blob([bytes], { type: "image/jpeg" }), error: null })),
-    createSignedUrl: vi.fn(async () => ({ data: { signedUrl: url(key, "renewed-test-only-token") }, error: null })), upload: vi.fn(), remove: vi.fn() };
+    createSignedUrl: vi.fn(async () => ({ data: { signedUrl: url(key, "renewed-test-only-token") }, error: null })),
+    createSignedUrls: vi.fn(async (paths: string[]) => ({ data: paths.map((path) => ({ path, signedUrl: url(path, "day-test-only-token"), error: null as string | null })), error: null })), upload: vi.fn(), remove: vi.fn() };
   const storage = { getBucket: vi.fn(async () => ({ data: { public: false }, error: null })), from: vi.fn(() => files) };
   return { db: { storage } as unknown as Parameters<typeof refreshMarketingAssetUrls>[0], storage, files, info, proof };
 }
@@ -152,8 +153,10 @@ describe("short-lived slide URLs for a reader outside the dashboard", () => {
   it("signs the owner's stored slides for the asked time without reading, writing or changing the input", async () => {
     const mock = database(); const input = asset(); const before = structuredClone(input);
     const signed = await signMarketingAssetUrls(mock.db, owner, [input], 86400, { supabaseUrl: origin });
-    expect(input).toEqual(before); expect(signed).toEqual([{ ...before, url: url(key, "renewed-test-only-token") }]);
-    expect(mock.files.createSignedUrl).toHaveBeenCalledWith(key, 86400);
+    expect(input).toEqual(before); expect(signed).toEqual([{ ...before, url: url(key, "day-test-only-token") }]);
+    expect(mock.files.createSignedUrls).toHaveBeenCalledWith([key], 86400);
+    expect(await signMarketingAssetUrls(mock.db, owner, [], 86400, { supabaseUrl: origin })).toEqual([]);
+    expect(mock.files.createSignedUrls).toHaveBeenCalledTimes(1);
     expect(mock.files.download).not.toHaveBeenCalled(); expect(mock.files.upload).not.toHaveBeenCalled(); expect(mock.files.remove).not.toHaveBeenCalled();
   });
   it("refuses another owner's object, a foreign origin and an expiry outside one minute to seven days before any Storage access", async () => {
@@ -169,9 +172,11 @@ describe("short-lived slide URLs for a reader outside the dashboard", () => {
     }
   });
   it("fails closed when Storage signs nothing or signs another object", async () => {
-    const none = database(); none.files.createSignedUrl.mockResolvedValueOnce({ data: null, error: new Error("test-only") } as never);
+    const none = database(); none.files.createSignedUrls.mockResolvedValueOnce({ data: null, error: new Error("test-only") } as never);
     await expect(signMarketingAssetUrls(none.db, owner, [asset()], 86400, { supabaseUrl: origin })).rejects.toThrow("asset-signing-failed");
-    const wrong = database(); wrong.files.createSignedUrl.mockResolvedValueOnce({ data: { signedUrl: url(key.replace("/1-", "/2-"), "t") }, error: null });
+    const wrong = database(); wrong.files.createSignedUrls.mockResolvedValueOnce({ data: [{ path: key, signedUrl: url(key.replace("/1-", "/2-"), "t"), error: null }], error: null });
     await expect(signMarketingAssetUrls(wrong.db, owner, [asset()], 86400, { supabaseUrl: origin })).rejects.toThrow("asset-signing-failed");
+    const partial = database(); partial.files.createSignedUrls.mockResolvedValueOnce({ data: [{ path: key, signedUrl: null as never, error: "Object not found" }], error: null });
+    await expect(signMarketingAssetUrls(partial.db, owner, [asset()], 86400, { supabaseUrl: origin })).rejects.toThrow("asset-signing-failed");
   });
 });

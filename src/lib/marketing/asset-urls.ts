@@ -116,15 +116,15 @@ export async function signMarketingAssetUrls(db: Database, ownerId: string, asse
   const origin = trustedOrigin(options.supabaseUrl ?? process.env.NEXT_PUBLIC_SUPABASE_URL);
   const prepared = parsed.data.map((asset) => ({ asset, ...assetKey(asset.url, ownerId, asset.sha256, origin) }));
   try {
-    const files = db.storage.from(bucket);
-    const signed: Asset[] = [];
-    for (const item of prepared) {
-      const result = await files.createSignedUrl(item.key, seconds);
-      if (result.error || !result.data?.signedUrl) return hold("asset-signing-failed");
-      if (assetKey(result.data.signedUrl, ownerId, item.asset.sha256, origin).key !== item.key) return hold("asset-signing-failed");
-      signed.push({ ...item.asset, url: result.data.signedUrl });
-    }
-    return signed;
+    if (!prepared.length) return [];
+    // One request for the whole post: a drafts answer may carry dozens of posts.
+    const result = await db.storage.from(bucket).createSignedUrls(prepared.map((item) => item.key), seconds);
+    if (result.error || !result.data || result.data.length !== prepared.length) return hold("asset-signing-failed");
+    return prepared.map((item, index) => {
+      const signed = result.data[index]!;
+      if (signed.error || !signed.signedUrl || assetKey(signed.signedUrl, ownerId, item.asset.sha256, origin).key !== item.key) return hold("asset-signing-failed");
+      return { ...item.asset, url: signed.signedUrl };
+    });
   } catch (error) {
     if (error instanceof MarketingAssetUrlError) throw error;
     return hold("asset-storage-unavailable");
