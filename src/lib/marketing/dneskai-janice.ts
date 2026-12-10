@@ -32,6 +32,8 @@ type Database = SupabaseClient<any>;
 export const JANICE_DRAFT_URL_SECONDS = 24 * 60 * 60;
 /** Drafts one call returns at most, newest first. */
 export const JANICE_DRAFT_LIMIT = 50;
+/** Drafts worked on at once while one answer is put together. */
+export const JANICE_DRAFT_CONCURRENCY = 6;
 /** Without `since`, the drafts action looks back this many days. */
 export const JANICE_DRAFT_DEFAULT_DAYS = 7;
 /** Callback posts one tick sends at most, and attempts per draft before it is left to the pull action. */
@@ -123,6 +125,8 @@ export function janiceDraftState(input: { usable: boolean; expired: boolean; top
     if (!LIVE_REVISION_STATUSES.has(head.status)) return { status: 'failed', reason: `draft-${code(head.status) ?? 'closed'}` };
     return { status: 'ready', reason: null };
   }
+  // A generated topic whose job row is gone has nothing left to hand over.
+  if (topic.status === 'generated' && !job) return { status: 'failed', reason: 'draft-unavailable' };
   if (job?.status === 'failed') return { status: 'failed', reason: code(job.error_code) ?? 'generation-failed' };
   if (brief?.status === 'skipped') return { status: 'failed', reason: code(brief.code) ?? 'brief-skipped' };
   if (topic.status === 'rejected' || topic.status === 'expired') return { status: 'failed', reason: bridgeCode ?? code(brief?.code) ?? `topic-${topic.status}` };
@@ -153,8 +157,7 @@ export async function listJaniceDrafts(store: JaniceStore, input: { owner: strin
   const briefs = new Map((await store.briefs(input.owner, [...topics.values()].flatMap((topic) => topic.brief_id ? [topic.brief_id] : []))).map((brief) => [brief.id, brief]));
   const jobIdOf = (topic: JaniceTopicRow) => (topic.brief_id ? briefs.get(topic.brief_id)?.job_id : null) ?? (z.uuid().safeParse(topic.evidence?.jobId).success ? topic.evidence!.jobId as string : null);
   const jobs = new Map((await store.jobs(input.owner, [...topics.values()].flatMap((topic) => { const id = jobIdOf(topic); return id ? [id] : []; }))).map((job) => [job.id, job]));
-  const drafts: JaniceDraft[] = [];
-  for (const { row, packet } of sources) {
+  const one = async ({ row, packet }: (typeof sources)[number]): Promise<JaniceDraft> => {
     const topic = topics.get(janiceTopicRef(packet.sourceId)) ?? null;
     const brief = topic?.brief_id ? briefs.get(topic.brief_id) ?? null : null;
     const jobId = topic ? jobIdOf(topic) : null;
@@ -178,8 +181,11 @@ export async function listJaniceDrafts(store: JaniceStore, input: { owner: strin
         state = { status: 'failed', reason: failure instanceof MarketingAssetUrlError && failure.code === 'draft-not-rendered' ? 'draft-not-rendered' : 'slides-unavailable' };
       }
     }
-    drafts.push({ sourceId: packet.sourceId, sourceRevision: packet.sourceRevision, ...state, title: packet.content.title, canonicalUrl: packet.canonicalUrl, receivedAt: new Date(row.created_at).toISOString(), draft });
-  }
+    return { sourceId: packet.sourceId, sourceRevision: packet.sourceRevision, ...state, title: packet.content.title, canonicalUrl: packet.canonicalUrl, receivedAt: new Date(row.created_at).toISOString(), draft };
+  };
+  // A few at a time: each ready draft reads its newest revision and signs its slides.
+  const drafts: JaniceDraft[] = [];
+  for (let index = 0; index < sources.length; index += JANICE_DRAFT_CONCURRENCY) drafts.push(...await Promise.all(sources.slice(index, index + JANICE_DRAFT_CONCURRENCY).map(one)));
   return { drafts };
 }
 

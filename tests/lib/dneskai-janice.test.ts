@@ -102,6 +102,7 @@ describe('where a packet stands', () => {
     ['a draft the owner approved', { ...base, topic: topicRow('a', { status: 'generated' }), job: { id: jobId, status: 'review', error_code: null, revision_id: revisionId }, head: head('approved') }, { status: 'ready', reason: null }],
     ['a draft the owner returned', { ...base, topic: topicRow('a', { status: 'generated' }), job: { id: jobId, status: 'review', error_code: null, revision_id: revisionId }, head: head('returned') }, { status: 'failed', reason: 'draft-returned' }],
     ['a finished job without its revision', { ...base, topic: topicRow('a', { status: 'generated' }), job: { id: jobId, status: 'review', error_code: null, revision_id: revisionId } }, { status: 'failed', reason: 'draft-unavailable' }],
+    ['a generated topic whose job is gone', { ...base, topic: topicRow('a', { status: 'generated' }) }, { status: 'failed', reason: 'draft-unavailable' }],
     ['a topic closed after three days', { ...base, topic: topicRow('a', { status: 'expired' }) }, { status: 'failed', reason: 'topic-expired' }],
   ] as const)('%s', (_name, input, expected) => {
     expect(janiceDraftState(input as Parameters<typeof janiceDraftState>[0])).toEqual(expected);
