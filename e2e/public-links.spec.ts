@@ -100,4 +100,14 @@ test("the public link library shows four columns on a wide screen", async ({ pag
   const columns = await page.getByTestId("public-category").first().evaluate((card) => getComputedStyle(card.parentElement!).columnCount);
   expect(columns).toBe("4");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+  // One category alone spreads its links over the four columns instead of sitting in the first one.
+  await page.getByRole("combobox", { name: "Kategorie" }).click();
+  await page.getByRole("option", { name: /^SEO/ }).click();
+  await expect(page.getByTestId("public-category")).toHaveCount(1);
+  const tracks = await page.getByTestId("public-category-links").evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(" ").length);
+  expect(tracks).toBe(4);
+  const [first, second] = await page.getByTestId("public-link").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect()));
+  expect(first!.top).toBe(second!.top);
+  expect(second!.left).toBeGreaterThan(first!.left);
 });

@@ -39,6 +39,8 @@ export function PublicLinkLibrary({ categories }: { categories: PublicLinkCatego
   const filtering = Boolean(query.trim()) || category !== "" || pricing !== "all";
   const hasUnknown = all.some((group) => group.links.some((link) => link.pricing === null));
   const pricingLabel = (value: PublicLink["pricing"]) => t.pricing[value ?? "unknown"];
+  // One category alone would sit in the first of four columns, so its links take the four columns instead.
+  const single = shown.length === 1;
 
   const toggle = (rank: number) => setExpanded((current) => {
     const next = new Set(current);
@@ -90,14 +92,14 @@ export function PublicLinkLibrary({ categories }: { categories: PublicLinkCatego
 
             {found === 0 ? <EmptyState icon={Search} title={t.none} description={t.noneHint} className="py-16" />
               : (
-                <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4">
+                <div className={single ? undefined : "columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4"}>
                   {shown.map((group) => (
                     <Card key={group.name} data-testid="public-category" className="mb-4 inline-flex w-full break-inside-avoid flex-col overflow-hidden p-0 align-top">
                       <h2 className="flex items-center gap-2 border-b border-border bg-surface-muted/40 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-foreground-muted">
                         {group.name}<span className="text-[11px] font-normal tabular-nums">{group.links.length}</span>
                       </h2>
-                      <ul className="divide-y divide-border/60">
-                        {group.links.map((link) => <LinkRow key={link.rank} link={link} expanded={expanded.has(link.rank)} onToggle={() => toggle(link.rank)} pricingLabel={pricingLabel(link.pricing)} t={t} />)}
+                      <ul data-testid="public-category-links" className={single ? "-mb-px -mr-px grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" : "divide-y divide-border/60"}>
+                        {group.links.map((link) => <LinkRow key={link.rank} link={link} expanded={expanded.has(link.rank)} onToggle={() => toggle(link.rank)} pricingLabel={pricingLabel(link.pricing)} t={t} className={single ? "border-b border-r border-border/60" : undefined} />)}
                       </ul>
                     </Card>
                   ))}
@@ -111,10 +113,10 @@ export function PublicLinkLibrary({ categories }: { categories: PublicLinkCatego
 }
 
 /** One link: logo, name and pricing dot; the name toggles the description, the host line opens the site. */
-function LinkRow({ link, expanded, onToggle, pricingLabel, t }: { link: PublicLink; expanded: boolean; onToggle: () => void; pricingLabel: string; t: Strings }) {
+function LinkRow({ link, expanded, onToggle, pricingLabel, t, className }: { link: PublicLink; expanded: boolean; onToggle: () => void; pricingLabel: string; t: Strings; className?: string }) {
   const details = `public-link-${link.rank}`;
   return (
-    <li data-testid="public-link" className="min-w-0">
+    <li data-testid="public-link" className={className ? `min-w-0 ${className}` : "min-w-0"}>
       <div className="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-surface-hover/50">
         <div className="min-w-0 flex-1">
           <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={details} aria-label={`${expanded ? t.hide : t.show}: ${link.title}`} title={link.title} className="focus-ring flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md text-left sm:min-h-8 lg:scroll-mt-24">
