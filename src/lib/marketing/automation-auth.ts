@@ -29,9 +29,10 @@ export function authenticateAutomation(request: Request, body: string, env: Reco
  return null;
 }
 /**
- * Janice bridge: a bearer-only token that can submit DNESKAi source packets through
- * /api/marketing/automation and nothing else. That route is the only caller, and its
- * role check rejects every action except source ingestion for the dneskai brand.
+ * Janice bridge (the owner calls the agent Muse): a bearer-only token that can submit
+ * DNESKAi source packets through /api/marketing/automation and read back the drafts made
+ * from them (`drafts`), and nothing else. That route is the only caller, and its role
+ * check rejects every other action: it cannot save revisions, publish or tick the scheduler.
  * The token must be at least 32 characters and live only in Vercel and Janice's
  * secure credential store.
  */
