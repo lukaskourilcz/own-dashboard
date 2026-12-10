@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DneskaiCandidateSchema, type DneskaiCandidate } from './dneskai-contracts';
-import { createDneskaiBriefsWithStore, dneskaiFreeSlots, dneskaiMemberHash, type DneskaiBriefRow, type DneskaiBriefStore } from './dneskai-briefs';
+import { createDneskaiBriefsWithStore, dneskaiFreeSlots, dneskaiMemberHash, dneskaiReviewOnlyDay, dneskaiReviewOnlySlots, type DneskaiBriefRow, type DneskaiBriefStore } from './dneskai-briefs';
 import { pragueDayAfter } from './dneskai-workspace';
 import { pragueMarketingDate } from './weekly-planning';
 import { dneskaiActiveSlotTimes, type DneskaiDailyMix } from './dneskai-daily-mix';
@@ -29,11 +29,21 @@ import { contentHash } from './hashes';
  *   then stops with `topic-source-unreadable`. Up to two further URLs (a series topic, 8 November 2026) become reports
  *   of their own and members of the same brief, so their pictures are offered too; an unreadable one is left out.
  *
+ * - A topic of the Janice / Muse bridge (`manual:janice:<sourceId>`, 10 December 2026) is a hand-added topic whose page
+ *   text is the proposal Janice wrote. It is worked only by a pass with `janice: true`, which gives it a review-only
+ *   slot (23:00 to 23:59 Prague) instead of a publishing slot. Every other pass leaves it alone, and so does the
+ *   plan, so its draft stays in review until the owner acts.
+ *
  * Status: approved → enriching (brief row exists, waiting for pictures or a slot) → briefed (job queued) →
  * generated (the job's draft is in review). A brief that lapses leaves its code on the topic.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the generated database types do not cover marketing tables
 type Database = SupabaseClient<any>;
+
+/** `source_ref` prefix of a topic made from a source packet Janice (Muse) submitted; the rest is her `sourceId`. */
+export const DNESKAI_JANICE_TOPIC_PREFIX = 'manual:janice:';
+/** How long a Janice topic is worked. Her packets expire after two days, so an older one has nothing left to wait for. */
+export const DNESKAI_JANICE_TOPIC_DAYS = 3;
 
 export type DneskaiBridgeTopic = { id: string; kind: 'news' | 'education'; status: 'approved' | 'enriching' | 'briefed'; source_ref: string; title_cs: string; summary?: string | null; brief_id: string | null; evidence: Record<string, unknown> | null };
 export type DneskaiBridgeCandidate = { id: string; run_id: string; status: DneskaiCandidate['status']; target_date: string | null; content_hash: string; candidate: DneskaiCandidate };
@@ -51,7 +61,7 @@ export function dneskaiTopicPlanSlot(topic: Pick<DneskaiBridgeTopic, 'evidence'>
 
 export interface DneskaiTopicBridgeStore {
   /** Approved, enriching and briefed topics, oldest approval first (bounded); with `plannedUntil` only planned topics up to that day. */
-  topics(owner: string, project: string, options?: { plannedUntil?: string; plannedFrom?: string }): Promise<DneskaiBridgeTopic[]>;
+  topics(owner: string, project: string, options?: { plannedUntil?: string; plannedFrom?: string; /** Only Janice topics approved since this instant, newest first; without it Janice topics are left out. */ janiceSince?: string }): Promise<DneskaiBridgeTopic[]>;
   brief(owner: string, project: string, briefId: string): Promise<DneskaiBriefRow | null>;
   candidate(owner: string, project: string, candidateId: string): Promise<DneskaiBridgeCandidate | null>;
   /** Marks a report selected for a day, so media collection and the brief's member checks accept it. */
@@ -155,7 +165,8 @@ async function ownerLinkExtras(store: DneskaiTopicBridgeStore, reader: DneskaiTo
   return { ids: ids(), evidence: { extraReports: known, extraAttempts: attempts + 1 } };
 }
 
-export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBridgeStore; briefs: DneskaiBriefStore }, input: { owner: string; project: string; now: Date; signal: AbortSignal; remainingMs: () => number; mix?: DneskaiDailyMix; reader?: DneskaiTopicReader; plannedUntil?: string }): Promise<DneskaiTopicBridgeResult> {
+export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBridgeStore; briefs: DneskaiBriefStore }, input: { owner: string; project: string; now: Date; signal: AbortSignal; remainingMs: () => number; mix?: DneskaiDailyMix; reader?: DneskaiTopicReader; plannedUntil?: string;
+  /** Works only the Janice / Muse topics, each for a review-only slot. `mix` and `plannedUntil` do not apply to them. */ janice?: boolean }): Promise<DneskaiTopicBridgeResult> {
   const { owner, project, now } = input;
   z.uuid().parse(owner); z.uuid().parse(project);
   const result: DneskaiTopicBridgeResult = { enriching: 0, briefed: 0, generated: 0, waiting: 0, unsupported: 0 };
@@ -164,9 +175,10 @@ export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBr
 
   /** Builds and admits one brief row; moves the topic to briefed when its job exists. */
   const admit = async (topic: DneskaiBridgeTopic, row: DneskaiBriefRow) => {
-    const planned = input.plannedUntil ? dneskaiTopicPlanSlot(topic) : null;
-    const slotTimes = planned ? [planned.time] : input.mix ? dneskaiActiveSlotTimes(input.mix) : null;
-    const outcome = await createDneskaiBriefsWithStore(stores.briefs, { owner, project, runId: row.run_id, signal: input.signal }, { now: () => now, only: new Set([row.id]), ...(slotTimes ? { slotTimes } : {}) });
+    const planned = input.plannedUntil && !input.janice ? dneskaiTopicPlanSlot(topic) : null;
+    const slotTimes = input.janice ? null : planned ? [planned.time] : input.mix ? dneskaiActiveSlotTimes(input.mix) : null;
+    const outcome = await createDneskaiBriefsWithStore(stores.briefs, { owner, project, runId: row.run_id, signal: input.signal },
+      { now: () => now, only: new Set([row.id]), ...(slotTimes ? { slotTimes } : {}), ...(input.janice ? { slotInstants: dneskaiReviewOnlySlots } : {}) });
     const created = outcome.created.find((item) => item.briefId === row.id);
     if (created?.jobId) {
       await stores.topics.updateTopic(owner, topic.id, { status: 'briefed', brief_id: row.id, evidence: evidence(topic, { jobId: created.jobId, bridgeCode: null }) });
@@ -241,9 +253,9 @@ export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBr
       const rows = await Promise.all(found.ids.filter((id) => id !== candidate.id).map((id) => stores.topics.candidate(owner, project, id)));
       extras = rows.filter((row): row is DneskaiBridgeCandidate => !!row);
     }
-    const planned = input.plannedUntil ? dneskaiTopicPlanSlot(topic) : null;
-    if (input.plannedUntil && (!planned || planned.date > input.plannedUntil)) { result.waiting++; return; }
-    const targetDate = planned ? planned.date : await dneskaiTopicTargetDate(stores.briefs, owner, project, now, input.mix ? { daily: input.mix, kind: topic.kind, committed: stores.topics.committed } : undefined);
+    const planned = input.plannedUntil && !input.janice ? dneskaiTopicPlanSlot(topic) : null;
+    if (input.plannedUntil && !input.janice && (!planned || planned.date > input.plannedUntil)) { result.waiting++; return; }
+    const targetDate = input.janice ? dneskaiReviewOnlyDay(now) : planned ? planned.date : await dneskaiTopicTargetDate(stores.briefs, owner, project, now, input.mix ? { daily: input.mix, kind: topic.kind, committed: stores.topics.committed } : undefined);
     if (!targetDate) { await stores.topics.updateTopic(owner, topic.id, { evidence: evidence(topic, { bridgeCode: input.mix ? 'topic-daily-mix-full' : 'topic-slot-unavailable' }) }); result.waiting++; return; }
     const members = [candidate, ...extras];
     for (const member of members) if (member.status !== 'selected' || member.target_date !== targetDate) await stores.topics.selectCandidate(owner, project, member, targetDate);
@@ -252,7 +264,11 @@ export async function advanceDneskaiTopicBriefs(stores: { topics: DneskaiTopicBr
     await stores.topics.updateTopic(owner, topic.id, { status: 'enriching', brief_id: row.id, evidence: evidence(topic, { targetDate, bridgeCode: null }) });
     result.enriching++;
     };
-  for (const topic of await stores.topics.topics(owner, project, input.plannedUntil ? { plannedUntil: input.plannedUntil, plannedFrom: pragueMarketingDate(now) } : undefined)) {
+  const wanted = input.janice ? { janiceSince: new Date(now.getTime() - DNESKAI_JANICE_TOPIC_DAYS * 86400000).toISOString() }
+    : input.plannedUntil ? { plannedUntil: input.plannedUntil, plannedFrom: pragueMarketingDate(now) } : undefined;
+  for (const topic of await stores.topics.topics(owner, project, wanted)) {
+    // A store that ignores the option must not hand a Janice topic to an ordinary pass, nor another topic to hers.
+    if (topic.source_ref.startsWith(DNESKAI_JANICE_TOPIC_PREFIX) !== !!input.janice) continue;
     if (!time()) break;
     try { await advance(topic); }
     catch (failure) {
@@ -273,6 +289,10 @@ export function createDneskaiTopicBridgeStore(db: Database): DneskaiTopicBridgeS
     async topics(owner, project, options) {
       let query = db.from('marketing_dneskai_topics').select('id,kind,status,source_ref,title_cs,summary,brief_id,evidence').eq('user_id', owner).eq('project_id', project)
         .in('status', ['approved', 'enriching', 'briefed']);
+      if (options?.janiceSince) {
+        return (read(await query.like('source_ref', `${DNESKAI_JANICE_TOPIC_PREFIX}%`).gte('approved_at', options.janiceSince).order('approved_at', { ascending: false }).limit(DNESKAI_BRIDGE_TOPICS), 'topic-bridge-unavailable') ?? []) as DneskaiBridgeTopic[];
+      }
+      query = query.not('source_ref', 'like', `${DNESKAI_JANICE_TOPIC_PREFIX}%`);
       if (options?.plannedUntil) query = query.not('evidence->>planDate', 'is', null).lte('evidence->>planDate', options.plannedUntil);
       // A planned topic is worked in the order of its slot, soonest first, and only while its day has not passed
       // (2 December 2026): ordered by approval, a dozen old topics that could never be briefed held every seat.
