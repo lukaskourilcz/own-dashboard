@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { advanceDneskaiTopicBriefs, dneskaiTopicPlanSlot, dneskaiTopicTargetDate, type DneskaiBridgeTopic, type DneskaiTopicBridgeStore } from '@/lib/marketing/dneskai-topic-bridge';
+import { advanceDneskaiTopicBriefs, DNESKAI_JANICE_TOPIC_PREFIX, dneskaiTopicPlanSlot, dneskaiTopicTargetDate, type DneskaiBridgeTopic, type DneskaiTopicBridgeStore } from '@/lib/marketing/dneskai-topic-bridge';
 import type { DneskaiBriefRow, DneskaiBriefStore } from '@/lib/marketing/dneskai-briefs';
 import { dneskaiTopicBriefsEnabled } from '@/lib/marketing/dneskai-evidence-rollout';
 
@@ -70,3 +70,49 @@ describe('topic bridge decisions (#155)', () => {
     expect(dneskaiTopicBriefsEnabled({ DNESKAI_TOPIC_BRIEFS_ENABLED: 'true' })).toBe(false);
   });
 });
+
+describe('Janice / Muse topics (10 December 2026)', () => {
+  const report = { id: 'owner-link:33333333-3333-4333-8333-333333333333', run_id: '88888888-8888-4888-8888-888888888888', status: 'new', target_date: null, content_hash: 'h', candidate: {} };
+  const janice = topic({ source_ref: `${DNESKAI_JANICE_TOPIC_PREFIX}janice-2026-12-10-a`, evidence: { urls: ['https://www.example.com/zprava'] } });
+  const wired = (topics: DneskaiBridgeTopic[]) => {
+    const s = stores(topics);
+    const select = vi.fn(), insert = vi.fn(async (_owner: string, row: { target_date: string }) => ({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ...row })), insertCandidate = vi.fn(async () => ({ id: report.id }));
+    const wanted: unknown[] = [];
+    Object.assign(s.topicStore, { topics: async (_owner: string, _project: string, options: unknown) => { wanted.push(options); return topics; }, candidate: async () => report, selectCandidate: select, insertTopicBrief: insert,
+      candidateByUrl: async () => null, latestRun: async () => ({ id: report.run_id }), insertCandidate });
+    return { ...s, select, insert, insertCandidate, wanted };
+  };
+  const reader = vi.fn(async () => ({ title: 'Český titulek', text: 'Text, který napsala Janice.' }));
+  const input = { owner, project, signal: new AbortController().signal, remainingMs: () => 40_000, reader };
+
+  it('is left alone by the ordinary pass and by the plan pass', async () => {
+    const s = wired([janice]);
+    expect(await advanceDneskaiTopicBriefs({ topics: s.topicStore, briefs: s.briefStore }, { ...input, now: new Date('2026-12-10T07:05:00Z') })).toMatchObject({ enriching: 0, waiting: 0, unsupported: 0 });
+    expect(await advanceDneskaiTopicBriefs({ topics: s.topicStore, briefs: s.briefStore }, { ...input, now: new Date('2026-12-10T07:05:00Z'), plannedUntil: '2026-12-12' })).toMatchObject({ enriching: 0, waiting: 0 });
+    expect(s.updates).toEqual([]);
+    expect(s.insert).not.toHaveBeenCalled();
+  });
+
+  it('stores her text as the report and briefs it for today, without a plan slot or a free publishing slot', async () => {
+    const s = wired([janice, topic({ id: '99999999-9999-4999-8999-999999999999', source_ref: 'manual:abc', kind: 'education', evidence: { urls: ['https://www.example.com/jiny'] } })]);
+    const all = ['08:00', '12:30', '19:00', '21:00'].map((time) => new Date(`2026-12-10T${time}:00+01:00`).toISOString());
+    s.briefStore.takenSlots = async () => all;
+    const result = await advanceDneskaiTopicBriefs({ topics: s.topicStore, briefs: s.briefStore }, { ...input, now: new Date('2026-12-10T07:05:00Z'), janice: true, plannedUntil: '2026-12-12' });
+    expect(result).toMatchObject({ enriching: 1, waiting: 0, unsupported: 0 });
+    expect(s.wanted[0]).toEqual({ janiceSince: '2026-12-07T07:05:00.000Z' });
+    expect(reader).toHaveBeenCalledTimes(1);
+    expect((s.insertCandidate.mock.calls[0] as unknown[])[3]).toMatchObject({ candidate: { title: 'Český titulek', text: 'Text, který napsala Janice.', url: 'https://www.example.com/zprava', category: 'ai-news' } });
+    expect(s.select).toHaveBeenCalledWith(owner, project, report, '2026-12-10');
+    expect(s.insert.mock.calls[0]![1]).toMatchObject({ target_date: '2026-12-10', category: 'ai-news', topic_id: janice.id });
+    // Only her topic moved; the hand-added education topic waits for the ordinary pass.
+    expect(s.updates.map((update) => update.id)).toEqual([janice.id, janice.id]);
+    expect(s.updates.at(-1)!.patch).toMatchObject({ status: 'enriching', evidence: { targetDate: '2026-12-10' } });
+  });
+
+  it('takes tomorrow once today 23:00 is under four hours away', async () => {
+    const s = wired([janice]);
+    await advanceDneskaiTopicBriefs({ topics: s.topicStore, briefs: s.briefStore }, { ...input, now: new Date('2026-12-10T19:00:00Z'), janice: true });
+    expect(s.insert.mock.calls[0]![1]).toMatchObject({ target_date: '2026-12-11' });
+  });
+});
+
