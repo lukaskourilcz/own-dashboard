@@ -24,7 +24,8 @@ import { ingestDneskaiAudioTrends } from "./dneskai-audio-trends";
 import { advanceDneskaiTikTokChart, dneskaiTikTokTrendsEnabled } from "./dneskai-audio-tiktok";
 import { advanceDneskaiFactOrHype } from "./dneskai-fact-or-hype";
 import { dneskaiNewsTopicsFromRun, expireDneskaiNewsTopics, titleDneskaiTopics } from "./dneskai-titling";
-import { advanceDneskaiTopicBriefs, createDneskaiTopicBridgeStore } from "./dneskai-topic-bridge";
+import { advanceDneskaiTopicBriefs, createDneskaiTopicBridgeStore, mergeDneskaiBridgeResults } from "./dneskai-topic-bridge";
+import { advanceJaniceDrafts, createJaniceStore, janiceWork } from "./dneskai-janice";
 import { DNESKAI_PLAN_HORIZON_DAYS, advanceDneskaiPlan, dneskaiPlanEnabled } from "./dneskai-plan";
 import { pragueDayAfter } from "./dneskai-workspace";
 import { devsharkPlanEnabled, fillDevsharkPlan } from "./devshark-plan";
@@ -153,13 +154,18 @@ export function createMarketingSchedulerPorts(db: Database, owner: string, env: 
       return dneskaiNewsTopicsFromRun(db, owner, project, runId, now, mix ? { limit: dneskaiNewsTopicLimit(mix) } : {});
     },
     async topicBriefWork(project) {
+      // The Janice / Muse bridge: a packet of the last three days is work even before it has a topic.
+      if (await janiceWork(createJaniceStore(db), owner, new Date())) return true;
       return any(db.from("marketing_dneskai_topics").select("id").eq("user_id", owner).eq("project_id", project).in("status", ["approved", "enriching", "briefed"]).limit(1), "topic-bridge-unavailable");
     },
     async topicBriefs(project, now, options) {
       const mix = dneskaiDailyMixEnabled(env) ? (await readDneskaiDailyMix(db, owner, project, { enabled: true })).mix : undefined;
       // With the plan on, the bridge briefs only planned topics whose day is inside the plan's horizon.
       const plannedUntil = dneskaiPlanEnabled(env) ? pragueDayAfter(pragueMarketingDate(now), DNESKAI_PLAN_HORIZON_DAYS) : undefined;
-      return advanceDneskaiTopicBriefs({ topics: createDneskaiTopicBridgeStore(db), briefs: createDneskaiBriefStore(db) }, { owner, project, now, ...options, ...(mix && !plannedUntil ? { mix } : {}), ...(plannedUntil ? { plannedUntil } : {}), reader: createJinaTopicReader(env) });
+      // Her drafts first: they are never planned, so the plan's horizon and the daily mix do not apply to them.
+      const janice = await advanceJaniceDrafts(db, { owner, project, now, ...options, env });
+      const rest = await advanceDneskaiTopicBriefs({ topics: createDneskaiTopicBridgeStore(db), briefs: createDneskaiBriefStore(db) }, { owner, project, now, ...options, ...(mix && !plannedUntil ? { mix } : {}), ...(plannedUntil ? { plannedUntil } : {}), reader: createJinaTopicReader(env) });
+      return mergeDneskaiBridgeResults(janice, rest);
     },
     // The night's news enters the plan only while new topics are on (owner decision, 7 November 2026).
     plan: (project, now, options) => advanceDneskaiPlan(db, owner, project, { now, ...options, news: dneskaiNewTopicsEnabled(env) }),

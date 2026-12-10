@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assignDneskaiBriefSlots, buildDneskaiBrief, dneskaiSuggestedFormat, DNESKAI_BRIEF_CAROUSEL_EVIDENCE_MIN, DNESKAI_BRIEF_SINGLE_TEXT_LIMIT, createDneskaiBriefsWithStore, DneskaiBriefError, dneskaiBriefGenerationRequest, dneskaiBriefRepeat, dneskaiBriefSlots, dneskaiSitewidePictures, DNESKAI_BRIEF_SLOTS, type DneskaiBriefRow, type DneskaiBriefStore } from '@/lib/marketing/dneskai-briefs';
+import { assignDneskaiBriefSlots, buildDneskaiBrief, dneskaiSuggestedFormat, DNESKAI_BRIEF_CAROUSEL_EVIDENCE_MIN, DNESKAI_BRIEF_SINGLE_TEXT_LIMIT, createDneskaiBriefsWithStore, DneskaiBriefError, dneskaiBriefGenerationRequest, dneskaiBriefRepeat, dneskaiBriefSlots, dneskaiReviewOnlyDay, dneskaiReviewOnlySlots, dneskaiSitewidePictures, dneskaiSlotAllocator, DNESKAI_BRIEF_SLOTS, type DneskaiBriefRow, type DneskaiBriefStore } from '@/lib/marketing/dneskai-briefs';
 import { dneskaiBriefSourcePacket } from '@/lib/marketing/dneskai-brief-source';
 import { parseSourcePacket } from '@/lib/marketing/contracts';
 import { dneskaiEventId, dneskaiEventMemberHash, dneskaiHeadlinesMatch } from '@/lib/marketing/dneskai-events';
@@ -37,6 +37,33 @@ describe('DNESKAi brief slots (#115)', () => {
     expect(Object.fromEntries(slots)).toEqual({ first: '2026-10-25T07:00:00.000Z', second: '2026-10-25T20:00:00.000Z', third: '2026-10-25T18:00:00.000Z', fourth: null });
     const late = assignDneskaiBriefSlots([{ id: 'a', rank: 1, scheduledAt: null }], '2026-10-25', [], new Date('2026-10-25T06:45:00Z'));
     expect(late.get('a')).toBe('2026-10-25T11:30:00.000Z');
+  });
+});
+
+describe('review-only slots (Janice / Muse drafts)', () => {
+  it('gives sixty distinct instants from 23:00 Prague, clear of every publishing slot by more than the hour', () => {
+    const slots = dneskaiReviewOnlySlots('2026-12-10');
+    expect(slots).toHaveLength(60);
+    expect(slots[0]).toBe('2026-12-10T22:00:00.000Z');
+    expect(slots[59]).toBe('2026-12-10T22:59:00.000Z');
+    expect(Date.parse(slots[0]!) - Date.parse(dneskaiBriefSlots('2026-12-10').at(-1)!)).toBe(2 * 60 * 60000);
+  });
+
+  it('hands out the next free minute even right beside a taken one, and never a publishing slot', () => {
+    const slots = dneskaiReviewOnlySlots('2026-12-10');
+    const allocator = dneskaiSlotAllocator('2026-12-10', [slots[0]!, '2026-12-10T20:00:00.000Z'], new Date('2026-12-10T07:00:00Z'), undefined, slots);
+    expect(allocator.peek()).toBe(slots[1]);
+    allocator.take(slots[1]!);
+    expect(allocator.peek()).toBe(slots[2]);
+    // Without the instants the same day still offers only the four publishing slots.
+    expect(dneskaiSlotAllocator('2026-12-10', [], new Date('2026-12-10T07:00:00Z')).peek()).toBe('2026-12-10T11:30:00.000Z');
+  });
+
+  it('uses today while 23:00 is at least four hours away, then tomorrow', () => {
+    expect(dneskaiReviewOnlyDay(new Date('2026-12-10T07:00:00Z'))).toBe('2026-12-10');
+    expect(dneskaiReviewOnlyDay(new Date('2026-12-10T18:00:00Z'))).toBe('2026-12-10');
+    expect(dneskaiReviewOnlyDay(new Date('2026-12-10T18:01:00Z'))).toBe('2026-12-11');
+    expect(dneskaiReviewOnlyDay(new Date('2026-12-31T22:30:00Z'))).toBe('2027-01-01');
   });
 });
 
@@ -245,6 +272,24 @@ describe('createDneskaiBriefs over a store', () => {
     expect(packet).toMatchObject({ kind: 'brief', sourceId: rows[0]!.event_id, sourceRevision: rows[0]!.member_hash, canonicalUrl: a1.url });
     expect(packet.brief?.media.map((item) => item.assetSha256)).toEqual([sha(9)]);
     expect(await createDneskaiBriefsWithStore(store, { owner, project, runId }, { now })).toEqual({ created: [], skipped: [], pending: false });
+  });
+
+  it('admits a brief for a review-only slot while every publishing slot of the day is taken', async () => {
+    const rows = [briefRow(ids('a', 1), 1, [a1, a2])];
+    const { store, calls, requests } = fakeStore(rows, [a1, a2], { account: true, media: { [a1.id]: [asset(9, 0)] } });
+    const reviewOnly = dneskaiReviewOnlySlots('2026-10-21');
+    store.takenSlots = async () => [...dneskaiBriefSlots('2026-10-21'), reviewOnly[0]!];
+    // The same day with publishing slots only has nothing left.
+    const full = fakeStore([briefRow(ids('a', 1), 1, [a1, a2])], [a1, a2], { account: true });
+    full.store.takenSlots = async () => dneskaiBriefSlots('2026-10-21');
+    expect((await createDneskaiBriefsWithStore(full.store, { owner, project, runId }, { now })).skipped).toEqual([{ eventId: rows[0]!.event_id, code: 'brief-slot-unavailable' }]);
+    const result = await createDneskaiBriefsWithStore(store, { owner, project, runId }, { now, slotInstants: dneskaiReviewOnlySlots });
+    expect(result.created).toEqual([{ briefId: rows[0]!.id, eventId: rows[0]!.event_id, jobId: '99999999-9999-4999-8999-999999999999' }]);
+    expect(calls[0]).toEqual(['prepare', rows[0]!.id, 'ready', null, reviewOnly[1]]);
+    expect((requests[0] as ReturnType<typeof dneskaiBriefGenerationRequest>).generation.scheduledAt).toBe(reviewOnly[1]);
+    // After the day's last publishing slot the review-only day is still open: 21:30 in Prague.
+    const late = fakeStore([briefRow(ids('a', 1), 1, [a1, a2])], [a1, a2], { account: true });
+    expect((await createDneskaiBriefsWithStore(late.store, { owner, project, runId }, { now: () => new Date('2026-10-21T19:30:00Z'), slotInstants: dneskaiReviewOnlySlots })).created).toHaveLength(1);
   });
 
   it('skips a repeat of recent coverage and marks its reports as duplicates of what covered it', async () => {
