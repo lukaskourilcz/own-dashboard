@@ -314,7 +314,7 @@ test.describe("dashboard sections", () => {
     await page.getByRole("button", { name: "Check for new offers", exact: true }).click();
     await expect(page.getByRole("button", { name: "Senior Frontend Engineer (React)", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Senior Frontend Engineer (React)", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Cover letters", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Documents", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Career links", exact: true })).toBeVisible();
     await page.getByLabel("Sort").click();
     await page.getByRole("option", { name: "Remote first" }).click();

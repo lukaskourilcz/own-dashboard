@@ -57,8 +57,20 @@ export const SHIPPED_ENTRY_LIMIT = 2;
 export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-10",
-    title: "devShark posts rotate black, white and green",
+    title: "Career reads like an application tracker; devShark posts rotate black, white and green",
     features: [
+      {
+        title: "Career as a pipeline",
+        summary:
+          "Career navigation now runs in the order of the search: Researched roles, Open positions, Saved, Applications to send and Sent applications. Documents and Career links sit in a second group. Sent applications open with one counted stage filter (Applied, Interviewing, Offer, Rejected, Withdrawn) and one line of response numbers where eight stat tiles used to be. Each application starts with a company monogram, carries a stage dot and says whether its cover letter is on Google Drive, stored as text or missing.",
+        media: null,
+      },
+      {
+        title: "Documents: CVs and cover letters in one place",
+        summary:
+          "The former letters tab is now Documents. It links both CVs and lists the cover letter of every sent application and every prepared position with its date, so a missing letter is visible at a glance. The list filters by where the letter lives, and a stored letter opens in place. The draft letter and the templates stay below it.",
+        media: null,
+      },
       {
         title: "Three grounds across the devShark profile",
         summary:
