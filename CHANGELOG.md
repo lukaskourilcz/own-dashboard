@@ -9,13 +9,15 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
-## 2026-12-10 — Career reads like an application tracker
+## 2026-12-10 — Career reads like an application tracker; devShark posts rotate black, white and green
 
 ### Shipped
 
 - **Career as a pipeline** — Career navigation now runs in the order of the search: Researched roles, Open positions, Saved, Applications to send and Sent applications. Documents and Career links sit in a second group. Sent applications open with one counted stage filter (Applied, Interviewing, Offer, Rejected, Withdrawn) and one line of response numbers where eight stat tiles used to be. Each application starts with a company monogram, carries a stage dot and says whether its cover letter is on Google Drive, stored as text or missing.
 
 - **Documents: CVs and cover letters in one place** — The former letters tab is now Documents. It links both CVs and lists the cover letter of every sent application and every prepared position with its date, so a missing letter is visible at a glance. The list filters by where the letter lives, and a stored letter opens in place. The draft letter and the templates stay below it.
+
+- **Three grounds across the devShark profile** — Every devShark Instagram post up to 11 December went out white. Concepts were written alternately white and black, the plan fills the Instagram slot and the Threads-only slot in turn, so Instagram always drew a white one. The plan now gives each Instagram post its ground in publish order: black, white, green, white, green, black, green, black, white, then again. A post never has the ground of the post before it or of the post above it in the three-column grid. All slides of a post share its ground, a post can be green, and a white closing slide carries the green logo. Posts already published stay as they are; scripts/data/2026-12-10-devshark-backgrounds.sql sets the ground of the posts planned from 12 December.
 
 ## 2026-11-06 — Career searches the Czech market; DNESKAi makes every post in Spotlight and pauses new topics
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEVSHARK_BACKGROUNDS } from './devshark-background';
 
 /**
  * The devShark slide format (`devshark-deck/1`), browser-safe so the studio, the API and the renderer share it.
@@ -27,8 +28,11 @@ export const DevsharkSlideSchema = z.strictObject({
 export type DevsharkSlide = z.infer<typeof DevsharkSlideSchema>;
 export const DevsharkDeckSchema = z.strictObject({
   schemaVersion: z.literal('devshark-deck/1'),
-  /** The cover's ground; inner slides alternate from it, the answer is green and the closer is ink. */
-  cover: z.enum(['light', 'dark']),
+  /**
+   * The post's ground: black (`dark`), white (`light`) or green. Every slide shares it (owner request, 10 December
+   * 2026). The plan sets it for an Instagram post from the rotation in `devshark-background.ts`.
+   */
+  cover: z.enum(DEVSHARK_BACKGROUNDS),
   strong: z.literal(true).optional(),
   slides: z.array(DevsharkSlideSchema).min(2).max(8),
 });

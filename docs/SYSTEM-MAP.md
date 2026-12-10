@@ -208,13 +208,20 @@ seats them, numbers them and writes their label on the cover and the first capti
 
 devShark gets its own concepts and plan, separate from DNESKAi. `devshark-render.ts` draws a `devshark-deck/1` in the
 look of the posts on @devshark.app: pale, ink and green grounds, the kicker and waterline on the first slide only,
-large Manrope type with green highlights and the large fin; no corner fin and no page counter. Concepts live in
+large Manrope type with green highlights and the large fin; no corner fin and no page counter. Every slide of a post
+stands on the post's ground, `deck.cover`: `dark` (black), `light` (white) or `green` (10 December 2026). Concepts live in
 `marketing_devshark_drafts`. The owner edits, previews and approves each in the devShark project's **Studio** tab
 (`/api/marketing/devshark/drafts`, `/api/marketing/devshark/preview`); a saved edit returns the concept to review. Behind
 `DEVSHARK_PLAN_ENABLED` the tick's `devshark-plan` step places approved concepts into `marketing_devshark_plan`: one
 Instagram post a day at 16:00 Prague time, also on Threads, and a Threads post at 19:00. The owner can mark a concept
 as **Strong post** in the Design Lab. After approval it waits for an empty Wednesday or Friday Instagram slot. When
-no marked concept is waiting, those slots take an ordinary concept. Once a concept is in the plan, the same step renders it, stores
+no marked concept is waiting, those slots take an ordinary concept. A concept placed in an Instagram slot takes its
+ground from the rotation in `devshark-background.ts`, continuing from the Instagram posts planned before it: black,
+white, green, white, green, black, green, black, white, then again. A post never has the ground of the post before it
+or of the third post before it, so neighbours in the three-column profile grid differ. A Threads-only concept keeps the
+ground it was written with. Before this, concepts written alternately white and black met two slots that alternate
+too, and every Instagram post came out white. On a green ground the marked words are ink at 3.1:1, which is AA for
+large text only, so keep them in the headline or the body at its default size. Once a concept is in the plan, the same step renders it, stores
 the slides and saves and approves one revision per channel: the Instagram carousel at 16:00 with a story from its
 cover ten minutes later, and the Threads post (16:00 as the twin, 19:00 alone). Each revision cites the concept as
 its source (`devshark-source.ts`), so a concept edited afterwards stops them; the publishing step then sends devShark

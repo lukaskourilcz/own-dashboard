@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import provenance from "../../../templates/marketing/provenance.json";
 import devsharkDesign from "../../../templates/marketing/devshark/derived-layout.json";
+import devsharkBrand from "../../../templates/marketing/devshark/brand.json";
 import { MarketingRenderError } from "./render";
 import { DevsharkDeckSchema, type DevsharkDeck } from "./devshark-deck";
 import { STUDIO_FACES } from "@/lib/design-studio/metrics";
@@ -41,7 +42,10 @@ async function loadDevsharkRenderAssets(): Promise<{ fontFiles: string[]; assets
     if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new MarketingRenderError("design-asset-hash-mismatch");
     data[file] = `data:image/svg+xml;base64,${bytes.toString("base64")}`;
   }
-  const assets: StudioAssets = { finGreen: data["devshark-fin-clean-green.svg"]!, finInk: data["devshark-fin-clean-ink.svg"]!, logoWhite: data["devshark-logo-horizontal-white.svg"]! };
+  // The green logo is the brand kit's approved `logo.svg`, pinned by `brand.json`; a closing slide on the pale ground uses it.
+  const logo = await readFile(path.join(root, "devshark", "logo.svg"));
+  if (createHash("sha256").update(logo).digest("hex") !== devsharkBrand.logo.sha256) throw new MarketingRenderError("design-asset-hash-mismatch");
+  const assets: StudioAssets = { finGreen: data["devshark-fin-clean-green.svg"]!, finInk: data["devshark-fin-clean-ink.svg"]!, logoWhite: data["devshark-logo-horizontal-white.svg"]!, logoGreen: `data:image/svg+xml;base64,${logo.toString("base64")}` };
   return { fontFiles, assets };
 }
 
