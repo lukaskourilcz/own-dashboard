@@ -35,7 +35,7 @@ export function LinkLibraryCard({ link, expanded, onToggle, onEdit, onDelete, us
     <div className="flex items-center gap-1 px-3 py-2 transition-colors hover:bg-surface-hover/50">
       <div className="min-w-0 flex-1">
         <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={`link-details-${link.id}`} aria-label={`${expanded ? t.ai.collapseDetails : t.ai.expandDetails}: ${link.title}`} className="focus-ring flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md text-left sm:min-h-8" title={link.title}>
-          <LinkAvatar key={link.url} url={link.url} title={link.title} />
+          <LinkAvatar key={`${link.url} ${link.icon_url ?? ""}`} url={link.url} title={link.title} icon={link.icon_url} />
           <span className="min-w-0 truncate text-sm font-medium">{link.title}</span>
           <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-foreground-muted transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} />
         </button>
