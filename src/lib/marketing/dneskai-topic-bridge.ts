@@ -89,7 +89,16 @@ export const DNESKAI_BRIDGE_TOPICS = 24;
  */
 export const DNESKAI_TOPIC_RANKS = 2000;
 
-export type DneskaiTopicBridgeResult = { enriching: number; briefed: number; generated: number; waiting: number; unsupported: number; /** Topics whose step threw, and the last such code. */ failed?: number; failedCode?: string };
+export type DneskaiTopicBridgeResult = { enriching: number; briefed: number; generated: number; waiting: number; unsupported: number; /** Topics whose step threw, and the last such code. */ failed?: number; failedCode?: string;
+  /** The Janice / Muse pass: packets turned into topics, drafts announced to the callback, and why intake or the callback failed. */ janiceAdmitted?: number; janiceSent?: number; janiceCode?: string };
+
+/** The counts of two passes of one tick added up; the Janice fields come from her pass. */
+export function mergeDneskaiBridgeResults(janice: DneskaiTopicBridgeResult, rest: DneskaiTopicBridgeResult): DneskaiTopicBridgeResult {
+  const failed = (janice.failed ?? 0) + (rest.failed ?? 0), failedCode = rest.failedCode ?? janice.failedCode;
+  return { enriching: janice.enriching + rest.enriching, briefed: janice.briefed + rest.briefed, generated: janice.generated + rest.generated, waiting: janice.waiting + rest.waiting, unsupported: janice.unsupported + rest.unsupported,
+    ...(failed ? { failed } : {}), ...(failedCode ? { failedCode } : {}),
+    ...(janice.janiceAdmitted ? { janiceAdmitted: janice.janiceAdmitted } : {}), ...(janice.janiceSent ? { janiceSent: janice.janiceSent } : {}), ...(janice.janiceCode ? { janiceCode: janice.janiceCode } : {}) };
+}
 
 /** A stable 64-hex event id per topic, so one topic is one brief and one calendar entry. */
 export function dneskaiTopicEventId(topicId: string): string {
