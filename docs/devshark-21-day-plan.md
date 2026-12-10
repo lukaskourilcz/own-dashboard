@@ -125,7 +125,7 @@ Cíle na 21 dní:
 | Medián zobrazení v týdnu 3 | vyšší než v týdnu 1 |
 | Noví sledující | zapsat, bez cílového čísla |
 
-Návštěvy devshark.app z příspěvků se zatím neměří. Odkazy v popiscích nemají značky UTM a web nezaznamenává, odkud návštěva přišla. Třetí otázka plánu tak zůstane bez odpovědi, dokud se to nezmění.
+Návštěvy devshark.app z příspěvků se zatím neměří. Odkazy v popiscích nemají značky UTM, takže návštěvu z příspěvku nejde odlišit od ostatních. Třetí otázka plánu tak zůstane bez odpovědi, dokud se to nezmění.
 
 ## Vyhodnocení 31. 12.
 
