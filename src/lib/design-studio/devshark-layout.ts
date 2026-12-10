@@ -32,12 +32,11 @@ export const FIN = { width: 560, x: 600, height: 560 * 15.9 / 19.2 };
 /** Where the brand pictures come from: data URIs on the server, same-origin files in the browser. */
 export type StudioAssets = { finGreen: string; finInk: string; logoWhite: string; logoGreen: string };
 
-export function devsharkSlideTheme(deck: Pick<DevsharkDeck, 'cover' | 'slides'>, index: number): Theme {
-  const slide = deck.slides[index]!;
-  if (slide.kind === 'closing') return 'dark';
-  if (slide.kind === 'answer') return 'green';
-  return index % 2 === 0 ? deck.cover : deck.cover === 'light' ? 'dark' : 'light';
-}
+/**
+ * Every slide of a post stands on the post's ground (owner request, 10 December 2026). Until then inner slides
+ * alternated pale and ink, the answer was green and the closer ink, whatever the cover.
+ */
+export const devsharkSlideTheme = (deck: Pick<DevsharkDeck, 'cover'>): Theme => deck.cover;
 
 /** `[[green]]` markup to words that remember their colour; a word glued to the previous one keeps no space. */
 export function devsharkTokens(value: string): Token[][] {
@@ -219,7 +218,7 @@ function drawDevsharkBlocks(
 /** Lays out one slide: its blocks, their warnings and the SVG both the editor and the renderer draw. */
 export function layoutDevsharkSlide(deck: Pick<DevsharkDeck, 'cover' | 'slides'>, index: number, assets: StudioAssets): StudioSlide {
   const slide = deck.slides[index]!;
-  const theme = devsharkSlideTheme(deck, index);
+  const theme = devsharkSlideTheme(deck);
   const palette = themes[theme];
   const green = theme === 'green' ? '#132019' : palette.accent;
   const auto = devsharkAutoBoxes(slide, index);
@@ -253,7 +252,7 @@ export function layoutDevsharkStory(deck: Pick<DevsharkDeck, 'cover' | 'slides'>
   // Re-flow the cover with the house layout: the owner's per-block boxes were placed for the 1350 slide and would
   // leave a 1920 story top-heavy, so the story ignores them and centres the stack in the safe zone instead.
   const slide: DevsharkSlide = { ...deck.slides[index]!, layout: undefined };
-  const theme = devsharkSlideTheme(deck, index);
+  const theme = devsharkSlideTheme(deck);
   const palette = themes[theme];
   const green = theme === 'green' ? '#132019' : palette.accent;
   const auto = devsharkAutoBoxes(slide, index);

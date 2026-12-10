@@ -19,8 +19,8 @@ describe('devShark social slides', () => {
     expect(devsharkTokens('Use [[an id]].')[0]!.at(-1)).toEqual({ text: '.', green: false, glue: true });
   });
 
-  it('alternates grounds from the cover, makes the answer green and the closer ink', () => {
-    expect(deck.slides.map((_, index) => devsharkSlideTheme(deck, index))).toEqual(['light', 'dark', 'green', 'dark']);
+  it('puts every slide of a post on the post\'s ground', () => {
+    for (const cover of ['dark', 'light', 'green'] as const) expect(devsharkSlideTheme({ ...deck, cover })).toBe(cover);
   });
 
   it('renders 1080 x 1350 JPEGs without the corner fin or a page counter', async () => {
