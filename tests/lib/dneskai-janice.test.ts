@@ -41,7 +41,7 @@ function fakeStore(seed: { sources?: JaniceSourceRow[]; topics?: JaniceTopicRow[
     briefs: async (_owner, ids) => (seed.briefs ?? []).filter((row) => ids.includes(row.id)),
     jobs: async (_owner, ids) => (seed.jobs ?? []).filter((row) => ids.includes(row.id)),
     headRevision: async (_owner, id) => seed.heads?.[id] ?? null,
-    sign: vi.fn(async (_owner, assets) => assets.map((asset) => ({ ...asset, url: asset.url.replace('token=stored', 'token=day') }))),
+    sign: vi.fn(async (_owner: string, assets: ContentRevision['assets']) => assets.map((asset) => ({ ...asset, url: asset.url.replace('token=stored', 'token=day') }))),
     unannounced: async () => topics.filter((topic) => topic.status === 'generated' && !topic.evidence?.janiceCallbackAt),
     updateEvidence: vi.fn(async (_owner, id, evidence) => { const topic = topics.find((item) => item.id === id); if (topic) topic.evidence = evidence; }),
   };
