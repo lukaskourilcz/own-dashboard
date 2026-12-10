@@ -1,5 +1,7 @@
 "use client";
 
+import { letterKind } from "@/lib/jobs/documents";
+import { CareerResponseMetrics, CareerStageFilter, STAGE_DOT, type StageFilter } from "@/components/panels/career-stage-filter";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
@@ -1958,9 +1960,10 @@ function AppliedView({
   const [since, setSince] = useState("");
   const [layout, setLayout] = useState<"list" | "board">("list");
   const [responseFilter, setResponseFilter] = useState("all");
+  const [stage, setStage] = useState<StageFilter>("all");
   const [progressFor, setProgressFor] = useState<JobApplication | null>(null);
   const cohort = useMemo(()=>applications.filter(row=>(!since || row.applied_on >= since) && `${row.company} ${row.title}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())),[applications,since,search]);
-  const visible = cohort.filter(row=>responseFilter === "all" || (responseFilter === "responded" ? !!row.responded_on : !row.responded_on));
+  const visible = cohort.filter(row=>(stage === "all" || row.status === stage) && (responseFilter === "all" || (responseFilter === "responded" ? !!row.responded_on : !row.responded_on)));
   // The board's "Saved" column holds positions that have no application yet, so
   // the applied-date and response filters cannot apply to them; the search box
   // still does.
@@ -2046,61 +2049,37 @@ function AppliedView({
 
   return (
     <div>
-      {/* stats strip */}
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {(
-          [
-            [t.jobs.statsTotal, stats.total],
-            [t.jobs.statsLast7, stats.last7],
-            [t.jobs.statsLast30, stats.last30],
-            [t.jobs.statsActive, stats.active],
-            [cs?"Odpovědi":"Responses", stats.responses],
-            [cs?"Podíl odpovědí":"Response rate", stats.responseRate === null ? "—" : `${stats.responseRate}%`],
-            [cs?"Medián dnů do odpovědi":"Median days to response", stats.medianResponseDays ?? "—"],
-            [cs?"K připomenutí":"Follow-ups due", stats.overdueFollowUps],
-          ] as const
-        ).map(([label, value]) => (
-          <Card key={label} className="px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-foreground-subtle">
-              {label}
-            </p>
-            <p className="mt-1 text-xl font-semibold tabular">{value}</p>
-          </Card>
-        ))}
-      </div>
-
-      <p className="mb-3 text-sm text-foreground-muted">{cs?"Statistiky vycházejí z vybraného období a hledání. Podíl odpovědí počítá přihlášky se zaznamenanou skutečnou odpovědí; u čerstvých přihlášek může být zatím nižší.":"Metrics use the selected period and search. Response rate counts applications with a recorded substantive response; recent applications have had less time to receive one."}</p>
-      <div className="mb-4 flex flex-wrap items-end gap-3"><Input value={search} onChange={event=>setSearch(event.target.value)} className="max-w-sm" aria-label={cs?"Hledat odeslané přihlášky":"Search sent applications"} placeholder={cs?"Firma nebo pozice":"Company or position"}/>
-      <div><Label htmlFor="applications-since">{cs?"Odesláno od":"Applied since"}</Label><Input id="applications-since" type="date" value={since} onChange={event=>setSince(event.target.value)}/></div>
-      <SimpleSelect value={responseFilter} onValueChange={setResponseFilter} aria-label={cs?"Filtrovat odpovědi":"Filter responses"} options={[{value:"all",label:cs?"Všechny přihlášky":"All applications"},{value:"responded",label:cs?"S odpovědí":"With response"},{value:"waiting",label:cs?"Bez odpovědi":"Without response"}]}/></div>
-      {/* toolbar */}
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-        <div role="group" aria-label={t.jobs.layoutLabel} className="flex rounded-md border border-border bg-surface p-0.5">
-          {([["list", t.jobs.listView], ["board", t.jobs.boardView]] as const).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setLayout(value)}
-              aria-pressed={layout === value}
-              className={cn(
-                "min-h-11 rounded px-3 py-1.5 text-sm font-medium transition-colors focus-ring",
-                layout === value ? "bg-accent text-foreground" : "text-foreground-muted hover:text-foreground",
-              )}
-            >
-              {label}
-            </button>
-          ))}
+      {/* stage filter, the way an applicant tracker shows its pipeline */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <CareerStageFilter stats={stats} value={stage} onChange={setStage} statuses={STATUSES} statusLabel={statusLabel} cs={cs} />
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label={t.jobs.layoutLabel} className="flex rounded-md border border-border bg-surface p-0.5">
+            {([["list", t.jobs.listView], ["board", t.jobs.boardView]] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setLayout(value)}
+                aria-pressed={layout === value}
+                className={cn(
+                  "min-h-11 rounded px-3 py-1.5 text-sm font-medium transition-colors focus-ring",
+                  layout === value ? "bg-accent text-foreground" : "text-foreground-muted hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
+            <Files className="h-3.5 w-3.5" />
+            {t.jobs.manageTemplates}
+          </Button>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setTemplatesOpen(true)}
-        >
-          <Files className="h-3.5 w-3.5" />
-          {t.jobs.manageTemplates}
-        </Button>
       </div>
-
+      <div className="mb-3"><CareerResponseMetrics stats={stats} cs={cs} /></div>
+      <div className="mb-2 flex flex-wrap items-end gap-3"><Input value={search} onChange={event=>setSearch(event.target.value)} className="max-w-sm" aria-label={cs?"Hledat odeslané přihlášky":"Search sent applications"} placeholder={cs?"Firma nebo pozice":"Company or position"}/>
+      <div><Label htmlFor="applications-since">{cs?"Odesláno od":"Applied since"}</Label><Input id="applications-since" type="date" value={since} onChange={event=>setSince(event.target.value)}/></div>
+      <SimpleSelect value={responseFilter} onValueChange={setResponseFilter} className="w-auto min-w-44" aria-label={cs?"Filtrovat odpovědi":"Filter responses"} options={[{value:"all",label:cs?"Všechny přihlášky":"All applications"},{value:"responded",label:cs?"S odpovědí":"With response"},{value:"waiting",label:cs?"Bez odpovědi":"Without response"}]}/></div>
+      <p className="mb-4 text-xs text-foreground-muted">{cs?"Čísla vycházejí z vybraného období a hledání. Podíl odpovědí počítá přihlášky se zaznamenanou skutečnou odpovědí; u čerstvých přihlášek může být zatím nižší.":"The numbers use the selected period and search. Response rate counts applications with a recorded substantive response; recent applications have had less time to receive one."}</p>
       {layout === "board" ? (
         <CareerBoard
           applications={visible}
@@ -2159,6 +2138,14 @@ function AppliedView({
   );
 }
 
+/** Up to two initials of a company, for the row's monogram tile. */
+export function companyMonogram(name: string): string {
+  const words = name.trim().split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
+  if (!words.length) return "?";
+  const letters = words.length === 1 ? words[0].slice(0, 2) : `${words[0][0]}${words[1][0]}`;
+  return letters.toLocaleUpperCase();
+}
+
 function ApplicationRow({
   app,
   events,
@@ -2189,8 +2176,11 @@ function ApplicationRow({
   return (
     <li className="px-4 py-3">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <span aria-hidden className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-inset text-xs font-semibold text-foreground-muted">
+          {companyMonogram(app.company ?? app.title)}
+        </span>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             {app.url ? (
               <a
                 href={app.url}
@@ -2206,6 +2196,10 @@ function ApplicationRow({
                 {app.title}
               </span>
             )}
+            <span className="inline-flex items-center gap-1.5 text-xs text-foreground-muted">
+              <span aria-hidden className={cn("size-2 rounded-full", STAGE_DOT[app.status])} />
+              {statusLabel[app.status]}
+            </span>
           </div>
           <p className="mt-0.5 truncate text-xs text-foreground-muted">
             {subtitle}
@@ -2263,8 +2257,10 @@ function ApplicationRow({
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-12">
         {app.cover_letter_url && isGoogleLetterUrl(app.cover_letter_url) && <Button asChild size="sm" variant="outline"><a href={app.cover_letter_url} target="_blank" rel="noopener noreferrer">{cs?"Dopis na Google Drive":"Cover letter on Google Drive"}<ExternalLink className="h-4 w-4"/></a></Button>}
+        {letterKind(app) === "text" && <Button size="sm" variant="outline" onClick={onLetter}><FileText className="h-4 w-4" aria-hidden />{cs?"Dopis uložený u přihlášky":"Letter stored with the application"}</Button>}
+        {letterKind(app) === "missing" && <span className="inline-flex min-h-6 items-center rounded-sm border border-dashed border-border px-2 text-xs text-foreground-muted">{cs?"Bez dopisu":"No letter"}</span>}
         <Button size="sm" variant="outline" onClick={onProgress}>{cs?"Odpověď / další postup":"Response / follow-up"}</Button>
         <span className="text-sm text-foreground-muted">{app.responded_on ? `${cs?"První odpověď":"First response"}: ${format(new Date(`${app.responded_on}T00:00:00`),"PP",{locale})}` : cs?"Zatím bez zaznamenané odpovědi":"No response recorded yet"}</span>
         {app.next_follow_up_at && <span className="text-sm text-foreground-muted">{cs?"Připomenout":"Follow up"}: {format(new Date(app.next_follow_up_at),"PP",{locale})}</span>}
