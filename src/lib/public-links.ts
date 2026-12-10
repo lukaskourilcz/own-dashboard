@@ -16,6 +16,8 @@ export async function fetchPublicLinks(): Promise<PublicLinkCategory[] | null> {
       .not("public_description", "is", null)
       .eq("record_type", "link")
       .is("tip_group", null)
+      // Newest first: the position becomes the link's `rank`, so no date has to leave the server.
+      .order("created_at", { ascending: false })
       .order("title", { ascending: true })
       .limit(PUBLIC_LINK_LIMIT);
     if (error) return null;

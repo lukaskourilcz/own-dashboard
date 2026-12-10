@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { ChevronDown, ExternalLink, FolderPlus, Pencil, Trash2 } from "lucide-react";
+import { LinkAvatar, PricingMark } from "@/components/links/link-marks";
 import { EntityBadge } from "@/components/ui/status-badge";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useDict } from "@/lib/i18n";
@@ -14,20 +14,9 @@ function hostOf(url: string) {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
 }
 
-function LinkAvatar({ url, title }: { url: string; title: string }) {
-  const [failed, setFailed] = useState(false);
-  const host = resourceKey(url) ? hostOf(url) : null;
-  return host && !failed ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`} alt="" width={24} height={24} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-6 w-6 shrink-0 rounded-md bg-surface-muted object-contain p-0.5" />
-  ) : <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-muted text-xs font-semibold text-foreground-muted">{title.charAt(0).toUpperCase()}</span>;
-}
-
 export function PricingDot({ pricing }: { pricing: AiPricing | null }) {
   const t = useDict();
-  const label = pricing ? t.ai.pricingLabel[pricing] : t.ai.pricingUnknown;
-  const color = { free: "bg-[var(--mac-green)]", freemium: "bg-[var(--mac-yellow)]", paid: "bg-[var(--mac-red)]" };
-  return <span role="img" aria-label={label} title={label} className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-foreground/30 ${pricing ? color[pricing] : "bg-transparent"}`} />;
+  return <PricingMark pricing={pricing} label={pricing ? t.ai.pricingLabel[pricing] : t.ai.pricingUnknown} />;
 }
 
 export function LinkLibraryCard({ link, expanded, onToggle, onEdit, onDelete, usedBy = [], isTool = false, onAddToProject }: {
