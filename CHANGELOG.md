@@ -9,9 +9,11 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
-## 2026-12-10 — Growth plans get a section and daily tasks on Home; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
+## 2026-12-10 — Links get a public page; growth plans get a section and daily tasks on Home; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
 
 ### Shipped
+
+- **A public page with your links** — The link library has a public page at /odkazy that works without signing in, so you can send it to friends. It lists the links by category with a search over names, descriptions and categories. A link shows there only once it has a public description, a separate text that says what the tool is and never which project uses it. Links about adult and AI companion products stay private. The Links section has a button that opens the page, and search engines are asked not to index it.
 
 - **Growth plans with daily tasks on Home** — The two 21-day plans to the end of 2026, your Threads profile and devShark, have their own section under Planning. Each plan shows what it should prove, its targets, the decision table for 31 December and every day from 11 to 31 December with tasks to tick off. Home lists today's tasks from both plans in the order of the day, and says how many earlier tasks are still unticked. The numbers the plans ask you to record are not stored here yet.
 
