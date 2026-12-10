@@ -9,9 +9,18 @@ import { fetchPublicLinks } from "@/lib/public-links";
  * Only links with a public description are shown, and only their title, URL, that description, pricing and
  * category. The page says nothing about the owner's projects or which of them uses a link. It is not indexed.
  */
+const title = "Odkazy pro vývojáře";
+const description = "Nástroje, knihovny a zdroje pro tvorbu webu a práci s AI, rozdělené podle kategorií.";
+
+// Every field the root layout fills with the dashboard's name is set again here, so the shared page and its link
+// preview carry only the page's own title.
 export const metadata: Metadata = {
-  title: { absolute: "Odkazy pro vývojáře" },
-  description: "Nástroje, knihovny a zdroje pro tvorbu webu a práci s AI, rozdělené podle kategorií.",
+  title: { absolute: title },
+  description,
+  applicationName: title,
+  appleWebApp: { capable: false, title },
+  openGraph: { title, description, type: "website" },
+  twitter: { card: "summary", title, description },
   robots: { index: false, follow: false },
 };
 
