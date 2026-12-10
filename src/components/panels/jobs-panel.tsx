@@ -2263,7 +2263,7 @@ function ApplicationRow({
         {app.next_follow_up_at && <span className="text-sm text-foreground-muted">{cs?"Připomenout":"Follow up"}: {format(new Date(app.next_follow_up_at),"PP",{locale})}</span>}
       </div>
       {historyOpen && (
-        <ul className="mt-2 space-y-1 border-l-2 border-border pl-3">
+        <ul className="mt-2 space-y-1 border-l-2 border-border pl-3 sm:ml-12">
           {events.length === 0 && (
             <li className="text-[11px] text-foreground-subtle">—</li>
           )}
@@ -2287,7 +2287,7 @@ function ApplicationRow({
       )}
 
       {(app.contact_name || app.contact_email) && (
-        <p className="mt-2 break-words text-[11px] text-foreground-muted">
+        <p className="mt-2 break-words text-[11px] text-foreground-muted sm:pl-12">
           {t.jobs.contactLabel}:{" "}
           {app.contact_name}
           {app.contact_name && app.contact_email ? " · " : null}
@@ -2300,7 +2300,7 @@ function ApplicationRow({
       )}
 
       {app.notes && (
-        <p className="mt-2 whitespace-pre-wrap text-[11px] text-foreground-muted">
+        <p className="mt-2 whitespace-pre-wrap text-[11px] text-foreground-muted sm:pl-12">
           {app.notes}
         </p>
       )}
