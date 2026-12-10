@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { refreshMarketingAssetUrls, renewStoredRevisionAssetUrls } from "@/lib/marketing/asset-urls";
+import { refreshMarketingAssetUrls, renewStoredRevisionAssetUrls, signMarketingAssetUrls } from "@/lib/marketing/asset-urls";
 import { contentHash, revisionContentHash } from "@/lib/marketing/hashes";
 import type { ContentRevision } from "@/lib/marketing/contracts";
 const origin = "https://test-only-project.supabase.co";
@@ -145,5 +145,33 @@ describe("in-place renewal of a stored revision (#118)", () => {
     const textOnly = storedDatabase({ revision: { ...stored(), assets: [], account: { ...stored().account, platform: "threads" }, format: "thread" }, content_hash: revisionContentHash({ ...stored(), assets: [], account: { ...stored().account, platform: "threads" }, format: "thread" }), status: "review" });
     expect((await renewStoredRevisionAssetUrls(textOnly.db, owner, revision, { supabaseUrl: origin })).renewed).toBe(0);
     expect(textOnly.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("short-lived slide URLs for a reader outside the dashboard", () => {
+  it("signs the owner's stored slides for the asked time without reading, writing or changing the input", async () => {
+    const mock = database(); const input = asset(); const before = structuredClone(input);
+    const signed = await signMarketingAssetUrls(mock.db, owner, [input], 86400, { supabaseUrl: origin });
+    expect(input).toEqual(before); expect(signed).toEqual([{ ...before, url: url(key, "renewed-test-only-token") }]);
+    expect(mock.files.createSignedUrl).toHaveBeenCalledWith(key, 86400);
+    expect(mock.files.download).not.toHaveBeenCalled(); expect(mock.files.upload).not.toHaveBeenCalled(); expect(mock.files.remove).not.toHaveBeenCalled();
+  });
+  it("refuses another owner's object, a foreign origin and an expiry outside one minute to seven days before any Storage access", async () => {
+    for (const value of [url(key.replace(owner, other)), url().replace(origin, "https://evil.example")]) {
+      const mock = database();
+      await expect(signMarketingAssetUrls(mock.db, owner, [{ ...asset(), url: value }], 86400, { supabaseUrl: origin })).rejects.toThrow("asset-url-untrusted");
+      expect(mock.storage.from).not.toHaveBeenCalled();
+    }
+    for (const seconds of [0, 59, 604801, 1.5]) {
+      const mock = database();
+      await expect(signMarketingAssetUrls(mock.db, owner, [asset()], seconds, { supabaseUrl: origin })).rejects.toThrow("asset-expiry-invalid");
+      expect(mock.storage.from).not.toHaveBeenCalled();
+    }
+  });
+  it("fails closed when Storage signs nothing or signs another object", async () => {
+    const none = database(); none.files.createSignedUrl.mockResolvedValueOnce({ data: null, error: new Error("test-only") } as never);
+    await expect(signMarketingAssetUrls(none.db, owner, [asset()], 86400, { supabaseUrl: origin })).rejects.toThrow("asset-signing-failed");
+    const wrong = database(); wrong.files.createSignedUrl.mockResolvedValueOnce({ data: { signedUrl: url(key.replace("/1-", "/2-"), "t") }, error: null });
+    await expect(signMarketingAssetUrls(wrong.db, owner, [asset()], 86400, { supabaseUrl: origin })).rejects.toThrow("asset-signing-failed");
   });
 });
