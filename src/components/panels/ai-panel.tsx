@@ -5,12 +5,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  ExternalLink,
   GitMerge,
+  Link2,
   Pencil,
   Plus,
-  Search,
-  Link2,
   ScanText,
+  Search,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -544,6 +545,7 @@ export function AiPanel({
         description={t.ai.description}
         action={
           <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm"><a href="/odkazy" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5" />{t.ai.publicPage}</a></Button>
           <LinkExportDialog links={aiLinks} categories={aiCategories} scope="link" relations={exportRelations} />
           <Button size="sm" onClick={() => openCreate() }>
             <Plus className="h-3.5 w-3.5" />

@@ -1,5 +1,6 @@
 type AiStrings = {
   exportLinksTitle: string;
+  publicPage: string;
   exportIdeasTitle: string;
   exportHint: string;
   exportFormat: string;
@@ -156,6 +157,7 @@ type AiStrings = {
 export const ai: { en: AiStrings; cs: AiStrings } = {
   en: {
     exportLinksTitle: "Copy links to JSON / Markdown",
+    publicPage: "Public page",
     exportIdeasTitle: "Copy IG tips to JSON / Markdown",
     exportHint: "Choose all records, selected categories or individual records, then apply an optional pricing filter.",
     exportFormat: "Format",
@@ -311,6 +313,7 @@ export const ai: { en: AiStrings; cs: AiStrings } = {
   },
   cs: {
     exportLinksTitle: "Kopírovat odkazy do JSON / Markdown",
+    publicPage: "Veřejná stránka",
     exportIdeasTitle: "Kopírovat IG tipy do JSON / Markdown",
     exportHint: "Vyberte všechny záznamy, konkrétní kategorie nebo jednotlivé položky a případně je omezte podle ceny.",
     exportFormat: "Formát",

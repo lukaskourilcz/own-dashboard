@@ -57,8 +57,14 @@ export const SHIPPED_ENTRY_LIMIT = 2;
 export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-10",
-    title: "Growth plans get a section and daily tasks on Home; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts",
+    title: "Links get a public page; growth plans get a section and daily tasks on Home; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts",
     features: [
+      {
+        title: "A public page with your links",
+        summary:
+          "The link library has a public page at /odkazy that works without signing in, so you can send it to friends. It lists the links by category with a search over names, descriptions and categories. A link shows there only once it has a public description, a separate text that says what the tool is and never which project uses it. Links about adult and AI companion products stay private. The Links section has a button that opens the page, and search engines are asked not to index it.",
+        media: null,
+      },
       {
         title: "Growth plans with daily tasks on Home",
         summary:
