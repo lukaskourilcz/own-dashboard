@@ -25,7 +25,7 @@ export function ExecutionHome({ positions, applications, careerStatus, onBacklog
   const tasks = homeBacklog(isPreview ? PREVIEW_BACKLOG : backlog.data ?? []);
   const jobs = homeApplications(positions, applications);
   return <section data-testid="execution-home" className="space-y-4">
-    <p className="text-sm text-foreground-muted">{cs ? "Pět úkolů z backlogu a pět příležitostí k přihlášce." : "Five backlog tasks and five opportunities to apply for."}</p>
+    <p className="text-sm text-foreground-muted">{cs ? "Dnešní úkoly z plánů růstu, pět úkolů z backlogu a pět příležitostí k přihlášce." : "Today's growth plan tasks, five backlog tasks and five opportunities to apply for."}</p>
     <GrowthToday isPreview={isPreview} onOpen={onGrowth} />
     <div className="grid min-w-0 gap-4 xl:grid-cols-2">
       <Card className="min-w-0 overflow-hidden p-0">
