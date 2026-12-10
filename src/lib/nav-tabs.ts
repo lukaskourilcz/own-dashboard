@@ -24,6 +24,7 @@ export const NAV_TABS = [
   "backlog",
   "calendar",
   "goals",
+  "growth",
   "dates",
   "notes",
   "prompts",
