@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader, SectionLabel } from "@/components/ui/page-header";
+import { EntityBadge } from "@/components/ui/status-badge";
 import { GrowthTaskList } from "@/components/growth/growth-task-list";
 import { growthToday } from "@/components/growth/growth-today";
 import { useGrowthChecks } from "@/components/growth/use-growth-checks";
@@ -38,7 +39,7 @@ export function GrowthPlansPanel({ isPreview = false }: { isPreview?: boolean })
           const own = growthProgress(id, checks.done, today);
           return (
             <Button key={id} variant={id === planId ? "default" : "outline"} size="sm" aria-pressed={id === planId} onClick={() => setPlanId(id)}>
-              {GROWTH_PLANS[id].name[lang]}<span className="tabular-nums opacity-80">{own.done}/{own.total}</span>
+              {GROWTH_PLANS[id].name[lang]}<span className="tabular-nums">{own.done}/{own.total}</span>
             </Button>
           );
         })}
@@ -67,7 +68,7 @@ export function GrowthPlansPanel({ isPreview = false }: { isPreview?: boolean })
               </div>
               <div>
                 <SectionLabel>{t.decisions}</SectionLabel>
-                <div className="mt-2 overflow-x-auto">
+                <div className="mt-2 overflow-x-auto focus-ring" role="region" aria-label={t.decisions} tabIndex={0}>
                   <table className="w-full min-w-[32rem] text-left text-sm">
                     <thead><tr className="border-b border-border text-xs text-foreground-muted"><th scope="col" className="py-1.5 pr-4 font-medium">{t.result}</th><th scope="col" className="py-1.5 font-medium">{t.next}</th></tr></thead>
                     <tbody>{plan.decisions.map((row) => <tr key={row.result.en} className="border-b border-border last:border-0"><td className="py-1.5 pr-4 align-top">{row.result[lang]}</td><td className="py-1.5 align-top">{row.next[lang]}</td></tr>)}</tbody>
@@ -97,7 +98,7 @@ export function GrowthPlansPanel({ isPreview = false }: { isPreview?: boolean })
                   <Card key={date} data-testid="growth-day" className={cn("overflow-hidden p-0", isToday && "border-primary")}>
                     <details open={date >= today}>
                       <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm font-semibold focus-ring">
-                        <span>{dayLabel(date)}{isToday && <span className="ml-2 text-xs font-medium text-primary">{t.today}</span>}</span>
+                        <span>{dayLabel(date)}{isToday && <EntityBadge className="ml-2">{t.today}</EntityBadge>}</span>
                         <span className="text-xs font-normal tabular-nums text-foreground-muted">{t.doneOf(finished, tasks.length)}</span>
                       </summary>
                       <div className="border-t border-border">
