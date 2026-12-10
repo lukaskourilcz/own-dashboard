@@ -103,6 +103,35 @@ export async function refreshMarketingAssetUrls(db: Database, ownerId: string, a
 }
 
 /**
+ * Fresh signed URLs for stored slides, valid for `seconds`, for a reader outside the dashboard (the Janice / Muse
+ * drafts action). Each asset must already point at this owner's object in the private bucket; nothing is uploaded,
+ * replaced or written back, and the stored revision keeps its own URLs. The bytes are not re-read: the caller gets
+ * each slide's sha256 and can check its download against it.
+ */
+export async function signMarketingAssetUrls(db: Database, ownerId: string, assets: Asset[], seconds: number, options: { supabaseUrl?: string } = {}): Promise<Asset[]> {
+  if (!z.uuid().safeParse(ownerId).success) return hold("asset-owner-invalid");
+  if (!Number.isInteger(seconds) || seconds < 60 || seconds > expiresIn) return hold("asset-expiry-invalid");
+  const parsed = z.array(AssetSchema).max(10).safeParse(assets);
+  if (!parsed.success) return hold("asset-input-invalid");
+  const origin = trustedOrigin(options.supabaseUrl ?? process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const prepared = parsed.data.map((asset) => ({ asset, ...assetKey(asset.url, ownerId, asset.sha256, origin) }));
+  try {
+    const files = db.storage.from(bucket);
+    const signed: Asset[] = [];
+    for (const item of prepared) {
+      const result = await files.createSignedUrl(item.key, seconds);
+      if (result.error || !result.data?.signedUrl) return hold("asset-signing-failed");
+      if (assetKey(result.data.signedUrl, ownerId, item.asset.sha256, origin).key !== item.key) return hold("asset-signing-failed");
+      signed.push({ ...item.asset, url: result.data.signedUrl });
+    }
+    return signed;
+  } catch (error) {
+    if (error instanceof MarketingAssetUrlError) throw error;
+    return hold("asset-storage-unavailable");
+  }
+}
+
+/**
  * Writes renewed signed URLs into the stored revision itself (#118). The bytes behind every asset are re-verified
  * first; `marketing_renew_revision_asset_urls` then checks in SQL that only `assets[].url` changed and that each URL
  * signs the same object. `content_hash`, `approved_hash` and the approval stay, and no revision is created.
