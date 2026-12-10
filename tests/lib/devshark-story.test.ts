@@ -17,7 +17,7 @@ const deck: DevsharkDeck = { schemaVersion: 'devshark-deck/1', cover: 'light', s
 
 // Placeholder picture hrefs keep the golden readable and decoupled from the brand SVG bytes; the JPEG test below uses
 // the real pictures. Regenerate with UPDATE_GOLDENS=1.
-const assets = { finGreen: 'FIN_GREEN', finInk: 'FIN_INK', logoWhite: 'LOGO_WHITE' };
+const assets = { finGreen: 'FIN_GREEN', finInk: 'FIN_INK', logoWhite: 'LOGO_WHITE', logoGreen: 'LOGO_GREEN' };
 const goldenPath = path.join(process.cwd(), 'tests', 'lib', 'goldens', 'devshark-story.svg');
 
 const LIGHT_BG = [0xf3, 0xf6, 0xf1];

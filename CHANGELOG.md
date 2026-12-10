@@ -9,7 +9,7 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
-## 2026-12-10 — Career reads like an application tracker; Muse proposals come back as finished DNESKAi posts
+## 2026-12-10 — Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
 
 ### Shipped
 
@@ -20,6 +20,8 @@ placeholder or generated screenshot.
 - **Morning proposals from Muse become rendered drafts** — Each DNESKAi proposal that Muse (Janice in the code) sends in the morning now becomes a post without a click: the article's photos are collected, the slides and caption are written and the images rendered. The draft waits in review at a time after 23:00 and takes no publishing slot. The plan never approves or publishes it; you post it by hand.
 
 - **Muse reads the finished posts back** — The same endpoint and token now answer a drafts request: for each proposal its state (received, generating, ready or failed with a reason) and, once ready, the caption, the hashtags and the slide images as links that work for 24 hours. With MARKETING_JANICE_CALLBACK_URL set, a ready post is also pushed to that address once. docs/janice-dneskai-bridge.md has the request and answer examples.
+
+- **Three grounds across the devShark profile** — Every devShark Instagram post up to 11 December went out white. Concepts were written alternately white and black, the plan fills the Instagram slot and the Threads-only slot in turn, so Instagram always drew a white one. The plan now gives each Instagram post its ground in publish order: black, white, green, white, green, black, green, black, white, then again. A post never has the ground of the post before it or of the post above it in the three-column grid. All slides of a post share its ground, a post can be green, and a white closing slide carries the green logo. Posts already published stay as they are; scripts/data/2026-12-10-devshark-backgrounds.sql sets the ground of the posts planned from 12 December.
 
 ## 2026-11-06 — Career searches the Czech market; DNESKAi makes every post in Spotlight and pauses new topics
 

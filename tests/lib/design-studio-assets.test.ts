@@ -13,6 +13,7 @@ describe('Design Studio browser assets', () => {
       ['public/design-studio/devshark/devshark-fin-clean-green.svg', 'templates/marketing/devshark/devshark-fin-clean-green.svg'],
       ['public/design-studio/devshark/devshark-fin-clean-ink.svg', 'templates/marketing/devshark/devshark-fin-clean-ink.svg'],
       ['public/design-studio/devshark/devshark-logo-horizontal-white.svg', 'templates/marketing/devshark/devshark-logo-horizontal-white.svg'],
+      ['public/design-studio/devshark/devshark-logo-horizontal-green.svg', 'templates/marketing/devshark/logo.svg'],
     ]) expect(sha(copy!), copy).toBe(sha(source!));
   });
 });

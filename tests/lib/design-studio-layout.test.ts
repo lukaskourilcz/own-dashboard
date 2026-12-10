@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { devsharkAutoBoxes, HOUSE_LAYOUT, layoutDevsharkSlide } from '@/lib/design-studio/devshark-layout';
 import type { DevsharkDeck } from '@/lib/marketing/devshark-deck';
 
-const assets = { finGreen: '/fin-green.svg', finInk: '/fin-ink.svg', logoWhite: '/logo.svg' };
+const assets = { finGreen: '/fin-green.svg', finInk: '/fin-ink.svg', logoWhite: '/logo.svg', logoGreen: '/logo-green.svg' };
 const deck: DevsharkDeck = { schemaVersion: 'devshark-deck/1', cover: 'light', slides: [
   { kind: 'cover', kicker: 'CSS layout', headline: 'Center a div.', body: 'In [[two lines]] of CSS.' },
   { kind: 'code', headline: 'The two lines', code: '.parent {\\n  display: grid;\\n}' },
