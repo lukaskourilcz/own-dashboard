@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { advanceDneskaiTopicBriefs, DNESKAI_JANICE_TOPIC_PREFIX, dneskaiTopicPlanSlot, dneskaiTopicTargetDate, type DneskaiBridgeTopic, type DneskaiTopicBridgeStore } from '@/lib/marketing/dneskai-topic-bridge';
+import { advanceDneskaiTopicBriefs, DNESKAI_JANICE_TOPIC_PREFIX, dneskaiTopicPlanSlot, mergeDneskaiBridgeResults, dneskaiTopicTargetDate, type DneskaiBridgeTopic, type DneskaiTopicBridgeStore } from '@/lib/marketing/dneskai-topic-bridge';
 import type { DneskaiBriefRow, DneskaiBriefStore } from '@/lib/marketing/dneskai-briefs';
 import { dneskaiTopicBriefsEnabled } from '@/lib/marketing/dneskai-evidence-rollout';
 
@@ -107,6 +107,15 @@ describe('Janice / Muse topics (10 December 2026)', () => {
     // Only her topic moved; the hand-added education topic waits for the ordinary pass.
     expect(s.updates.map((update) => update.id)).toEqual([janice.id, janice.id]);
     expect(s.updates.at(-1)!.patch).toMatchObject({ status: 'enriching', evidence: { targetDate: '2026-12-10' } });
+  });
+
+  it('adds her pass and the ordinary pass into one step record', () => {
+    const zero = { enriching: 0, briefed: 0, generated: 0, waiting: 0, unsupported: 0 };
+    expect(mergeDneskaiBridgeResults({ ...zero, enriching: 2, generated: 1, janiceAdmitted: 4, janiceSent: 1 }, { ...zero, briefed: 1, waiting: 3, failed: 1, failedCode: 'topic-bridge-error' }))
+      .toEqual({ enriching: 2, briefed: 1, generated: 1, waiting: 3, unsupported: 0, failed: 1, failedCode: 'topic-bridge-error', janiceAdmitted: 4, janiceSent: 1 });
+    // A quiet tick records only the five counts, as before.
+    expect(mergeDneskaiBridgeResults({ ...zero, janiceAdmitted: 0, janiceSent: 0 }, zero)).toEqual(zero);
+    expect(mergeDneskaiBridgeResults({ ...zero, janiceCode: 'janice-intake-failed' }, zero)).toEqual({ ...zero, janiceCode: 'janice-intake-failed' });
   });
 
   it('takes tomorrow once today 23:00 is under four hours away', async () => {
