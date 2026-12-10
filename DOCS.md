@@ -53,7 +53,7 @@ The shell switches canonical routes with the History API for an SPA feel. Browse
 
 ### Home
 
-Home contains two execution queues: the five newest active canonical backlog items and up to five saved Career positions still awaiting an application. Career matching excludes applied listing IDs and canonical/alias URLs, deduplicates saved URLs and prioritizes prepared applications. If fewer than five qualify, only those records appear. Home loads saved positions/applications through route-scoped entity queries and shares `qk.backlog` with Backlog, Tasks and Strategy. It has no current date, events, deadlines, follow-ups, daily-focus surface or widget customization. Legacy layout preferences and daily-focus history remain stored but do not determine Home.
+On a day the two 21-day growth plans cover (11 to 31 December 2026), Home starts with that day's plan tasks from `src/lib/growth-plans.ts`, in the order of the day, each with a tick stored in `growth_plan_checks`. The Growth plans section under Planning shows both plans whole. Home contains two execution queues: the five newest active canonical backlog items and up to five saved Career positions still awaiting an application. Career matching excludes applied listing IDs and canonical/alias URLs, deduplicates saved URLs and prioritizes prepared applications. If fewer than five qualify, only those records appear. Home loads saved positions/applications through route-scoped entity queries and shares `qk.backlog` with Backlog, Tasks and Strategy. It has no current date, events, deadlines, follow-ups, daily-focus surface or widget customization. Legacy layout preferences and daily-focus history remain stored but do not determine Home.
 
 ### Inbox
 
