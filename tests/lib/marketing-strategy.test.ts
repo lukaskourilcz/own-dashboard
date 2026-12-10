@@ -17,7 +17,7 @@ describe('brand strategy evidence and production', () => {
         expect(idea.sourceUrl).toMatch(/^https:/);
         if (brand === 'devshark') {
           const draft = strategyDevsharkDraft(idea);
-          for (const index of draft.deck.slides.keys()) expect(layoutDevsharkSlide(draft.deck, index, { finGreen: 'fin', finInk: 'fin', logoWhite: 'logo' }).warnings, idea.id).toEqual([]);
+          for (const index of draft.deck.slides.keys()) expect(layoutDevsharkSlide(draft.deck, index, { finGreen: 'fin', finInk: 'fin', logoWhite: 'logo', logoGreen: 'logo' }).warnings, idea.id).toEqual([]);
         }
       }
     }

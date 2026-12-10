@@ -73,7 +73,7 @@ export function devsharkConceptPrompt(topic: string, recentTitles: readonly stri
   return [`Topic for this concept: ${topic}.`, recentTitles.length ? `Do not repeat these recent concepts:\n${recentTitles.map((title) => `- ${title}`).join('\n')}` : '', 'Return the concept.'].filter(Boolean).join('\n\n');
 }
 
-const BROWSERLESS_ASSETS = { finGreen: 'fin', finInk: 'fin', logoWhite: 'logo' };
+const BROWSERLESS_ASSETS = { finGreen: 'fin', finInk: 'fin', logoWhite: 'logo', logoGreen: 'logo' };
 /** The deck a model output becomes, or a code when it would not fit the slides. */
 export function devsharkConceptDeck(output: DevsharkConceptOutput): { deck: DevsharkDeck } | { code: string } {
   const parsed = DevsharkDeckSchema.safeParse({ schemaVersion: 'devshark-deck/1', cover: output.cover, slides: output.slides.map((slide, index) => ({

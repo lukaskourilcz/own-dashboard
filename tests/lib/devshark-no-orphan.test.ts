@@ -65,6 +65,6 @@ describe('devShark body: no lone word on the last line (text-wrap: pretty)', () 
       { kind: 'closing', headline: 'End.' },
     ] };
     // The headline renders through the display path; layout never throws and produces the slide SVG.
-    expect(layoutDevsharkSlide(deck, 0, { finGreen: '/a', finInk: '/b', logoWhite: '/c' }).svg).toContain('<svg');
+    expect(layoutDevsharkSlide(deck, 0, { finGreen: '/a', finInk: '/b', logoWhite: '/c', logoGreen: '/d' }).svg).toContain('<svg');
   });
 });
