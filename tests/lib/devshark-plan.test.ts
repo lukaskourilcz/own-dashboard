@@ -45,7 +45,7 @@ describe('devShark plan backgrounds', () => {
     const grounds = devsharkPlanBackgrounds(assignments, []);
     const instagram = assignments.filter(({ slot }) => slot.instagram);
     // The cause of the all-white profile: every Instagram slot draws a concept written white.
-    expect(new Set(instagram.map(({ draft }) => draft.deck.cover))).toEqual(new Set(['light']));
+    expect(new Set(instagram.map(({ draft }) => draft.deck?.cover))).toEqual(new Set(['light']));
     expect(instagram.map(({ draft }) => grounds.get(draft.id))).toEqual(['dark', 'light', 'green', 'light', 'green', 'dark', 'green', 'dark', 'light', 'dark', 'light', 'green']);
     // A Threads-only concept keeps its own ground.
     for (const { slot, draft } of assignments) if (!slot.instagram) expect(grounds.has(draft.id)).toBe(false);
