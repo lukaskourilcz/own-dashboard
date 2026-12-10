@@ -12,7 +12,7 @@ export async function fetchPublicLinks(): Promise<PublicLinkCategory[] | null> {
   try {
     const { data, error } = await createAdminClient()
       .from("ai_links")
-      .select("title,url,public_description,pricing,category:ai_categories(name,sort_order)")
+      .select("title,url,public_description,pricing,icon_url,category:ai_categories(name,sort_order)")
       .not("public_description", "is", null)
       .eq("record_type", "link")
       .is("tip_group", null)

@@ -18,7 +18,7 @@ export default function PublicLinksPreviewPage() {
     .filter((link) => (link.record_type ?? "link") === "link" && !link.tip_group)
     .map((link) => {
       const category = link.category_id ? categories.get(link.category_id) : undefined;
-      return { title: link.title, url: link.url, public_description: link.description ?? null, pricing: link.pricing ?? null, category: category ? { name: category.name, sort_order: category.sort_order ?? null } : null };
+      return { title: link.title, url: link.url, public_description: link.description ?? null, pricing: link.pricing ?? null, icon_url: link.icon_url ?? null, category: category ? { name: category.name, sort_order: category.sort_order ?? null } : null };
     });
   return <PublicLinkLibrary categories={groupPublicLinks(rows)} />;
 }

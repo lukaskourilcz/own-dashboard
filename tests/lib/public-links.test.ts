@@ -23,7 +23,7 @@ describe("public link library", () => {
 
   it("keeps only the public fields and a known pricing value", () => {
     const [group] = groupPublicLinks([row("Tool", "Testing", { pricing: "enterprise" })]);
-    expect(group!.links[0]).toEqual({ title: "Tool", url: "https://tool.dev/", description: "Popis nástroje Tool.", pricing: null, rank: 0 });
+    expect(group!.links[0]).toEqual({ title: "Tool", url: "https://tool.dev/", description: "Popis nástroje Tool.", pricing: null, icon: null, rank: 0 });
   });
 
   it("searches title, description, host and category without case or diacritics", () => {
@@ -59,6 +59,18 @@ describe("public link library", () => {
     expect(titles("name")).toEqual(["Knip", "Vitest", "Zod"]);
     expect(titles("newest")).toEqual(["Zod", "Vitest", "Knip"]);
     expect(countPublicLinks(groupPublicLinks(rows))).toBe(3);
+  });
+
+  it("passes on a stored icon only when it is https or an inline image", () => {
+    const icons = groupPublicLinks([
+      row("Https", "Icons", { icon_url: "https://cdn.example.com/icon.png" }),
+      row("Inline", "Icons", { icon_url: "data:image/svg+xml,%3Csvg%3E%3C/svg%3E" }),
+      row("Plain", "Icons", { icon_url: "http://example.com/icon.png" }),
+      row("Script", "Icons", { icon_url: "javascript:alert(1)" }),
+      row("Html", "Icons", { icon_url: "data:text/html;base64,PHNjcmlwdD4=" }),
+      row("None", "Icons"),
+    ])[0]!.links.map((link) => [link.title, link.icon]);
+    expect(Object.fromEntries(icons)).toEqual({ Https: "https://cdn.example.com/icon.png", Inline: "data:image/svg+xml,%3Csvg%3E%3C/svg%3E", Plain: null, Script: null, Html: null, None: null });
   });
 
   it("shows a host without www", () => {

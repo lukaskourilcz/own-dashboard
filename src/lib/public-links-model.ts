@@ -1,12 +1,15 @@
+import { safeIconUrl } from "@/lib/link-library";
+
 /**
  * The public link library (owner request, 10 December 2026): what the page `/odkazy` shows. Only these fields ever
  * leave the server; the private description, ratings, project relevance, sources and dates stay in `ai_links`.
  */
+
 export type PublicPricing = "free" | "freemium" | "paid";
 /** `rank` is the link's place in the library by age, 0 for the newest. It is also the link's key on the page. */
-export type PublicLink = { title: string; url: string; description: string; pricing: PublicPricing | null; rank: number };
+export type PublicLink = { title: string; url: string; description: string; pricing: PublicPricing | null; icon: string | null; rank: number };
 export type PublicLinkCategory = { name: string; links: PublicLink[] };
-export type PublicLinkRow = { title: string; url: string; public_description: string | null; pricing: string | null; category: { name: string; sort_order: number | null } | null };
+export type PublicLinkRow = { title: string; url: string; public_description: string | null; pricing: string | null; icon_url?: string | null; category: { name: string; sort_order: number | null } | null };
 
 export type PublicPricingFilter = "all" | "unknown" | PublicPricing;
 export type PublicLinkSort = "name" | "newest";
@@ -22,7 +25,7 @@ function publicLink(row: PublicLinkRow, rank: number): PublicLink | null {
   const description = row.public_description?.trim();
   if (!description || !row.title.trim()) return null;
   try { if (!/^https?:$/.test(new URL(row.url).protocol)) return null; } catch { return null; }
-  return { title: row.title.trim(), url: row.url, description, pricing: PUBLIC_PRICING.find((value) => value === row.pricing) ?? null, rank };
+  return { title: row.title.trim(), url: row.url, description, pricing: PUBLIC_PRICING.find((value) => value === row.pricing) ?? null, icon: safeIconUrl(row.icon_url), rank };
 }
 
 /**
