@@ -120,7 +120,7 @@ function LinkRow({ link, expanded, onToggle, pricingLabel, t, className }: { lin
       <div className="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-surface-hover/50">
         <div className="min-w-0 flex-1">
           <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={details} aria-label={`${expanded ? t.hide : t.show}: ${link.title}`} title={link.title} className="focus-ring flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md text-left sm:min-h-8 lg:scroll-mt-24">
-            <LinkAvatar key={link.url} url={link.url} title={link.title} />
+            <LinkAvatar key={`${link.url} ${link.icon ?? ""}`} url={link.url} title={link.title} icon={link.icon} />
             <span className="min-w-0 truncate text-sm font-medium">{link.title}</span>
             <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-foreground-muted transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} />
           </button>

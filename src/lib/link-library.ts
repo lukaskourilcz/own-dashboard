@@ -6,6 +6,30 @@ export const UNCATEGORIZED_LINKS = "__uncategorized__";
 
 const searchable = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
 
+const ICON_DATA = /^data:image\/(svg\+xml|png|x-icon|vnd\.microsoft\.icon)[;,]/;
+
+/** A stored icon address the lists may load: https or an inline image, as the `ai_links.icon_url` check allows. */
+export function safeIconUrl(value: string | null | undefined): string | null {
+  if (!value || value.length > 2000) return null;
+  if (ICON_DATA.test(value)) return value;
+  try { return new URL(value).protocol === "https:" ? value : null; } catch { return null; }
+}
+
+/**
+ * Where a link's logo comes from, in order: the stored icon, then Google's favicon service by host name. An empty
+ * list means the title's first letter stands in.
+ */
+export function linkIconSources(url: string, icon?: string | null): string[] {
+  const sources: string[] = [];
+  const stored = safeIconUrl(icon);
+  if (stored) sources.push(stored);
+  if (resourceKey(url)) {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    sources.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`);
+  }
+  return sources;
+}
+
 export function resourceKey(value: string): string | null {
   try {
     const url = new URL(value);

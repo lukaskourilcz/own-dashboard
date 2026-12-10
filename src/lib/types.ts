@@ -645,6 +645,8 @@ export type AiLink = {
   source_urls?: string[];
   pricing_evidence?: string | null;
   reviewed_at?: string | null;
+  // The logo address when the favicon service has none for the site, or shows the GitHub mark for a repository.
+  icon_url?: string | null;
   id: string;
   user_id: string;
   // Null = "Uncategorized". On category delete the FK nulls out, so a link is

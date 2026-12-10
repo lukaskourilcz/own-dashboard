@@ -1,20 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { resourceKey } from "@/lib/link-library";
+import { linkIconSources } from "@/lib/link-library";
 import type { AiPricing } from "@/lib/types";
 
-function hostOf(url: string) {
-  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
-}
-
-/** The site's logo from its favicon, or the title's first letter when the site has none or the address is unusable. */
-export function LinkAvatar({ url, title }: { url: string; title: string }) {
-  const [failed, setFailed] = useState(false);
-  const host = resourceKey(url) ? hostOf(url) : null;
-  return host && !failed ? (
+/**
+ * The site's logo: the stored icon when the link has one, then the favicon service by host name, then the title's
+ * first letter when neither loads.
+ */
+export function LinkAvatar({ url, title, icon }: { url: string; title: string; icon?: string | null }) {
+  const sources = linkIconSources(url, icon);
+  const [failed, setFailed] = useState(0);
+  const src = sources[failed];
+  return src ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`} alt="" width={24} height={24} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-6 w-6 shrink-0 rounded-md bg-surface-muted object-contain p-0.5" />
+    <img src={src} alt="" width={24} height={24} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed((count) => count + 1)} className="h-6 w-6 shrink-0 rounded-md bg-surface-muted object-contain p-0.5" />
   ) : <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-muted text-xs font-semibold text-foreground-muted">{title.charAt(0).toUpperCase()}</span>;
 }
 

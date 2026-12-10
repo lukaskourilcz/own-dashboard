@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { duplicateCategoryCandidates, filterLibrary, planCategoryMerge, resourceKey, UNCATEGORIZED_LINKS } from "@/lib/link-library";
+import { duplicateCategoryCandidates, filterLibrary, linkIconSources, planCategoryMerge, resourceKey, safeIconUrl, UNCATEGORIZED_LINKS } from "@/lib/link-library";
 import type { AiCategory, AiLink } from "@/lib/types";
 
 const categories = [{id:"design",name:"Typografie"}] as AiCategory[];
@@ -56,5 +56,27 @@ describe("category merge", () => {
     expect(duplicateCategoryCandidates(cats).map(([keep,dup]) => [keep.id,dup.id])).toEqual([["1","2"],["3","4"],["5","6"]]);
     expect(duplicateCategoryCandidates([])).toEqual([]);
     expect(duplicateCategoryCandidates([{id:"7",name:"Security"}] as AiCategory[])).toEqual([]);
+  });
+});
+
+describe("link logos", () => {
+  const favicon = (host: string) => `https://www.google.com/s2/favicons?domain=${host}&sz=64`;
+
+  it("tries the stored icon first, then the favicon service by host without www", () => {
+    expect(linkIconSources("https://www.example.com/docs", "https://example.com/icon.svg")).toEqual(["https://example.com/icon.svg", favicon("example.com")]);
+    expect(linkIconSources("https://github.com/owner/repo", null)).toEqual([favicon("github.com")]);
+  });
+
+  it("drops an unsafe icon and an unusable address, leaving the letter when nothing is left", () => {
+    expect(linkIconSources("https://example.com", "javascript:alert(1)")).toEqual([favicon("example.com")]);
+    expect(linkIconSources("not a url", "http://example.com/icon.png")).toEqual([]);
+  });
+
+  it("accepts https and inline images within the stored-column limits", () => {
+    expect(safeIconUrl("data:image/png;base64,AAAA")).toBe("data:image/png;base64,AAAA");
+    expect(safeIconUrl("data:image/svg+xml;utf8,<svg/>")).toBe("data:image/svg+xml;utf8,<svg/>");
+    expect(safeIconUrl("data:text/html;base64,AAAA")).toBeNull();
+    expect(safeIconUrl(`https://example.com/${"a".repeat(2000)}`)).toBeNull();
+    expect(safeIconUrl(undefined)).toBeNull();
   });
 });

@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ ingest: vi.fn(), save: vi.fn(), drafts: vi.fn(), store: vi.fn(() => ({ janice: true })), admin: vi.fn(() => ({ admin: true })) }));
+const mocks = vi.hoisted(() => {
+  // The growth action reads the owner's ticks; the other actions only pass the client on.
+  const checks = { rows: [] as { task_id: string }[], error: null as unknown, owner: null as string | null };
+  const from = vi.fn((table: string) => ({ select: () => ({ eq: (_column: string, value: string) => { checks.owner = value; return Promise.resolve(table === 'growth_plan_checks' ? { data: checks.rows, error: checks.error } : { data: null, error: 'wrong table' }); } }) }));
+  return { ingest: vi.fn(), save: vi.fn(), drafts: vi.fn(), store: vi.fn(() => ({ janice: true })), admin: vi.fn(() => ({ admin: true, from })), from, checks };
+});
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: mocks.admin }));
 vi.mock('@/lib/marketing/store', () => ({ ingestSource: mocks.ingest, saveRevision: mocks.save }));
@@ -53,7 +58,7 @@ describe('POST /api/marketing/automation: the Janice / Muse return path', () => 
 
   it('keeps the Janice token to sources and drafts: no revision, no publishing, no other action', async () => {
     expect((await bearer({ action: 'source', packet: { any: 'thing' } })).status).toBe(200);
-    expect(mocks.ingest).toHaveBeenCalledWith({ admin: true }, owner, { any: 'thing' }, 'dneskai');
+    expect(mocks.ingest).toHaveBeenCalledWith(expect.objectContaining({ admin: true }), owner, { any: 'thing' }, 'dneskai');
     expect((await bearer({ action: 'revision', id: '33333333-3333-4333-8333-333333333333', revision: {}, slides: [] })).status).toBe(403);
     for (const action of ['publish', 'tick', 'approve']) expect((await bearer({ action })).status).toBe(400);
     expect(mocks.save).not.toHaveBeenCalled();
@@ -62,6 +67,48 @@ describe('POST /api/marketing/automation: the Janice / Muse return path', () => 
   it('answers 409 without detail when the drafts cannot be read', async () => {
     mocks.drafts.mockRejectedValueOnce(new Error('janice-sources-unavailable: secret detail'));
     const response = await bearer({ action: 'drafts' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'marketing-action-failed' });
+  });
+});
+
+describe('POST /api/marketing/automation: growth plan reminders for Muse', () => {
+  beforeEach(() => { mocks.checks.rows = []; mocks.checks.error = null; mocks.checks.owner = null; });
+
+  it('returns the Prague day\'s agenda with the owner\'s ticks, in Czech by default, never cached', async () => {
+    mocks.checks.rows = [{ task_id: 'threads:2026-12-15:post' }];
+    const response = await bearer({ action: 'growth', date: '2026-12-15' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const agenda = await response.json();
+    expect(mocks.from).toHaveBeenCalledWith('growth_plan_checks');
+    expect(mocks.checks.owner).toBe(owner);
+    expect(agenda).toMatchObject({ date: '2026-12-15', timezone: 'Europe/Prague', plan: { status: 'active', day: 5 }, tasksDate: '2026-12-15', dashboardUrl: 'https://own.example/growth' });
+    expect(agenda.message).toMatch(/^Plány růstu, den 5 z 21/);
+    expect(agenda.tasks.length).toBeGreaterThan(0);
+  });
+
+  it('uses today in Prague when no date is given and answers in English on request', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-14T23:30:00Z'), toFake: ['Date'] });
+    try {
+      const agenda = await (await bearer({ action: 'growth', lang: 'en' })).json();
+      expect(agenda.date).toBe('2026-12-15');
+      expect(agenda.message).toMatch(/^Growth plans, day 5 of 21/);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('refuses a wrong token, every signed secret and any other field', async () => {
+    expect((await bearer({ action: 'growth' }, 'x'.repeat(40))).status).toBe(401);
+    for (const secret of [dneskai, worker, publisher, scheduler]) expect((await signed({ action: 'growth' }, secret)).status).toBe(403);
+    for (const body of [{ action: 'growth', date: '15. 12.' }, { action: 'growth', lang: 'de' }, { action: 'growth', done: ['threads:2026-12-15:post'] }, { action: 'growth', owner }]) {
+      expect((await bearer(body)).status).toBe(400);
+    }
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 without detail when the ticks cannot be read', async () => {
+    mocks.checks.error = { message: 'secret detail' };
+    const response = await bearer({ action: 'growth', date: '2026-12-15' });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: 'marketing-action-failed' });
   });
