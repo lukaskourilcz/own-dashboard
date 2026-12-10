@@ -17,6 +17,7 @@ import { DNESKAI_RENDERER_VERSION } from './dneskai-render';
 import type { CreateDneskaiBriefs } from './dneskai-ports';
 import type { DneskaiEditPool } from './dneskai-deck-edit';
 import { pragueScheduledAt } from './clock';
+import { pragueMarketingDate } from './weekly-planning';
 import { ingestSource } from './store';
 import { enqueueMarketingJob, MarketingWorkerRuntimeError } from './worker-runtime';
 
@@ -95,14 +96,36 @@ export function dneskaiBriefSlots(targetDate: string, times: readonly string[] =
  * The free slots of one target day. A slot is free when no other post or brief of the day is scheduled within an
  * hour of it and it is at least 30 minutes away; `take` marks a slot used.
  */
-export function dneskaiSlotAllocator(targetDate: string, taken: readonly string[], now: Date, times: readonly string[] = DNESKAI_BRIEF_SLOTS) {
+export function dneskaiSlotAllocator(targetDate: string, taken: readonly string[], now: Date, times: readonly string[] = DNESKAI_BRIEF_SLOTS, instants?: readonly string[]) {
   const used = [...taken];
+  // Review-only instants (`dneskaiReviewOnlySlots`) are never published, so they only have to differ from each other.
+  const clearance = instants ? 1 : DNESKAI_BRIEF_SLOT_CLEARANCE_MINUTES * MINUTE;
   const free = (slot: string) => Date.parse(slot) >= now.getTime() + DNESKAI_BRIEF_MIN_LEAD_MINUTES * MINUTE
-    && !used.some((value) => Math.abs(Date.parse(value) - Date.parse(slot)) < DNESKAI_BRIEF_SLOT_CLEARANCE_MINUTES * MINUTE);
+    && !used.some((value) => Math.abs(Date.parse(value) - Date.parse(slot)) < clearance);
   return {
-    peek: (): string | null => dneskaiBriefSlots(targetDate, times).find(free) ?? null,
+    peek: (): string | null => (instants ?? dneskaiBriefSlots(targetDate, times)).find(free) ?? null,
     take(slot: string) { used.push(slot); },
   };
+}
+
+/** The first review-only instant of a Prague day. It is two hours after the last publishing slot, so it never blocks one. */
+export const DNESKAI_REVIEW_ONLY_START = '23:00';
+/** A draft is given today's review-only slots only while they are this far away, so media and generation have time. */
+export const DNESKAI_REVIEW_ONLY_LEAD_MINUTES = 240;
+/**
+ * Slots for drafts the pipeline never publishes (the Janice / Muse bridge, 10 December 2026): one per minute from
+ * 23:00 to 23:59 Prague time. A brief, its calendar entry and its generation job all need a future instant on the
+ * target day, and `marketing_dneskai_brief_slot` wants each one distinct. These give that without taking a
+ * publishing slot or coming within the hour's clearance of one.
+ */
+export function dneskaiReviewOnlySlots(targetDate: string): string[] {
+  const first = Date.parse(pragueScheduledAt(targetDate, DNESKAI_REVIEW_ONLY_START));
+  return Array.from({ length: 60 }, (_, minute) => new Date(first + minute * MINUTE).toISOString());
+}
+/** Today in Prague while its review-only slots are at least four hours away, else tomorrow. */
+export function dneskaiReviewOnlyDay(now: Date): string {
+  const today = pragueMarketingDate(now);
+  return Date.parse(dneskaiReviewOnlySlots(today)[0]!) >= now.getTime() + DNESKAI_REVIEW_ONLY_LEAD_MINUTES * MINUTE ? today : new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
 }
 
 /** Every free slot of one target day under the allocator's rules, earliest first. */
@@ -348,7 +371,7 @@ export const DNESKAI_BRIEF_RETRYABLE_CODES: ReadonlySet<string> = new Set(['job-
  * `only` (#155): the topic bridge processes just these briefs. Without it, briefs built for a topic (`topic_id`) are
  * left to the bridge and only the night's own selection is processed, as before.
  */
-export async function createDneskaiBriefsWithStore(store: DneskaiBriefStore, input: Parameters<CreateDneskaiBriefs>[0], options: { now?: () => Date; only?: ReadonlySet<string>; slotTimes?: readonly string[] } = {}): ReturnType<CreateDneskaiBriefs> {
+export async function createDneskaiBriefsWithStore(store: DneskaiBriefStore, input: Parameters<CreateDneskaiBriefs>[0], options: { now?: () => Date; only?: ReadonlySet<string>; slotTimes?: readonly string[]; /** Explicit slot instants per target day instead of the publishing slots (`dneskaiReviewOnlySlots`). */ slotInstants?: (targetDate: string) => readonly string[] } = {}): ReturnType<CreateDneskaiBriefs> {
   z.uuid().parse(input.owner); z.uuid().parse(input.project); z.uuid().parse(input.runId);
   const clock = options.now ?? (() => new Date());
   const result: Awaited<ReturnType<CreateDneskaiBriefs>> = { created: [], skipped: [], pending: false };
@@ -365,7 +388,7 @@ export async function createDneskaiBriefsWithStore(store: DneskaiBriefStore, inp
   // holds a slot of that day, so it lapses as brief-slot-passed like every earlier held brief; only a brief never
   // built (still waiting for media) closes as brief-target-date-passed (briefs-10).
   // The day is the brief's own: an owner reslot (briefs-07) may move a built brief of this run to the next day.
-  const dayOpen = (date: string) => dneskaiBriefSlots(date, options.slotTimes).some((slot) => Date.parse(slot) >= clock().getTime() + DNESKAI_BRIEF_MIN_LEAD_MINUTES * MINUTE);
+  const dayOpen = (date: string) => (options.slotInstants?.(date) ?? dneskaiBriefSlots(date, options.slotTimes)).some((slot) => Date.parse(slot) >= clock().getTime() + DNESKAI_BRIEF_MIN_LEAD_MINUTES * MINUTE);
   for (const row of pendingOrReady) if (!dayOpen(row.target_date)) await skip(row, row.brief ? 'brief-slot-passed' : 'brief-target-date-passed');
   const open = pendingOrReady.filter((row) => dayOpen(row.target_date));
   if (!open.length) return result;
@@ -389,7 +412,7 @@ export async function createDneskaiBriefsWithStore(store: DneskaiBriefStore, inp
   // A topic brief (#155) may target another day than its run; every other brief uses the run's target day.
   const slotDay = open.find((row) => row.topic_id)?.target_date ?? run.target_date;
   const slots = dneskaiSlotAllocator(slotDay, [...await store.takenSlots(input.owner, input.project, slotDay, input.runId),
-    ...rows.flatMap((row) => row.status !== 'skipped' && row.scheduled_at ? [row.scheduled_at] : [])], clock(), options.slotTimes);
+    ...rows.flatMap((row) => row.status !== 'skipped' && row.scheduled_at ? [row.scheduled_at] : [])], clock(), options.slotTimes, options.slotInstants?.(slotDay));
   let coverage: Promise<DneskaiCoverage[]> | null = null;
   for (const row of open) {
     if (input.signal?.aborted) { result.pending = true; break; }

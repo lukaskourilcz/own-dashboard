@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { assignDneskaiBriefSlots, buildDneskaiBrief, dneskaiSuggestedFormat, DNESKAI_BRIEF_CAROUSEL_EVIDENCE_MIN, DNESKAI_BRIEF_SINGLE_TEXT_LIMIT, createDneskaiBriefsWithStore, DneskaiBriefError, dneskaiBriefGenerationRequest, dneskaiBriefRepeat, dneskaiBriefSlots, dneskaiSitewidePictures, DNESKAI_BRIEF_SLOTS, type DneskaiBriefRow, type DneskaiBriefStore } from '@/lib/marketing/dneskai-briefs';
+import { assignDneskaiBriefSlots, buildDneskaiBrief, dneskaiSuggestedFormat, DNESKAI_BRIEF_CAROUSEL_EVIDENCE_MIN, DNESKAI_BRIEF_SINGLE_TEXT_LIMIT, createDneskaiBriefsWithStore, DneskaiBriefError, dneskaiBriefGenerationRequest, dneskaiBriefRepeat, dneskaiBriefSlots, dneskaiReviewOnlyDay, dneskaiReviewOnlySlots, dneskaiSitewidePictures, dneskaiSlotAllocator, DNESKAI_BRIEF_SLOTS, type DneskaiBriefRow, type DneskaiBriefStore } from '@/lib/marketing/dneskai-briefs';
 import { dneskaiBriefSourcePacket } from '@/lib/marketing/dneskai-brief-source';
 import { parseSourcePacket } from '@/lib/marketing/contracts';
 import { dneskaiEventId, dneskaiEventMemberHash, dneskaiHeadlinesMatch } from '@/lib/marketing/dneskai-events';
@@ -37,6 +37,33 @@ describe('DNESKAi brief slots (#115)', () => {
     expect(Object.fromEntries(slots)).toEqual({ first: '2026-10-25T07:00:00.000Z', second: '2026-10-25T20:00:00.000Z', third: '2026-10-25T18:00:00.000Z', fourth: null });
     const late = assignDneskaiBriefSlots([{ id: 'a', rank: 1, scheduledAt: null }], '2026-10-25', [], new Date('2026-10-25T06:45:00Z'));
     expect(late.get('a')).toBe('2026-10-25T11:30:00.000Z');
+  });
+});
+
+describe('review-only slots (Janice / Muse drafts)', () => {
+  it('gives sixty distinct instants from 23:00 Prague, clear of every publishing slot by more than the hour', () => {
+    const slots = dneskaiReviewOnlySlots('2026-12-10');
+    expect(slots).toHaveLength(60);
+    expect(slots[0]).toBe('2026-12-10T22:00:00.000Z');
+    expect(slots[59]).toBe('2026-12-10T22:59:00.000Z');
+    expect(Date.parse(slots[0]!) - Date.parse(dneskaiBriefSlots('2026-12-10').at(-1)!)).toBe(2 * 60 * 60000);
+  });
+
+  it('hands out the next free minute even right beside a taken one, and never a publishing slot', () => {
+    const slots = dneskaiReviewOnlySlots('2026-12-10');
+    const allocator = dneskaiSlotAllocator('2026-12-10', [slots[0]!, '2026-12-10T20:00:00.000Z'], new Date('2026-12-10T07:00:00Z'), undefined, slots);
+    expect(allocator.peek()).toBe(slots[1]);
+    allocator.take(slots[1]!);
+    expect(allocator.peek()).toBe(slots[2]);
+    // Without the instants the same day still offers only the four publishing slots.
+    expect(dneskaiSlotAllocator('2026-12-10', [], new Date('2026-12-10T07:00:00Z')).peek()).toBe('2026-12-10T11:30:00.000Z');
+  });
+
+  it('uses today while 23:00 is at least four hours away, then tomorrow', () => {
+    expect(dneskaiReviewOnlyDay(new Date('2026-12-10T07:00:00Z'))).toBe('2026-12-10');
+    expect(dneskaiReviewOnlyDay(new Date('2026-12-10T18:00:00Z'))).toBe('2026-12-10');
+    expect(dneskaiReviewOnlyDay(new Date('2026-12-10T18:01:00Z'))).toBe('2026-12-11');
+    expect(dneskaiReviewOnlyDay(new Date('2026-12-31T22:30:00Z'))).toBe('2027-01-01');
   });
 });
 
