@@ -9,6 +9,14 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
+## 2026-12-10 — Career reads like an application tracker
+
+### Shipped
+
+- **Career as a pipeline** — Career navigation now runs in the order of the search: Researched roles, Open positions, Saved, Applications to send and Sent applications. Documents and Career links sit in a second group. Sent applications open with one counted stage filter (Applied, Interviewing, Offer, Rejected, Withdrawn) and one line of response numbers where eight stat tiles used to be. Each application starts with a company monogram, carries a stage dot and says whether its cover letter is on Google Drive, stored as text or missing.
+
+- **Documents: CVs and cover letters in one place** — The former letters tab is now Documents. It links both CVs and lists the cover letter of every sent application and every prepared position with its date, so a missing letter is visible at a glance. The list filters by where the letter lives, and a stored letter opens in place. The draft letter and the templates stay below it.
+
 ## 2026-11-06 — Career searches the Czech market; DNESKAi makes every post in Spotlight and pauses new topics
 
 ### Shipped
