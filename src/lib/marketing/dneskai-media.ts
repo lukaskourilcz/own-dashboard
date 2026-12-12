@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DneskaiCandidateSchema } from './dneskai-contracts';
 import { dneskaiSourceById } from './dneskai-registry';
-import { dneskaiOwnerLinkSource } from './dneskai-topic-source';
+import { DNESKAI_OWNER_LINK_SOURCE_ID, dneskaiOwnerLinkSource } from './dneskai-topic-source';
 import { safeFetch, SourceHttpError, UnsafeUrlError } from './free-feeds/security/url';
 import { SOURCE_USER_AGENT } from './free-feeds/sources/adapters/util';
 import { DneskaiMediaImageError, inspectDneskaiImage } from './dneskai-media-image';
@@ -15,6 +15,11 @@ import {
 } from './dneskai-media-plan';
 import type { LoadDneskaiMediaBytes } from './dneskai-ports';
 import { DNESKAI_MEDIA_READ_VERSION, DneskaiMediaReadSchema, type DneskaiMediaCandidateView, type DneskaiMediaRead } from './dneskai-media-contracts';
+import {
+  DNESKAI_ILLUSTRATION_CREDIT, DNESKAI_MEDIA_PLAN_LIMIT, DNESKAI_PRESS_KITS, DNESKAI_SUPPLEMENT_TARGET, dneskaiIllustrationPrompt, dneskaiIllustrationsPerDay, dneskaiIllustrationUrl,
+  dneskaiMediaSourceSwitches, dneskaiPressKitsFor, dneskaiStockQuery, fetchDneskaiPageViaApify, generateDneskaiIllustration, pressKitEntries, pressKitImagePolicy,
+  searchDneskaiStock, stockImagePolicy, type DneskaiSupplementEntry,
+} from './dneskai-media-sources';
 
 /**
  * DNESKAi source media (#114): downloads the pictures of selected research candidates once, stores the
@@ -158,6 +163,10 @@ export interface DneskaiMediaDependencies {
    */
   budgetMs?: number;
   concurrency?: number;
+  /** Switches and keys of the extra picture sources (`dneskai-media-sources.ts`); process.env by default. */
+  env?: Record<string, string | undefined>;
+  /** AI illustrations already made in the last 24 hours; read from the assets by default. */
+  illustrationsToday?: () => Promise<number>;
 }
 
 /** `count` and `hosts` appear only on the plan-level (-1) media-host-not-publisher record. */
@@ -217,6 +226,18 @@ async function fetchBytes(url: string, allowImage: DneskaiImageUrlPolicy, deps: 
   } catch (error) { throw classifyFetchError(error, signal); }
 }
 
+/**
+ * The bytes of one licensed stock picture (Pexels or Unsplash), under the stock host rules, trying the smaller
+ * rendition when the full one fails. The restyle step (`dneskai-restyle.ts`) adds such pictures to an older brief.
+ */
+export async function fetchDneskaiStockBytes(entry: { url: string; fallbackUrl?: string }, deps: Pick<DneskaiMediaDependencies, 'fetchImpl' | 'resolveImpl'> & { signal: AbortSignal }): Promise<{ bytes: Uint8Array; originUrl: string } | null> {
+  for (const url of [entry.url, entry.fallbackUrl]) {
+    if (!url) continue;
+    try { return { bytes: await fetchBytes(url, stockImagePolicy, deps, deps.signal), originUrl: url }; } catch { /* the next rendition */ }
+  }
+  return null;
+}
+
 async function fetchArticle(url: string, deps: DneskaiMediaDependencies, signal: AbortSignal) {
   const host = new URL(url).hostname;
   const sibling = host.startsWith('www.') ? host.slice(4) : `www.${host}`;
@@ -237,7 +258,7 @@ const BeginSchema = z.object({
   claimed: z.boolean(), reason: z.string().optional(), candidate: z.unknown().optional(),
   state: z.object({
     status: z.enum(['pending', 'complete', 'partial', 'failed', 'empty']),
-    plan: z.array(z.object({ position: z.number().int(), url: z.string(), kind: z.enum(DNESKAI_MEDIA_ORIGIN_KINDS), fallbackUrl: z.string().optional(), sourceAltText: z.string().max(1000).optional() })).nullable(),
+    plan: z.array(z.object({ position: z.number().int(), url: z.string(), kind: z.enum(DNESKAI_MEDIA_ORIGIN_KINDS), fallbackUrl: z.string().optional(), sourceAltText: z.string().max(1000).optional(), credit: z.string().min(1).max(120).optional() })).nullable(),
     skipped: z.array(z.object({ position: z.number().int(), code: z.string(), retryable: z.boolean(), attempts: z.number().int(), count: z.number().int().optional(), hosts: z.array(z.string()).max(DNESKAI_MEDIA_REFUSED_HOSTS_LIMIT).optional() })),
     page_attempts: z.number().int(), asset_count: z.number().int(),
   }).optional(),
@@ -305,8 +326,11 @@ async function collectCandidate(db: DneskaiMediaDatabase, owner: string, project
   }
   const candidate = parsed.data;
   const instagram = source.kind === 'instagram';
-  const allowImage = instagram ? instagramImageUrlPolicy : publisherImageUrlPolicy(source, candidate.url);
-  let plan = state.plan as DneskaiMediaPlanEntry[] | null;
+  const publisherPolicy = instagram ? instagramImageUrlPolicy : publisherImageUrlPolicy(source, candidate.url);
+  const allowImage = publisherPolicy;
+  const env = deps.env ?? process.env;
+  const switches = dneskaiMediaSourceSwitches(env);
+  let plan = state.plan as DneskaiSupplementEntry[] | null;
   const refusedHosts = new Map<string, number>();
   if (!plan) {
     if (instagram) {
@@ -317,6 +341,7 @@ async function collectCandidate(db: DneskaiMediaDatabase, owner: string, project
       try {
         const page = await fetchArticle(candidate.url, deps, deps.signal);
         plan = extractArticleMedia(page.html, page.url, { allowImage, feedImages: candidate.mediaUrls, refusedHosts });
+        plan = await supplementDneskaiPlan(db, owner, candidate, plan, switches, env, deps);
         if (dneskaiRichEvidenceEnabled()) await rpc(db,'marketing_media_set_evidence',{p_owner:owner,p_project:project,p_candidate:candidateId,p_fence:fence,p_article_text:extractArticleText(page.html)});
         await rpc(db, 'marketing_media_set_plan', { p_owner: owner, p_project: project, p_candidate: candidateId, p_fence: fence, p_plan: plan, p_page_status: 'ok', p_page_error: null });
       } catch (error) {
@@ -327,17 +352,22 @@ async function collectCandidate(db: DneskaiMediaDatabase, owner: string, project
           await finish('pending', state.skipped);
           return { ...base, status: 'pending', skipped: [{ position: -1, code: failure.code }] };
         }
-        // No readable page: the feed's own image is all the publisher offered.
+        // The page refused the server: Apify reads it through its proxy, under the same publisher-own host rules.
         refusedHosts.clear();
-        plan = extractArticleMedia('', candidate.url, { allowImage, feedImages: candidate.mediaUrls, refusedHosts });
-        await rpc(db, 'marketing_media_set_plan', { p_owner: owner, p_project: project, p_candidate: candidateId, p_fence: fence, p_plan: plan, p_page_status: 'failed', p_page_error: failure.code });
+        const proxied = switches.apify ? await fetchDneskaiPageViaApify(candidate.url, env, { fetchImpl: deps.fetchImpl, signal: deps.signal }) : null;
+        // Without a readable page, the feed's own image is all the publisher offered.
+        plan = extractArticleMedia(proxied?.html ?? '', proxied?.url ?? candidate.url, { allowImage, feedImages: candidate.mediaUrls, refusedHosts });
+        plan = await supplementDneskaiPlan(db, owner, candidate, plan, switches, env, deps);
+        await rpc(db, 'marketing_media_set_plan', { p_owner: owner, p_project: project, p_candidate: candidateId, p_fence: fence, p_plan: plan, p_page_status: proxied ? 'ok' : 'failed', p_page_error: proxied ? 'media-page-via-apify' : failure.code });
       }
     }
   }
 
   // Each picture is credited from its own signals: the plan's URL and caption, and the credit fields of its file.
-  const creditFor = (entry: DneskaiMediaPlanEntry, prepared: PreparedEntry) => dneskaiMediaCredit(source, candidate, undefined,
+  // A newsroom, stock or AI picture carries the credit its source set in the plan.
+  const creditFor = (entry: DneskaiSupplementEntry, prepared: PreparedEntry) => entry.credit ?? dneskaiMediaCredit(source, candidate, undefined,
     { url: prepared.originUrl, sourceAltText: entry.sourceAltText, embeddedCredits: prepared.image.embeddedCredits });
+  const policyFor = (entry: DneskaiMediaPlanEntry): DneskaiImageUrlPolicy => entry.kind === 'press-kit' ? anyPressKitPolicy : entry.kind === 'stock' ? stockImagePolicy : publisherPolicy;
   const linked = new Set((begun.links ?? []).map((link) => link.position));
   const skips = new Map<number, Skip>(state.skipped.map((skip) => [skip.position, skip]));
   const refusedSkip = dneskaiRefusedHostsSkip(refusedHosts);
@@ -354,7 +384,7 @@ async function collectCandidate(db: DneskaiMediaDatabase, owner: string, project
   const limit = limiter(Math.max(1, Math.min(deps.concurrency ?? 2, 4)));
   const tasks = plan.filter(open).map((entry) => ({ entry, prepared: limit(async () => {
     if (deps.signal.aborted || remaining() < BUDGET_RESERVE_MS || leaseLeft() < ENTRY_WORST_MS + LEASE_MARGIN_MS) return null;
-    try { return await prepareEntry(owner, entry, allowImage, deps, db); }
+    try { return await prepareEntry(owner, entry, policyFor(entry), { ...deps, env, illustration: () => dneskaiIllustrationPrompt(candidate) }, db); }
     catch (error) { return error instanceof FetchFailure ? error : new FetchFailure(error instanceof DneskaiMediaError ? error.code : 'media-fetch-failed', true); }
   }) }));
   for (const { entry, prepared } of tasks) {
@@ -382,6 +412,50 @@ async function collectCandidate(db: DneskaiMediaDatabase, owner: string, project
   return { candidateId, status, assets, downloaded: counters.downloaded, reused: counters.reused, skipped: skipped.map(({ position, code }) => ({ position, code })) };
 }
 
+/** AI illustrations stored in the last 24 hours; an unreadable count stops new ones. */
+async function dneskaiIllustrationsToday(db: DneskaiMediaDatabase, owner: string): Promise<number> {
+  try {
+    const made = await db.from('marketing_media_assets').select('id', { count: 'exact', head: true }).eq('user_id', owner).eq('origin_kind', 'generated').gte('fetched_at', new Date(Date.now() - 86_400_000).toISOString());
+    return made.error ? Number.POSITIVE_INFINITY : made.count ?? 0;
+  } catch { return Number.POSITIVE_INFINITY; }
+}
+const anyPressKitPolicy: DneskaiImageUrlPolicy = (url) => DNESKAI_PRESS_KITS.some((kit) => pressKitImagePolicy(kit)(url));
+
+/**
+ * Tops a short plan up from the extra sources (`dneskai-media-sources.ts`), in their order and only while it is
+ * short: the newsrooms of the companies the story names, then stock when the publisher and the newsrooms offered
+ * nothing (an owner link always gets stock), then one AI illustration when still nothing, at most `dneskaiIllustrationsPerDay` a day.
+ */
+export async function supplementDneskaiPlan(db: DneskaiMediaDatabase, owner: string, candidate: Pick<z.infer<typeof DneskaiCandidateSchema>, 'title' | 'text'> & { sourceId?: string }, base: readonly DneskaiSupplementEntry[], switches: ReturnType<typeof dneskaiMediaSourceSwitches>, env: Record<string, string | undefined>, deps: Pick<DneskaiMediaDependencies, 'fetchImpl' | 'resolveImpl' | 'signal' | 'illustrationsToday'>): Promise<DneskaiSupplementEntry[]> {
+  const plan = base.slice(0, DNESKAI_MEDIA_PLAN_LIMIT).map((entry) => ({ ...entry }));
+  const seen = new Set(plan.map((entry) => entry.url));
+  let next = Math.max(19, ...plan.map((entry) => entry.position)) + 1;
+  const add = (entries: readonly DneskaiSupplementEntry[], limit: number) => {
+    for (const entry of entries) {
+      if (limit <= 0 || plan.length >= DNESKAI_MEDIA_PLAN_LIMIT || next > 49 || seen.has(entry.url)) continue;
+      seen.add(entry.url); plan.push({ ...entry, position: next++ }); limit -= 1;
+    }
+  };
+  const signal = deps.signal ?? new AbortController().signal;
+  if (switches.pressKit && plan.length < DNESKAI_SUPPLEMENT_TARGET) {
+    for (const kit of dneskaiPressKitsFor(candidate)) {
+      for (const page of kit.pages) {
+        if (plan.length >= DNESKAI_SUPPLEMENT_TARGET + 1) break;
+        let read: { url: string; html: string } | null = null;
+        try { read = await fetchArticle(page, deps, signal); } catch { read = switches.apify ? await fetchDneskaiPageViaApify(page, env, { fetchImpl: deps.fetchImpl, signal }) : null; }
+        if (read) add(pressKitEntries(read.html, read.url, kit, 3), 2);
+      }
+    }
+  }
+  // A page the owner added by hand or from the library (a series topic) often has only a logo or text, which vision
+  // drops after collection: it always gets two stock photos to choose from (owner decision, 8 November 2026).
+  if (switches.stock && (plan.length === 0 || candidate.sourceId === DNESKAI_OWNER_LINK_SOURCE_ID)) add(await searchDneskaiStock(dneskaiStockQuery(candidate), 2, env, { fetchImpl: deps.fetchImpl, signal }), 2);
+  if (switches.generated && plan.length === 0) {
+    if (await (deps.illustrationsToday ?? (() => dneskaiIllustrationsToday(db, owner)))() < dneskaiIllustrationsPerDay(env)) add([{ position: 0, url: dneskaiIllustrationUrl(env), kind: 'generated', credit: DNESKAI_ILLUSTRATION_CREDIT }], 1);
+  }
+  return plan;
+}
+
 function limiter(concurrency: number) {
   let active = 0;
   const waiting: Array<() => void> = [];
@@ -393,9 +467,13 @@ function limiter(concurrency: number) {
 
 type PreparedEntry = { originUrl: string; image: Awaited<ReturnType<typeof inspectDneskaiImage>>; uploaded: boolean; reused: boolean };
 /** Fetches, inspects and (when new) uploads one picture. The row is written only after the object exists. */
-async function prepareEntry(owner: string, entry: DneskaiMediaPlanEntry, allowImage: DneskaiImageUrlPolicy, deps: DneskaiMediaDependencies & { store: DneskaiMediaObjectStore; signal: AbortSignal }, db: DneskaiMediaDatabase): Promise<PreparedEntry> {
+async function prepareEntry(owner: string, entry: DneskaiMediaPlanEntry, allowImage: DneskaiImageUrlPolicy, deps: DneskaiMediaDependencies & { store: DneskaiMediaObjectStore; signal: AbortSignal; env: Record<string, string | undefined>; illustration: () => string }, db: DneskaiMediaDatabase): Promise<PreparedEntry> {
   let originUrl = entry.url, bytes: Uint8Array;
-  try { bytes = await fetchBytes(entry.url, allowImage, deps, deps.signal); }
+  if (entry.kind === 'generated') {
+    const made = await generateDneskaiIllustration(deps.illustration(), deps.env, { fetchImpl: deps.fetchImpl, signal: deps.signal });
+    if (!made) throw new FetchFailure('media-generation-failed', true);
+    bytes = made;
+  } else try { bytes = await fetchBytes(entry.url, allowImage, deps, deps.signal); }
   catch (error) {
     // A full-size rendition that is missing, refused or too large falls back to the publisher's own URL.
     if (!entry.fallbackUrl) throw error;
@@ -469,6 +547,7 @@ export async function purgeUnusedDneskaiMedia(db: DneskaiMediaDatabase, owner: s
 
 const LinkRowSchema = z.object({
   candidate_id: z.string(), position: z.number().int(), origin_url: z.string(), origin_kind: z.enum(DNESKAI_MEDIA_ORIGIN_KINDS), credit: z.string(),
+  vision_score: z.number().int().nullable().optional(), vision_flags: z.array(z.string()).nullable().optional(), focal_x: z.number().nullable().optional(), focal_y: z.number().nullable().optional(),
   asset: z.object({ id: z.uuid(), sha256: z.string(), width: z.number().int(), height: z.number().int(), mime: z.enum(['image/jpeg', 'image/png', 'image/webp']), bytes: z.number().int(), storage_path: z.string(), fetched_at: z.string(), phash: z.string().nullable().optional(), duplicate_of_asset_id: z.uuid().nullable(), purged_at: z.string().nullable() }),
 });
 const CollectionRowSchema = z.object({
@@ -492,7 +571,7 @@ export async function readDneskaiMedia(db: DneskaiMediaDatabase, owner: string, 
   const ids = candidates.map((candidate) => candidate.id);
   const [collections, links] = await Promise.all([
     db.from('marketing_media_collections').select(`candidate_id,status,page_status,page_error,attempted_at,completed_at,skipped,plan${dneskaiRichEvidenceEnabled() ? ',article_text' : ''}`).eq('user_id', owner).eq('project_id', project).in('candidate_id', ids),
-    db.from('marketing_media_asset_links').select('candidate_id,position,origin_url,origin_kind,credit,asset:marketing_media_assets(id,sha256,width,height,mime,bytes,storage_path,fetched_at,phash,duplicate_of_asset_id,purged_at)')
+    db.from('marketing_media_asset_links').select('candidate_id,position,origin_url,origin_kind,credit,vision_score,vision_flags,focal_x,focal_y,asset:marketing_media_assets(id,sha256,width,height,mime,bytes,storage_path,fetched_at,phash,duplicate_of_asset_id,purged_at)')
       .eq('user_id', owner).eq('project_id', project).in('candidate_id', ids).order('position', { ascending: true }).limit(100),
   ]);
   if (collections.error || links.error) throw new DneskaiMediaError('media-read-unavailable');
@@ -525,6 +604,9 @@ export async function readDneskaiMedia(db: DneskaiMediaDatabase, owner: string, 
           ...dneskaiMediaCapabilities(row.asset),
           phash: row.asset.phash && /^[a-f0-9]{16}$/.test(row.asset.phash) ? row.asset.phash : null,
           duplicateOfAssetId: row.asset.duplicate_of_asset_id, duplicateOfSha256: row.asset.duplicate_of_asset_id ? shaById.get(row.asset.duplicate_of_asset_id) ?? null : null,
+          ...(row.vision_score !== undefined && row.vision_score !== null ? { visionScore: row.vision_score } : {}),
+          ...(row.vision_flags?.length ? { visionFlags: row.vision_flags.slice(0, 4) } : {}),
+          ...(typeof row.focal_x === 'number' && typeof row.focal_y === 'number' ? { focal: { x: row.focal_x, y: row.focal_y } } : {}),
           purged: row.asset.purged_at !== null, previewUrl: previews.get(`${row.candidate_id}:${row.asset.id}`) ?? null,
         })),
       };

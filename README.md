@@ -186,6 +186,14 @@ The migrations, in the order they run:
 88. `20261107140100_dneskai_today_project_tab.sql` — applied 7 November 2026, allows hiding the DNESKAi "Dnes a zítra" tab.
 89. `20261107180000_devshark_plan.sql` — devShark concepts the owner approves through `marketing_devshark_decide`, and the plan of one Instagram post (12:00, also on Threads) and one Threads post (19:00) a day; filled only with `DEVSHARK_PLAN_ENABLED=true`.
 90. `20261107200000_devshark_studio.sql` — `marketing_devshark_save` for studio edits (a save returns the concept to review) and the hideable `devshark-studio` project tab.
+91. `20261107210000_dneskai_plan_stories.sql` — each DNESKAi plan slot's Instagram story (made from the post's cover, ten minutes after it) and the plan's approval of it.
+92. `20261107220000_devshark_publish.sql` — the revisions a devShark plan slot publishes (Instagram carousel, Threads post, Instagram story) and `marketing_devshark_plan_approve`, which approves only those.
+93. `20261107230000_devshark_concept_cost.sql` — what each generated devShark concept cost, for the daily concept ceiling.
+94. `20261108120000_dneskai_media_more_sources.sql` — DNESKAi pictures from newsrooms, stock and AI illustrations, and Claude vision scores on each picture.
+95. `20261108130000_marketing_comment_inbox.sql` — the comment inbox: captured comments with their author and text for DNESKAi and devShark on Instagram and Threads, their owner-drafted replies, a per-brand style sample, and the per-account inbox switch.
+96. `20261108150000_dneskai_plan_extra_times.sql` — DNESKAi plan slots may also sit at 10:00 and 14:30.
+97. `20261108151000_marketing_job_budget_24.sql` — 24 marketing jobs per rolling 24 hours instead of 8.
+98. `20261108160000_dneskai_restyle.sql` — stock pictures for an older brief and a calendar move, for the plan's restyle step.
 
 
 The migration guide describes migrations 1–6 under Apply and Verify and gives every later migration its own entry. The first 38 migrations were verified in production on 2026-09-28. Production holds migrations 1–63 (through `20261021125123`); its history matches this list since the 22 October reconciliation. Migrations 64–86, the 23 files marked unapplied, wait for the owner's `npx supabase db push --linked`.

@@ -1,5 +1,6 @@
 import type { DneskaiKit, DneskaiLabApprovalBlock } from '@/lib/marketing/dneskai-lab';
 import type { DneskaiShapeId } from '@/lib/marketing/dneskai-slide-layout';
+import type { DneskaiSeries } from '@/lib/marketing/dneskai-series';
 
 /** The DNESKAi Design Lab (design-lab-spec.md). Every string exists in English and Czech with the same meaning. */
 const en = {
@@ -30,7 +31,13 @@ const en = {
   },
   stage: {
     label: 'Stage',
-    views: { label: 'Preview', feed: 'Feed', profile: 'Profile', pixels: '1:1' },
+    views: { label: 'Preview', feed: 'Feed', profile: 'Profile', pixels: '1:1', studio: 'Studio' },
+    studio: {
+      help: 'The exact slide the renderer draws. Drag a text to move it, drag its right edge for width, arrows move by 1 px (Shift by 10); write the words in the panel beside it. Each change draws the slide again.',
+      blocks: { headline: 'Headline', body: 'Text', kicker: 'Label' }, selectHint: 'Click a text on the slide to select it.',
+      drawing: 'Drawing the slide…', unavailable: 'The slide cannot be drawn right now; the last picture stays.', noBlocks: 'This slide has no text to place.',
+      readOnly: 'Only a post in review or returned can be changed.',
+    },
     slideOf: (current: number, total: number) => `Slide ${current} of ${total}`,
     previous: 'Previous slide', next: 'Next slide',
     deck: 'All slides', openSlide: (n: number) => `Show slide ${n}`,
@@ -54,7 +61,7 @@ const en = {
   },
   kits: {
     label: 'Kit',
-    names: { editorial: 'Editorial', bold: 'Bold', explainer: 'Explainer', magazine: 'Magazine', ticker: 'Ticker', spotlight: 'Spotlight' } satisfies Record<DneskaiKit, string>,
+    names: { editorial: 'Editorial', bold: 'Bold', explainer: 'Explainer', magazine: 'Magazine', ticker: 'Ticker', spotlight: 'Spotlight', plakat: 'Plakát', videofirst: 'Video-first' } satisfies Record<DneskaiKit, string>,
     current: 'Current', fits: 'fits', shorten: 'shorten text',
     unavailable: 'Not rendered yet',
     pick: 'Choose to preview',
@@ -106,10 +113,8 @@ const en = {
     title: 'Post',
     caption: 'Caption',
     feedLine: 'First line in the feed',
-    slot: 'Time', sources: 'Sources', disclosure: 'AI disclosure',
+    slot: 'Time', sources: 'Sources',
     slotExpired: (time: string) => `The original time ${time} has passed. The nearest possible time is filled in; change it if you like, then save.`,
-    disclosureMissing: 'This deck has no disclosure slide.',
-    disclosureText: 'The last slide states that AI helped prepare the post. Code writes it.',
   },
   actions: {
     label: 'Post actions',
@@ -222,6 +227,7 @@ const en = {
     listLabel: (group: string) => `${group}: proposed topics`,
     verdict: { fact: 'Fact', hype: 'Hype', unclear: 'Unclear' } as Record<'fact' | 'hype' | 'unclear', string>,
     manual: 'Added by hand',
+    series: { explainer: 'Series: AI glossary', mosseri: 'Series: Mosseri tips', karpathy: 'Series: Karpathy tips', cherny: 'Series: Boris Cherny tips', mollick: 'Series: Ethan Mollick tips', pocock: 'Series: Matt Pocock tips' } as Record<DneskaiSeries, string>,
     approved: 'Approved',
     approve: 'Approve',
     reject: 'Reject',
@@ -281,7 +287,13 @@ const cs: typeof en = {
   },
   stage: {
     label: 'Náhled',
-    views: { label: 'Zobrazení', feed: 'Feed', profile: 'Profil', pixels: '1:1' },
+    views: { label: 'Zobrazení', feed: 'Feed', profile: 'Profil', pixels: '1:1', studio: 'Studio' },
+    studio: {
+      help: 'Přesně ten slide, který renderer vykreslí. Text přesunete tažením, šířku tažením pravého okraje, šipky posouvají o 1 px (se Shiftem o 10); slova píšete v panelu vedle. Každá změna slide znovu vykreslí.',
+      blocks: { headline: 'Nadpis', body: 'Text', kicker: 'Štítek' }, selectHint: 'Klepnutím na text ve slidu ho vyberete.',
+      drawing: 'Vykresluji slide…', unavailable: 'Slide se teď nedá vykreslit; zůstává poslední obrázek.', noBlocks: 'Na tomto slidu není text k umístění.',
+      readOnly: 'Měnit lze jen příspěvek ke kontrole nebo vrácený.',
+    },
     slideOf: (current: number, total: number) => `Slide ${current} z ${total}`,
     previous: 'Předchozí slide', next: 'Další slide',
     deck: 'Všechny slidy', openSlide: (n: number) => `Zobrazit slide ${n}`,
@@ -305,7 +317,7 @@ const cs: typeof en = {
   },
   kits: {
     label: 'Sada',
-    names: { editorial: 'Editorial', bold: 'Bold', explainer: 'Explainer', magazine: 'Magazine', ticker: 'Ticker', spotlight: 'Spotlight' },
+    names: { editorial: 'Editorial', bold: 'Bold', explainer: 'Explainer', magazine: 'Magazine', ticker: 'Ticker', spotlight: 'Spotlight', plakat: 'Plakát', videofirst: 'Video-first' },
     current: 'Současná', fits: 'vejde se', shorten: 'zkrátit text',
     unavailable: 'Zatím nevykresleno',
     pick: 'Vyberte pro náhled',
@@ -357,10 +369,8 @@ const cs: typeof en = {
     title: 'Příspěvek',
     caption: 'Popisek',
     feedLine: 'První řádek ve feedu',
-    slot: 'Čas', sources: 'Zdroje', disclosure: 'Označení AI',
+    slot: 'Čas', sources: 'Zdroje',
     slotExpired: (time: string) => `Původní čas ${time} už minul. Je doplněný nejbližší možný čas. Můžete ho změnit, pak uložte.`,
-    disclosureMissing: 'Tato sada nemá slide s označením AI.',
-    disclosureText: 'Poslední slide uvádí, že s přípravou příspěvku pomohla AI. Píše ho kód.',
   },
   actions: {
     label: 'Akce příspěvku',
@@ -471,6 +481,7 @@ const cs: typeof en = {
     listLabel: (group: string) => `${group}: navržené náměty`,
     verdict: { fact: 'Fact', hype: 'Hype', unclear: 'Nejasné' },
     manual: 'Přidáno ručně',
+    series: { explainer: 'Série: Slovník AI', mosseri: 'Série: Mosseri tipy', karpathy: 'Série: Karpathy tipy', cherny: 'Série: Boris Cherny tipy', mollick: 'Série: Ethan Mollick tipy', pocock: 'Série: Matt Pocock tipy' },
     approved: 'Schváleno',
     approve: 'Schválit',
     reject: 'Zamítnout',

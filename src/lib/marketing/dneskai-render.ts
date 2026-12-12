@@ -1,16 +1,39 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { DneskaiImageInput, DneskaiSlideInput, DneskaiSlideProblem } from "@boardlessai/carousel-studio/dneskai-slide";
+import type { DneskaiImageInput, DneskaiLaidBlock, DneskaiSlideInput, DneskaiSlideProblem } from "@/lib/carousel-studio/dneskai-slide";
 import { AssetSchema, canonicalJson } from "./contracts";
 import { DneskaiDeckSchema, dneskaiKitOf, type DneskaiDeck, type DneskaiKitId, type DneskaiSlide } from "./dneskai-slides";
 import { DNESKAI_PLACED_FIELDS, type DneskaiTextField } from "./dneskai-slide-layout";
 import type { DneskaiDeckRenderResult, DneskaiRenderProblem, DneskaiRenderedAsset, LoadDneskaiMediaBytes, RenderDneskaiDeck } from "./dneskai-ports";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { DNESKAI_CLOSING_CARD_FILE, DNESKAI_CLOSING_CARD_SHA256, DNESKAI_CLOSING_CARD_TEMPLATE, DNESKAI_CLOSING_FILE, DNESKAI_CLOSING_SHA256, isDneskaiClosingSlide } from "./dneskai-closing";
+
+/** The closing slide's picture, read from the app's files and checked against its pinned hash. */
+let closingBytes: Promise<Buffer> | null = null;
+export function dneskaiClosingBytes(): Promise<Buffer> {
+  closingBytes ??= readFile(path.join(process.cwd(), ...DNESKAI_CLOSING_FILE)).then((bytes) => {
+    if (createHash("sha256").update(bytes).digest("hex") !== DNESKAI_CLOSING_SHA256) throw new Error("closing-picture-changed");
+    return bytes;
+  }).catch((error: unknown) => { closingBytes = null; throw error; });
+  return closingBytes;
+}
+
+/** The finished closing card as a PNG, read once and checked against its pinned hash. */
+let closingCard: Promise<Buffer> | null = null;
+export function dneskaiClosingCardBytes(): Promise<Buffer> {
+  closingCard ??= readFile(path.join(process.cwd(), ...DNESKAI_CLOSING_CARD_FILE)).then((bytes) => {
+    if (createHash("sha256").update(bytes).digest("hex") !== DNESKAI_CLOSING_CARD_SHA256) throw new Error("closing-card-changed");
+    return bytes;
+  }).catch((error: unknown) => { closingCard = null; throw error; });
+  return closingCard;
+}
 
 /**
  * DNESKAi slides through the vendored Design Lab engine (own-dashboard#117, quorum#603).
  *
- * Every slide of a deck goes to `renderDneskaiSlide` in `@boardlessai/carousel-studio`
- * (vendor/carousel-studio). This module owns no layout: it maps the slide contract to the studio
+ * Every slide of a deck goes to `renderDneskaiSlide` in OwnDashboard's slide engine
+ * (`src/lib/carousel-studio`). This module owns no layout: it maps the slide contract to the studio
  * input, applies OwnDashboard's stricter gate, encodes the Instagram JPEG and stores it once per
  * render key in the private `marketing-assets` bucket.
  *
@@ -24,7 +47,11 @@ import type { DneskaiDeckRenderResult, DneskaiRenderProblem, DneskaiRenderedAsse
  * One blocking problem on any slide refuses the whole deck and nothing is stored.
  */
 
-/** The vendored engine. `tests/lib/carousel-studio-vendor.test.ts` ties these to vendor/carousel-studio/UPSTREAM.md. */
+/**
+ * The slide engine. Since 7 November 2026 its source is OwnDashboard's own (`src/lib/carousel-studio`, assets in
+ * `templates/carousel-studio`), copied unchanged from Quorum commit 893a495; these values stay those of that commit
+ * because every render key hashes them, and the golden test proves the owned source draws the same pixels.
+ */
 export const DNESKAI_STUDIO = {
   package: "@boardlessai/carousel-studio",
   version: "1.0.0",
@@ -60,8 +87,8 @@ export interface DneskaiSlideStorage {
 // The DNESKAi slide API and the face metrics alone (subpath exports of the vendored manifest): the
 // package barrel also carries the hook-library reader, whose dynamic file reads make Turbopack
 // trace the whole project.
-type Studio = typeof import("@boardlessai/carousel-studio/dneskai-slide");
-type Fonts = typeof import("@boardlessai/carousel-studio/fonts");
+type Studio = typeof import("@/lib/carousel-studio/dneskai-slide");
+type Fonts = typeof import("@/lib/carousel-studio/fonts");
 type Sharp = typeof import("sharp");
 type Position = { index: number; count: number };
 const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
@@ -70,12 +97,12 @@ let studioModule: Promise<Studio> | null = null;
 let fontsModule: Promise<Fonts> | null = null;
 /** Loaded on use, like sharp and resvg in render.ts, so importing this module costs nothing. */
 async function studio(): Promise<Studio> {
-  studioModule ??= import("@boardlessai/carousel-studio/dneskai-slide");
+  studioModule ??= import("@/lib/carousel-studio/dneskai-slide");
   try { return await studioModule; }
   catch { studioModule = null; throw new DneskaiRenderError("render-rasterizer-unavailable"); }
 }
 async function fonts(): Promise<Fonts> {
-  fontsModule ??= import("@boardlessai/carousel-studio/fonts");
+  fontsModule ??= import("@/lib/carousel-studio/fonts");
   try { return await fontsModule; }
   catch { fontsModule = null; throw new DneskaiRenderError("render-rasterizer-unavailable"); }
 }
@@ -171,8 +198,9 @@ function textProblems(slide: DneskaiSlide, index: number, metrics: Fonts, faces:
  * The slide as the studio takes it. Code writes the folio, the sources title and the disclosure;
  * DNESKAi is Czech-only.
  */
-export function dneskaiStudioInput(slide: DneskaiSlide, position: Position, images: DneskaiSlideInput["images"] = [], kit: DneskaiKitId = "editorial"): DneskaiSlideInput {
+export function dneskaiStudioInput(slide: DneskaiSlide, position: Position, images: DneskaiSlideInput["images"] = [], kit: DneskaiKitId = "editorial", emphasis?: string): DneskaiSlideInput {
   return {
+    ...(emphasis ? { emphasisColor: emphasis } : {}),
     // Absent is the editorial kit; naming it would change nothing but is left out like everywhere else.
     ...(kit !== "editorial" ? { kit } : {}),
     type: slide.type,
@@ -181,10 +209,12 @@ export function dneskaiStudioInput(slide: DneskaiSlide, position: Position, imag
     ...(slide.body !== undefined ? { body: slide.body } : {}),
     ...(slide.kicker !== undefined ? { kicker: slide.kicker } : {}),
     ...(slide.credit !== undefined ? { credit: slide.credit } : {}),
+    ...(slide.series !== undefined ? { series: slide.series } : {}),
     ...(slide.sources !== undefined ? { sources: slide.sources } : {}),
     images,
     position,
     locale: "cs",
+    ...(slide.layout && Object.keys(slide.layout).length ? { layout: slide.layout } : {}),
   };
 }
 
@@ -197,7 +227,7 @@ export function dneskaiStudioInput(slide: DneskaiSlide, position: Position, imag
  * studio takes them, trimmed and with blank source lines dropped, so an edit to the surrounding
  * whitespace is a hit. The alt text is not drawn and is not part of the key.
  */
-export function dneskaiRenderKey(slide: DneskaiSlide, position: Position, encoder: { sharp: string; vips: string }, kit: DneskaiKitId = "editorial"): string {
+export function dneskaiRenderKey(slide: DneskaiSlide, position: Position, encoder: { sharp: string; vips: string }, kit: DneskaiKitId = "editorial", emphasis?: string): string {
   const images = [...slide.images].sort((left, right) => left.slot < right.slot ? -1 : left.slot > right.slot ? 1 : 0)
     .map((image) => ({ slot: image.slot, assetSha256: image.assetSha256, crop: image.crop ?? null }));
   return sha256(canonicalJson({
@@ -214,6 +244,14 @@ export function dneskaiRenderKey(slide: DneskaiSlide, position: Position, encode
     locale: "cs",
     // Keyed only when not editorial, so every editorial key stays what it was before kits existed.
     ...(kit !== "editorial" ? { kit } : {}),
+    // Keyed only on a series cover, so every other key stays what it was.
+    ...(slide.series?.trim() ? { series: slide.series.trim() } : {}),
+    // Keyed only when the owner placed words by hand, so every other key stays what it was.
+    ...(slide.layout && Object.keys(slide.layout).length ? { layout: slide.layout } : {}),
+    // Keyed only when the post has its own key-word colour, so every other key stays what it was.
+    ...(emphasis ? { emphasis } : {}),
+    // The closing slide is the finished card, so a new card is a new key.
+    ...(isDneskaiClosingSlide(slide) ? { closingCard: DNESKAI_CLOSING_CARD_SHA256 } : {}),
   }));
 }
 
@@ -234,7 +272,8 @@ function mediaLoader(load: LoadDneskaiMediaBytes): LoadDneskaiMediaBytes {
   const loaded = new Map<string, Promise<Buffer>>();
   return (asset) => {
     let bytes = loaded.get(asset);
-    if (!bytes) { bytes = load(asset); loaded.set(asset, bytes); }
+    // The closing slide's picture is a file of the app, not a media asset (owner decision, 8 November 2026).
+    if (!bytes) { bytes = asset === DNESKAI_CLOSING_SHA256 ? dneskaiClosingBytes() : load(asset); loaded.set(asset, bytes); }
     return bytes;
   };
 }
@@ -298,7 +337,7 @@ export async function validateDneskaiDeck(value: DneskaiDeck, loadMedia: LoadDne
     const loaded = await slideImages(slide, index, load, signal);
     problems.push(...loaded.problems);
     if (loaded.problems.length) continue;
-    problems.push(...await studioProblems(engine, dneskaiStudioInput(slide, { index, count: deck.slides.length }, loaded.images, kit), index));
+    problems.push(...await studioProblems(engine, dneskaiStudioInput(slide, { index, count: deck.slides.length }, loaded.images, kit, deck.emphasis), index));
   }
   return problems;
 }
@@ -357,6 +396,14 @@ function storageStage<T>(run: () => Promise<T>): Promise<T> {
 
 type RenderedSlide = { png: Buffer; pngHash: string; svgHash: string; template: { id: string; version: string }; problems: DneskaiSlideRenderProblem[] };
 
+/** The closing slide drawn as the finished card, whatever the deck's kit (owner, 8 November 2026). */
+async function closingCardRender(): Promise<RenderedSlide> {
+  let png: Buffer;
+  try { png = await dneskaiClosingCardBytes(); }
+  catch { throw new DneskaiRenderError("render-rasterization-failed"); }
+  return { png, pngHash: sha256(png), svgHash: "", template: { ...DNESKAI_CLOSING_CARD_TEMPLATE }, problems: [] };
+}
+
 /**
  * The `RenderDneskaiDeck` port (dneskai-ports.ts). `storage` returns the owner's slide store; the
  * worker runtime passes `createDneskaiSlideStorage`.
@@ -375,7 +422,7 @@ export function createDneskaiDeckRenderer(dependencies: { storage(owner: string,
     const ownProblems = deck.slides.map((slide, index) => textProblems(slide, index, metrics, faces));
     const refusedByText = ownProblems.some((found) => found.length > 0);
     const encoder = await dneskaiEncoderIdentity();
-    const renderKeys = deck.slides.map((slide, index) => dneskaiRenderKey(slide, { index, count }, encoder, kit));
+    const renderKeys = deck.slides.map((slide, index) => dneskaiRenderKey(slide, { index, count }, encoder, kit, deck.emphasis));
     const cached = await Promise.all(renderKeys.map((key) => storageStage(() => storage.find(key))));
     abortCheck();
 
@@ -386,12 +433,13 @@ export function createDneskaiDeckRenderer(dependencies: { storage(owner: string,
       problems.push(...ownProblems[index]!);
       const hit = cached[index];
       if (hit) { problems.push(...cachedProblems(index, hit)); rendered.push(null); continue; }
+      if (isDneskaiClosingSlide(slide)) { rendered.push(refusedByText ? null : await closingCardRender()); continue; }
       const loaded = await slideImages(slide, index, load, input.signal);
       abortCheck();
       problems.push(...loaded.problems);
       if (loaded.problems.length) { rendered.push(null); continue; }
       const engine = await studio();
-      const studioInput = dneskaiStudioInput(slide, { index, count }, loaded.images, kit);
+      const studioInput = dneskaiStudioInput(slide, { index, count }, loaded.images, kit, deck.emphasis);
       if (refusedByText) {
         // The deck is refused already: report the studio's problems too, without drawing a slide nobody keeps.
         problems.push(...await studioProblems(engine, studioInput, index));
@@ -445,7 +493,7 @@ export function createDneskaiDeckRenderer(dependencies: { storage(owner: string,
 export const DNESKAI_PREVIEW_IMAGE = { width: 864, height: 1080, quality: 82, format: "webp" } as const;
 /** Rendered previews kept in memory by render key: a slide the owner returns to is not drawn twice. */
 const PREVIEW_CACHE_ENTRIES = 48;
-const previewCache = new Map<string, Buffer>();
+const previewCache = new Map<string, { image: Buffer; blocks: DneskaiLaidBlock[] }>();
 
 export type DneskaiSlidePreview = {
   status: "rendered" | "refused";
@@ -454,6 +502,8 @@ export type DneskaiSlidePreview = {
   renderKey: string;
   problems: DneskaiSlideRenderProblem[];
   cached: boolean;
+  /** The editable text frames as drawn, in master pixels, for the Design Studio; empty when the slide was not laid out. */
+  blocks: DneskaiLaidBlock[];
 };
 
 /** Forgets every cached preview (tests). */
@@ -476,19 +526,25 @@ export async function previewDneskaiSlide(value: DneskaiDeck, index: number, loa
   const kit = dneskaiKitOf(deck);
   const [metrics, faces] = await Promise.all([fonts(), kitFieldFaces(kit)]);
   const encoder = await dneskaiEncoderIdentity();
-  const renderKey = dneskaiRenderKey(slide, position, encoder, kit);
+  const renderKey = dneskaiRenderKey(slide, position, encoder, kit, deck.emphasis);
   const own = textProblems(slide, index, metrics, faces);
   const hit = previewCache.get(renderKey);
   if (hit && !own.length) {
     previewCache.delete(renderKey); previewCache.set(renderKey, hit);
-    return { status: "rendered", image: hit, renderKey, problems: [], cached: true };
+    return { status: "rendered", image: hit.image, renderKey, problems: [], cached: true, blocks: hit.blocks };
+  }
+  if (isDneskaiClosingSlide(slide) && !own.length) {
+    const card = await closingCardRender();
+    const sharp = await sharpModule();
+    const image = await sharp(card.png).resize(DNESKAI_PREVIEW_IMAGE.width, DNESKAI_PREVIEW_IMAGE.height, { fit: "fill" }).webp({ quality: DNESKAI_PREVIEW_IMAGE.quality }).toBuffer();
+    return { status: "rendered", image, renderKey, problems: [], cached: false, blocks: [] };
   }
   const loaded = await slideImages(slide, index, mediaLoader(loadMedia), options.signal);
   abortCheck();
   const engine = await studio();
-  if (loaded.problems.length) return { status: "refused", image: null, renderKey, problems: [...own, ...loaded.problems], cached: false };
-  const input = dneskaiStudioInput(slide, position, loaded.images, kit);
-  if (own.length) return { status: "refused", image: null, renderKey, problems: [...own, ...await studioProblems(engine, input, index)], cached: false };
+  if (loaded.problems.length) return { status: "refused", image: null, renderKey, problems: [...own, ...loaded.problems], cached: false, blocks: [] };
+  const input = dneskaiStudioInput(slide, position, loaded.images, kit, deck.emphasis);
+  if (own.length) return { status: "refused", image: null, renderKey, problems: [...own, ...await studioProblems(engine, input, index)], cached: false, blocks: [] };
   let result;
   try { result = await engine.renderDneskaiSlide(input); }
   catch { throw new DneskaiRenderError("render-rasterization-failed"); }
@@ -499,7 +555,7 @@ export async function previewDneskaiSlide(value: DneskaiDeck, index: number, loa
   }
   if (result.status !== "rendered" || !result.png || found.some((problem) => problem.blocking)) {
     if (!found.some((problem) => problem.blocking)) found.push({ slide: index, code: "render-refused", blocking: true, field: null, message: "The studio refused this slide." });
-    return { status: "refused", image: null, renderKey, problems: found, cached: false };
+    return { status: "refused", image: null, renderKey, problems: found, cached: false, blocks: result.blocks };
   }
   const sharp = await sharpModule();
   let image: Buffer;
@@ -510,8 +566,8 @@ export async function previewDneskaiSlide(value: DneskaiDeck, index: number, loa
   abortCheck();
   // Advisory problems (a picture stretched short of refusal) are part of the preview's answer, not of the cache.
   if (!found.length) {
-    previewCache.set(renderKey, image);
+    previewCache.set(renderKey, { image, blocks: result.blocks });
     while (previewCache.size > PREVIEW_CACHE_ENTRIES) previewCache.delete(previewCache.keys().next().value!);
   }
-  return { status: "rendered", image, renderKey, problems: found, cached: false };
+  return { status: "rendered", image, renderKey, problems: found, cached: false, blocks: result.blocks };
 }

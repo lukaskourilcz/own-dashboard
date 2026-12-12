@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "dneskai-photo-golden/1",
+  "canvas": {
+    "width": 1080,
+    "height": 1350
+  },
+  "updatedAt": "2026-11-08",
+  "entries": [
+    {
+      "name": "acceptance-01",
+      "templateId": "dneskai-explainer-cover-photo",
+      "version": "1.1.0",
+      "pngHash": "066c3a6282dc3556eea5c34d4ef3cec1ca20109ad1d55825a28c9c2ddbec819f"
+    },
+    {
+      "name": "acceptance-02",
+      "templateId": "dneskai-explainer-figure",
+      "version": "1.1.0",
+      "pngHash": "c726ea3f89a1ebe1a210ca9bd04ec4a7f02aa23860287afa655ff23b518ede67"
+    },
+    {
+      "name": "acceptance-03",
+      "templateId": "dneskai-explainer-figure",
+      "version": "1.1.0",
+      "pngHash": "bb44cb81d72c875f4aeba2d7b5e1e10b22f1901494204c5424cd600c49bac2ec"
+    },
+    {
+      "name": "acceptance-04",
+      "templateId": "dneskai-explainer-split-pair",
+      "version": "1.1.0",
+      "pngHash": "1e6a86427875adcae7496d1e00f8259e1e0b0fde5bc8088dc1047ead0ddeccc2"
+    },
+    {
+      "name": "acceptance-05",
+      "templateId": "dneskai-explainer-statement",
+      "version": "1.1.0",
+      "pngHash": "230806bb589448e166aea82f719017c47f38f353b078ab19f0996cc2e2fda496"
+    },
+    {
+      "name": "acceptance-06",
+      "templateId": "dneskai-explainer-figure",
+      "version": "1.1.0",
+      "pngHash": "5e2ed130d8b8549e1721b80ed5a36b644a1ee7b781b7433e22fcd3be5e808775"
+    },
+    {
+      "name": "acceptance-07",
+      "templateId": "dneskai-explainer-sources-4",
+      "version": "1.1.0",
+      "pngHash": "f0ff415c1df649330268b990e339f7a9e29f5c980a1a24dfc476555914a32865"
+    },
+    {
+      "name": "cover-photo",
+      "templateId": "dneskai-explainer-cover-photo",
+      "version": "1.1.0",
+      "pngHash": "b4027e267f3a6d2edd07609e19fbc1b179a67179178479292e1c8cf0e5fb0a3a"
+    },
+    {
+      "name": "cover-photo-crop",
+      "templateId": "dneskai-explainer-cover-photo",
+      "version": "1.1.0",
+      "pngHash": "7fae47c6133c9aa780941694e8f8f639bcaaf75bfcaf45217dd2a6c6b0aec631"
+    },
+    {
+      "name": "figure",
+      "templateId": "dneskai-explainer-figure",
+      "version": "1.1.0",
+      "pngHash": "54a452448d568993f504fa0cc611be1c603c9b62ef76ad196710def604aeba4f"
+    },
+    {
+      "name": "split",
+      "templateId": "dneskai-explainer-split",
+      "version": "1.1.0",
+      "pngHash": "620174f0c65fd9bfae1ca999116514d037f04128aa0bd1a70d6d86eb7d95d5a9"
+    },
+    {
+      "name": "split-pair",
+      "templateId": "dneskai-explainer-split-pair",
+      "version": "1.1.0",
+      "pngHash": "8549055d261fc00117a80be33e64c8ec1e55be8911bfc4270955d37f30be3258"
+    },
+    {
+      "name": "statement",
+      "templateId": "dneskai-explainer-statement",
+      "version": "1.1.0",
+      "pngHash": "4cd30c73d526b12cada3df8d9c62ba96cd31c665046687b7f2b7b34ed6ddc9bd"
+    },
+    {
+      "name": "statement-ink",
+      "templateId": "dneskai-explainer-statement",
+      "version": "1.1.0",
+      "pngHash": "01709f976f5acf89d45d1c1881b69daac4764601e54a43a7517c66c41208e41e"
+    },
+    {
+      "name": "sources",
+      "templateId": "dneskai-explainer-sources-4",
+      "version": "1.1.0",
+      "pngHash": "74a5e3397ab2f9c18a220067fb35af90c9fbe1af25d3d3e1addfcbfe4ee4dac8"
+    },
+    {
+      "name": "single-photo",
+      "templateId": "dneskai-explainer-single-photo",
+      "version": "1.1.0",
+      "pngHash": "fd3c01f40c9a3ab82afab9ae418eb468b9db67a85f91ecb813f5725e33cd33b2"
+    },
+    {
+      "name": "single-photo-focal",
+      "templateId": "dneskai-explainer-single-photo",
+      "version": "1.1.0",
+      "pngHash": "515e41a3f4936a556f13d36dd3555c3e507a0791e9f5bec18cc2b166225d32b1"
+    },
+    {
+      "name": "single-type",
+      "templateId": "dneskai-explainer-single-type",
+      "version": "1.1.0",
+      "pngHash": "d3ea30ccee84a2046cd9c83467a38de9685a68efd7fcb5761e13a04b89036444"
+    }
+  ]
+}

@@ -55,7 +55,7 @@ Pulse) must not return. Model calls are allowed only in the marketing workflow (
 | Google Calendar | Direct calendar read/write | `src/lib/calendar*`, `src/lib/google-*` | Live |
 | Bank (GoCardless) | Daily transaction sync | `src/lib/gocardless.ts`, `src/lib/bank*` | As configured; no new bank work planned |
 | Jina Reader | Link enrichment: only the submitted URL is sent; DNESKAi topic briefs: only an approved link-library or manual topic's URL (#210) | `src/lib/link-library.ts`, `src/lib/marketing/dneskai-topic-source.ts` | Live; topic briefs behind `DNESKAI_TOPIC_BRIEFS_ENABLED` |
-| **Quorum** (`lukaskourilcz/quorum`) | Source of the carousel studio (`@boardlessai/carousel-studio`), which OwnDashboard vendors as built output | `vendor/carousel-studio/`, `scripts/vendor-carousel-studio.sh` | Vendored at `893a495` |
+| **Quorum** (`lukaskourilcz/quorum`) | Origin of the DNESKAi slide engine. Its source moved into OwnDashboard on 7 November 2026; no dependency remains | `src/lib/carousel-studio/`, `templates/carousel-studio/` | Copied from `893a495` |
 | **Meta / Instagram** | Publishing to `@dneskai` (Creator account) with Instagram Login, Graph API v26.0: carousels, single images and Reels (`media_type=REELS`) | `src/lib/marketing/publisher.ts`, `meta-account.ts`, `meta-credentials.ts` | Verified; account switch **off** after the pilot |
 | **Facebook Login for Business** | A second credential mode (#166, `MARKETING_DNESKAI_INSTAGRAM_LOGIN_MODE=facebook`): `graph.facebook.com` with the token of the Facebook Page linked to `@dneskai`, renewal through `fb_exchange_token` (`MARKETING_META_APP_ID`, `MARKETING_META_APP_SECRET`), private replies through `POST /<PAGE_ID>/messages` (#216) | `meta-credentials.ts`, `meta-account.ts`, `dneskai-engagement-ports.ts` | Prepared, **not set up**: no Page linked yet (Astra #181) |
 | **Meta Audio API** | `GET /ig_audio`: the trending music and original sounds `@dneskai` may use; exists only under Facebook Login (#167) | `dneskai-audio-trends.ts` | Prepared, **off** (`DNESKAI_AUDIO_TRENDS_ENABLED`) |
@@ -87,10 +87,10 @@ New topics are paused (owner decision, 6 November 2026) unless `DNESKAI_NEW_TOPI
 |---|---|---|
 | 1 collection | From 22:00 Prague, reads the native feeds (RSS, Atom, JSON, HTML; registry in `dneskai-registry.ts`, or the owner's `marketing_dneskai_sources` rows with `DNESKAI_SOURCES_TABLE_ENABLED`, through `dneskai-source-catalog.ts`), dedups, and asks Jev to classify the candidates | `dneskai-collection.ts`, `dneskai-native-feed.ts`, `free-feeds/` |
 | 1a scouting | Only with `DNESKAI_SCOUTING_ENABLED`: hourly from 22:00 to 08:00, turns the night's reports from education sources and library links rated 4 or 5 into proposed topics (`marketing_dneskai_topics`), no model call and no lease; with `DNESKAI_FACT_OR_HYPE_ENABLED` it also buys transcripts of FACT or HYPE reels and asks Claude Haiku 5.5 for the verdict; with `DNESKAI_TITLING_ENABLED` it expires news topics after 48 hours and from 02:00 titles the untitled ones in one Claude Haiku 5.5 call | `dneskai-scouting.ts`, `dneskai-fact-or-hype.ts`, `dneskai-titling.ts` |
-| 2 media | Downloads the pictures of selected stories (og:image, article figures), stores them by sha256 with credit, pHash and size | `dneskai-media*.ts` |
+| 2 media | Downloads the pictures of selected stories (og:image, article figures), stores them by sha256 with credit, pHash and size. A short plan is topped up from Apify (blocked pages), the company's newsroom, Pexels/Unsplash and, last, one Gemini illustration; Claude vision then scores the pictures (8 November 2026) | `dneskai-media*.ts` |
 | 3 briefs | Groups stories into events, picks up to four, writes one brief per slot (`marketing_dneskai_briefs`); with `DNESKAI_TITLING_ENABLED` the events become news topics instead | `dneskai-events.ts`, `dneskai-briefs.ts` |
 | 3a enrichment | Only with `DNESKAI_TOPIC_BRIEFS_ENABLED`: approved topics become briefs (news: the event's brief; education: a brief of the report; link-library and manual topics: their URL read through Jina Reader and stored as an `owner-link` report first) and queued jobs; topic status approved → enriching → briefed → generated | `dneskai-topic-bridge.ts`, `dneskai-topic-source.ts` |
-| 4 generation | Runs one queued job: Claude writes the deck and caption, the studio checks and renders the slides in Spotlight (`DNESKAI_GENERATION_KIT`) | `generation.ts`, `dneskai-generation.ts`, `worker-runtime.ts` |
+| 4 generation | Runs one queued job: Claude writes the deck and caption, the studio checks and renders the slides in a style picked at random among `DNESKAI_GENERATION_KITS` (Spotlight and Plakát; 8 November 2026) and appends the closing slide | `generation.ts`, `dneskai-generation.ts`, `worker-runtime.ts` |
 | 5 publishing | Publishes an approved post inside its 15-minute window | `publisher.ts`, `orchestrator.ts` |
 | 6 reconciliation | Confirms an uncertain publication from the account's media list, never posts twice | `publisher.ts` |
 | 7 token | Refreshes the 60-day Instagram token ten days before it expires | `meta-account.ts` |
@@ -114,7 +114,7 @@ headlines become one event. The deployed SQL (`marketing_dneskai_finish`) picks 
 relevance. A prepared migration switches this to relevance first, with at most one non-news story a day, and gives
 held stories one automatic second review (section 6).
 
-### Generation (`marketing-copy/7`)
+### Generation (`marketing-copy/8`)
 
 One structured Claude call per brief (Claude Sonnet 5.5, $2/$10 per million tokens). The model writes the title,
 caption, hashtags and 4 to 7 slides (types `cover-photo`, `figure`, `split`, `statement`, or one `single`), and picks
@@ -125,8 +125,8 @@ pictures by sha256 from the brief. Code then checks every rule before rendering:
 - no sentence about sources or verification (`dneskaiTalksAboutSources`).
 
 The studio's own fit check (`validateDneskaiDeck`) then refuses text that would be cut. One retry, on the next tick,
-with targeted feedback. Code appends the AI disclosure („Text připravil jazykový model. Výběr a schválení: redakce
-DNESKAi.“) and up to 10 hashtags, `#dneskai` first. Details: `docs/marketing-generation.md`.
+with targeted feedback. Code appends up to 10 hashtags, `#dneskai` first (no AI disclosure line since 8 November
+2026). Details: `docs/marketing-generation.md`.
 
 ### The owner's post rules (binding)
 
@@ -141,7 +141,7 @@ Credits and source URLs stay in the database for provenance. Generation, the edi
 
 ### Rendering: the carousel studio and its six kits
 
-Slides are rendered by the vendored Quorum studio (`vendor/carousel-studio`, `renderDneskaiSlide`) into
+Slides are rendered by OwnDashboard's slide engine (`src/lib/carousel-studio`, `renderDneskaiSlide`) into
 1080 × 1350 JPEGs, stored in Storage and keyed by a render key (`dneskai-render.ts`). A post is drawn in one of six
 kits:
 
@@ -153,11 +153,17 @@ kits:
 | Magazine | Flat stacked cards, display serif |
 | Ticker | Dark news screen, compact type, blue floor rule |
 | Spotlight | The owner's photo-led reference: full-bleed photos fading into ink, centred headlines, before/after quote slides, optional round inset picture on the cover |
+| Plakát | The owner's poster mockup of 8 November 2026: full-bleed photos under a dark fade, tall Anton headlines in capitals at the foot, key words (`[[…]]`) only in light blue, blue text slide |
+| Video-first | Out of the rotation since the evening of 8 November 2026 (owner: two styles only); the plan redraws a queued Video-first post. The owner's video mockup of 8 November 2026: photos under an even dark veil, big centred Anton captions kept out of the bottom fifth, key words in light blue. With `MARKETING_DNESKAI_SLIDE_VIDEOS_ENABLED` its photo slides go out as carousel video items (`dneskai-slide-video.ts`: 5.5 s, 1080 × 1350, blurred slide revealing the sharp one with a slow zoom, made by ffmpeg from the approved JPEG; stored per revision hash and slide in `marketing-reels`; at most two made per publishing run, the post waits as `slide-videos-pending`). Off, it publishes its JPEGs. Still a carousel, never a Reel |
 
-A deck names its kit (`kit` field, absent for Editorial). Each kit is designed in Quorum
-(`studio/src/dneskai-kits/`, ADR `docs/design-lab/dneskai-kits/ADR.md`) and pinned by golden PNG hashes.
-To change a kit: edit Quorum, build, merge, then re-vendor with `scripts/vendor-carousel-studio.sh <quorum> <commit>
---write`, update `DNESKAI_STUDIO` in `dneskai-render.ts` and run the vendor test.
+Since 8 November 2026 generation draws every post at random (a hash of its copy, so a re-render keeps it) in one of
+`DNESKAI_GENERATION_KITS` (Spotlight and Plakát), and every carousel ends with code's closing slide
+(`dneskai-closing.ts`: the owner's Higgsfield picture and „Sleduj DNESKAi…“). The engine supports two optional text
+layer fields for it: `emphasisColorToken` (marked words in another colour) and `leading` (baseline distance).
+
+A deck names its kit (`kit` field, absent for Editorial). Each kit lives in `src/lib/carousel-studio/dneskai-kits/`
+(design record: Quorum `docs/design-lab/dneskai-kits/ADR.md`) and is pinned by golden PNG hashes in
+`templates/carousel-studio/golden/`. To change a kit, edit it here, update its goldens and bump `DNESKAI_RENDER_POLICY`.
 
 ### The publishing plan and Threads (7 November 2026)
 
@@ -165,14 +171,38 @@ The owner approved every education topic and the last week's news into a rolling
 (`marketing_dneskai_plan`, behind `DNESKAI_PLAN_ENABLED`): Instagram at 08:00, 12:30 and 17:00, Threads at the same
 times plus 20:00, so three Instagram posts and four Threads posts a day. The tick's `plan` step (`dneskai-plan.ts`)
 fills empty slots with approved education topics and prepares the slots of today and the next two days: it renders
-the post in Spotlight, moves it to its slot, approves the exact version for the owner and derives a Threads twin
-(`dneskai-threads.ts`: the same slides, the caption without hashtags or keyword line, shortened to 500 characters,
-then the AI disclosure and `#dneskai`). The topic bridge briefs a planned topic for exactly its slot. A news post's
+the post in its style (Spotlight or Plakát), moves it to its slot, approves the exact version for the owner and derives a Threads twin
+(`dneskai-threads.ts`: the same slides, only the caption's first paragraph without hashtags or keyword line,
+shortened to 500 characters, then the article's topic as one hashtag, which the publisher sends as the Threads
+`topic_tag`, so the post shows "dneskai › <topic>"; the topic is the deck's `topic`, the name as people write it,
+such as `FioBanka`; no AI disclosure since 8 November 2026). DNESKAi publishes only carousels and single-photo posts:
+since 8 November 2026 generation never starts a post as a Reel, whatever `MARKETING_DNESKAI_REELS_ENABLED` says. The topic bridge briefs a planned topic for exactly its slot. A news post's
 brief stays current until a day after its slot. The owner sees today and tomorrow in the tab **Dnes a zítra** and the
 30 days below it (`GET /api/marketing/dneskai/plan`); every post opens in the Design Lab with one click. An edit saved
 in the Lab wins: the plan approves the owner's version and derives a new Threads twin. Threads twins stay out of the
 Lab. Threads publishing needs the @dneskai Threads profile and its token (NEEDED.md); until then those posts wait with
 `threads-account-missing`. The token step renews the Threads token with `th_refresh_token`.
+
+Every approved Instagram post also goes out as an Instagram story ten minutes later, made from its cover slide
+(`story-image.ts`: the 4:5 cover in a 1080 × 1920 frame over a blurred copy, no model call). @dneskai is a Business
+account since 7 November 2026, which the Stories API requires. With `DNESKAI_NEW_TOPICS_ENABLED=true` the plan keeps
+08:00, 17:00 and 20:00 free ahead; the night's news topics take them, best brief rank first, and the plan approves
+them for the owner; from 05:00 education fills whatever is still free that day.
+
+**Extra times and restyle (8 November 2026).** Slots may also sit at 10:00 and 14:30 (Instagram and Threads); the
+plan never fills those by itself. A slot with the code `restyle-requested` is written again in the house style
+(`docs/dneskai-style-guide.md`) for its time (`dneskai-restyle.ts`): the step tops its brief up to four pictures from
+Pexels (`MARKETING_DNESKAI_STOCK_ENABLED`, `PEXELS_API_KEY`; credits stay in the database), keeps the brief current,
+moves its calendar entry to the slot, returns the old version and enqueues one regeneration job with a restyle note.
+The finished job supersedes the old version and the plan carries the new one on as usual. One restyle per tick; the
+job cap is 24 per 24 hours since that day.
+
+### Series (8 November 2026)
+
+Six recurring series (Slovník AI, and tips from Mosseri, Karpathy, Cherny, Mollick and Pocock) take 12:30 every day
+and 17:00 from Monday to Saturday, from 16 November 2026. They are education topics tagged `evidence.series`; the plan
+seats them, numbers them and writes their label on the cover and the first caption line (`dneskai-series.ts`,
+`dneskai-plan.ts`). Details, the weekly grid and the backlogs: `docs/dneskai-series.md`.
 
 ### devShark posts (7 November 2026)
 
@@ -182,8 +212,39 @@ large Manrope type with green highlights and the large fin; no corner fin and no
 `marketing_devshark_drafts`. The owner edits, previews and approves each in the devShark project's **Studio** tab
 (`/api/marketing/devshark/drafts`, `/api/marketing/devshark/preview`); a saved edit returns the concept to review. Behind
 `DEVSHARK_PLAN_ENABLED` the tick's `devshark-plan` step places approved concepts into `marketing_devshark_plan`: one
-Instagram post a day at 12:00, also on Threads, and a Threads post at 19:00. Publishing waits for the devShark
-Instagram and Threads accounts (NEEDED.md). The first five concepts are in `content/devshark/concepts-2026-11-07.json`.
+Instagram post a day at 12:00, also on Threads, and a Threads post at 19:00. Once a concept is in the plan, the same step renders it, stores
+the slides and saves and approves one revision per channel: the Instagram carousel at 12:00 with a story from its
+cover ten minutes later, and the Threads post (12:00 as the twin, 19:00 alone). Each revision cites the concept as
+its source (`devshark-source.ts`), so a concept edited afterwards stops them; the publishing step then sends devShark
+like DNESKAi, under `MARKETING_DEVSHARK_PUBLISH_ENABLED` and each account's own switch. The first five concepts are in `content/devshark/concepts-2026-11-07.json`, the next five, written in the house style, in `concepts-2026-11-08.json`. With `DEVSHARK_GENERATION_ENABLED`,
+the `devshark-concepts` step keeps five concepts waiting in the studio: one Claude Sonnet 5.5 call per concept from a
+fixed topic rotation (`devshark-concepts.ts`), at most three a day and $0.30 by default.
+
+### Design Studio (7 November 2026)
+
+One editor for both brands. The editing surface is shared (`src/components/design-studio/box-overlay.tsx`: blocks
+over the slide picture, drag to move, right edge for width, arrows, toolbar for size, alignment and the automatic
+place); each brand draws its own picture. Dashed lines mark the slide's vertical and horizontal middle; a dragged block whose middle
+comes within 24 px of one sticks to it and the line turns solid (`snapToCenter`).
+
+devShark: `src/lib/design-studio/` holds the browser-safe layout: text is measured
+with the renderer's font-metric table, blocks (kicker, headline, text, code) take the house layout or sit at the box the
+owner set (x, y, width, font size, alignment in 1080 × 1350 pixels, stored in the deck's `layout`), and one SVG comes
+out. The studio's `SlideCanvas` shows that SVG with the same fonts (`public/design-studio/`, kept identical to the
+renderer's by a test) and lets the owner drag, resize, write and mark green words on the slide itself;
+`devshark-render.ts` rasterises the same SVG for publishing. Text over the fin is allowed; text off the slide is a
+warning only. The house layout (`devsharkAutoBoxes`, from the owner's edits of the first five concepts on 8 November
+2026) stacks the words left at the margin as one group whose middle sits at y 624, clear of the fin. The concept prompt
+carries the owner's caption voice and three of his captions.
+
+DNESKAi: the Lab's stage has a **Studio** view (`lab/studio-view.tsx`; "Otevřít v Design Labu" in "Dnes a zítra" opens
+it). It shows the slide exactly as the slide engine renders it (the render-only preview) with the headline, text and
+label as blocks. A box change is stored in the slide's `layout` (`DneskaiSlideLayoutSchema`, same box shape as
+devShark) and the slide draws again; words are written in the panel beside it. The engine applies the boxes after the
+kit's layout (`src/lib/carousel-studio/dneskai-boxes.ts`): held in the safe area, set at the fixed size, drawn above
+the photographs, a moved headline taking its quotation marks along; cut copy is refused as `text-clipped`. A slide
+without `layout` renders byte for byte as before, and its render key is unchanged. A new slide type or kit drops the
+boxes. Every kit can be edited this way.
 
 ### Review and approval: the Design Lab
 
@@ -212,7 +273,9 @@ The DNESKAi workspace has four tabs and a `⋯` menu (#169; the project header i
   expiry, the comment-reply switch and the webhook subscription), Obnova témat (last night's collection, held topics and
   the recovery actions) and Klávesové zkratky, then the general project sections.
 
-### Reels and music (prepared, off)
+### Reels and music (retired for DNESKAi, 8 November 2026)
+
+The owner decided that DNESKAi publishes only carousels and single-photo posts; generation never makes a Reel.
 
 `renderDneskaiReel` (`dneskai-reel-render.ts`, #163) turns a post's rendered slides into a 1080 × 1920 MP4 with
 `ffmpeg-static`: 3.5 s per slide, 0.5 s crossfades, a gentle zoom, AAC audio or a silent track. The route

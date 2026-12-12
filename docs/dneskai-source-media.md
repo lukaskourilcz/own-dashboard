@@ -72,8 +72,40 @@ deklarované nebo skutečně menší než 300 px. Logo nebo ikona se poznají po
 (`openai-logo-GettyImages-1234.jpg`), se stáhne.
 
 Když stránka vrátí přechodnou chybu (timeout, 429, 5xx), zkusí se v dalším běhu,
-celkem nejvýše třikrát. Potom, nebo hned při trvalé chybě (403, 404), zůstane jen
-obrázek z feedu. Pořadí a seznam obrázků se po prvním úspěšném načtení zafixují
+celkem nejvýše třikrát. Potom, nebo hned při trvalé chybě (403, 404), se stránka
+přečte přes Apify (viz níže); když ani to nejde, zůstane jen obrázek z feedu.
+
+### Další zdroje fotek (rozhodnutí vlastníka 8. listopadu 2026)
+
+Každý post DNESKAi musí mít fotku. Vlastník 8. listopadu 2026 zrušil pravidlo z
+reportu 20. října („Nikdy tiše nenahradit generovanou ilustrací“, `docs/reports/dneskai-instagram-2026-10-20.md`
+§5): když vydavatel nedá použitelný obrázek, sáhne kolektor po dalších zdrojích. Kód je v
+`dneskai-media-sources.ts`, každý zdroj má vlastní přepínač a bez klíče nic nedělá.
+Pořadí, každý krok jen dokud má plán méně než dva obrázky:
+
+| Krok | Zdroj | `origin_kind` | Credit (jen v databázi) | Přepínač a klíč | Cena |
+|---|---|---|---|---|---|
+| 1 | Stránka článku přes Apify Cheerio Scraper (build 3.0.24, Apify Proxy, 60 s, 512 MB), stejná pravidla hostů vydavatele | `og-image`, `article-figure` | jako u vydavatele | `MARKETING_DNESKAI_MEDIA_APIFY_ENABLED`, `APIFY_TOKEN` | asi $0.003 za stránku (compute units) |
+| 2 | Newsroom firmy, kterou článek jmenuje (`DNESKAI_PRESS_KITS`: OpenAI, Anthropic, Google/DeepMind, Meta, Microsoft, Nvidia, Apple, xAI, Mistral), jen hosty té firmy | `press-kit` | „Foto: <firma>“ | `MARKETING_DNESKAI_PRESS_KIT_ENABLED` | zdarma |
+| 3 | Licencovaná fotobanka Pexels, pak Unsplash, dotaz z tématu; jen když kroky 1–2 nedaly nic. Stránka, kterou vlastník přidal ručně nebo z knihovny (`owner-link`, třeba námět série), dostane dvě fotky vždy, protože mívá jen logo nebo text, které vision vyřadí | `stock` | „Foto: <autor> / Pexels“ | `MARKETING_DNESKAI_STOCK_ENABLED`, `PEXELS_API_KEY` nebo `UNSPLASH_ACCESS_KEY` | zdarma |
+| 4 | Jedna redakční ilustrace, ne fotorealistická: žádní skuteční lidé, loga ani text. S `FAL_API_KEY` (nebo `FAL_KEY`) z fal Seedream 4.5 (1920 × 2400, 4:5, vrací se rovnou v odpovědi, takže si fal nic neuloží), jinak z Gemini 3.1 Flash Image (2K, 1:1). Jen když nic jiného nebylo, nejvýše `DNESKAI_GENERATED_PER_DAY` (výchozí 6) za 24 h | `generated` | „Ilustrace: AI“ | `MARKETING_DNESKAI_GENERATED_ENABLED`, `FAL_API_KEY` nebo `GEMINI_API_KEY` | fal $0.04, Gemini $0.101 za obrázek (Gemini nese SynthID) |
+
+Credit se podle pravidel pro obsah postu nikdy neukáže na slidu ani v popisku. Obrázky
+z kroků 2–4 mají v plánu pozice od 20, takže se nepletou s pořadím článku.
+
+### Hodnocení obrázků Claude vision
+
+Jakmile jsou obrázky kandidáta stažené (`complete` nebo `partial`), plánovač je jednou
+pošle Claude Sonnet 5.5 (`dneskai-media-vision.ts`): každý jako JPEG 768 px a k tomu
+titulek zprávy, nic jiného. Claude vrátí ke každému skóre 0–10, příznaky (`logo-only`,
+`chrome-screenshot`, `text-only`, `unrelated`) a ohnisko (`focal_x`, `focal_y`). Zapíšou
+se do `marketing_media_asset_links`, cena do `marketing_media_collections.rank_cost_usd`.
+Obrázek s příznakem se do briefu nedostane a skóre nad 3 mít nemůže. Brief řadí obrázky od
+nejlepšího, model dává nejlépe hodnocený na první slide a generování nastaví ořez podle
+ohniska. Kandidát se hodnotí jednou, i když volání selže. Přepínač
+`MARKETING_DNESKAI_VISION_ENABLED` spolu s `MARKETING_AI_CONSENT` a `ANTHROPIC_API_KEY`;
+strop za 24 hodin `DNESKAI_VISION_DAILY_USD` (výchozí $1, nejvýš $5). Jedno volání s deseti
+obrázky stojí asi $0.02. Pořadí a seznam obrázků se po prvním úspěšném načtení zafixují
 (`plan`), takže další běhy pracují se stejnými pozicemi.
 
 Všechny požadavky jdou přes `safeFetch` z `free-feeds/security`: jen HTTPS na portu

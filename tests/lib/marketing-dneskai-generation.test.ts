@@ -1,13 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DNESKAI_AI_DISCLOSURE, DNESKAI_BRIEF_SYSTEM_PROMPT, DNESKAI_CAPTION_LIMIT, DNESKAI_DECK_TEMPLATE_VERSION, DNESKAI_HASHTAG_LIMIT, DNESKAI_TEXT_LIMITS, DneskaiCopySchema, MARKETING_BRIEF_PROMPT_FINGERPRINT, MARKETING_BRIEF_PROMPT_ID,
-  MARKETING_BRIEF_PROMPT_VERSION, assembleDneskaiCaption, buildDneskaiDeck, dneskaiBriefOffer, fitDneskaiCredit, dneskaiBriefPrompt, dneskaiCopyWireSchema, dneskaiFallbackPublishers, dneskaiHashtags, dneskaiRenderIssues,
+  MARKETING_BRIEF_PROMPT_VERSION, DNESKAI_STYLE_RULES, assembleDneskaiCaption, buildDneskaiDeck, dneskaiBriefOffer, fitDneskaiCredit, dneskaiBriefPrompt, dneskaiCopyWireSchema, dneskaiFallbackPublishers, dneskaiHashtags, dneskaiRenderIssues,
   dneskaiTalksAboutSources, dneskaiUnsupportedNumbers, dneskaiRetryFeedback, normalizeDneskaiCopy, normalizeDneskaiHashtag, validateDneskaiCopy, type DneskaiCopy,
 } from "@/lib/marketing/dneskai-generation";
 import { DEFAULT_GENERATION_BUDGET, claudeCallProfile, createClaudeMarketingModel, generateMarketingDraft, type GenerationDependencies, type MarketingModel } from "@/lib/marketing/generation";
 import { MARKETING_HUMANIZER_POLICY_FINGERPRINT } from "@/lib/marketing/humanizer";
 import { MARKETING_DECK_CONTENT_VERSION, parseContentRevision } from "@/lib/marketing/contracts";
-import { DneskaiDeckSchema } from "@/lib/marketing/dneskai-slides";
+import { DNESKAI_GENERATION_KITS, DneskaiDeckSchema } from "@/lib/marketing/dneskai-slides";
+import { DNESKAI_CLOSING_SHA256, dneskaiClosingSlide } from "@/lib/marketing/dneskai-closing";
 import { validateDneskaiDeck, type DneskaiSlideRenderProblem } from "@/lib/marketing/dneskai-render";
 import { dneskaiEvidencePublishers } from "@/lib/marketing/dneskai-publishers";
 import { ACCOUNT, BRIEF_NOW, briefFixture, briefInput, briefPacket, briefPictures, validCopy, type BriefPictures } from "./marketing-dneskai-generation-fixture";
@@ -36,12 +37,12 @@ const clean = vi.fn(async (): Promise<DneskaiSlideRenderProblem[]> => []);
 const admit = vi.fn(async (input: { attempt: number; maxCostUsd: number }) => { void input; });
 beforeEach(() => { vi.clearAllMocks(); });
 
-describe("marketing-copy/7 prompt (#116, #158, owner rules of 22 October 2026)", () => {
+describe("marketing-copy/8 prompt (#116, #158, owner rules of 22 October 2026)", () => {
   it("pins the prompt fingerprint and carries it in the prompt version", () => {
     // Any change to the rules, the Humanizer adaptation, the wire schema or the text limits changes this value on purpose.
-    expect(MARKETING_BRIEF_PROMPT_VERSION).toBe("marketing-copy/7");
-    expect(MARKETING_BRIEF_PROMPT_FINGERPRINT).toBe("c90c8972b23e7df0f01e0759f76c9f0182e951ff6554872379175d6694f6be7e");
-    expect(MARKETING_BRIEF_PROMPT_ID).toBe(`marketing-copy/7+${MARKETING_BRIEF_PROMPT_FINGERPRINT.slice(0, 12)}`);
+    expect(MARKETING_BRIEF_PROMPT_VERSION).toBe("marketing-copy/8");
+    expect(MARKETING_BRIEF_PROMPT_FINGERPRINT).toBe("28c0f71a42b64f0a2ab72f2c76ea23fa9053a116e480903e255392234bc894c9");
+    expect(MARKETING_BRIEF_PROMPT_ID).toBe(`marketing-copy/8+${MARKETING_BRIEF_PROMPT_FINGERPRINT.slice(0, 12)}`);
   });
   it("asks for a factual cover hook and a matching first caption sentence, inside the truth rules (owner decision 1, option B)", () => {
     for (const rule of ["Cover hook: the headline of the first slide", "most concrete and surprising true fact", "exactly as strong as the evidence states it", "Never a question, an exclamation, a teaser that withholds the subject",
@@ -59,6 +60,11 @@ describe("marketing-copy/7 prompt (#116, #158, owner rules of 22 October 2026)",
     }
     expect(DNESKAI_BRIEF_SYSTEM_PROMPT).toContain(MARKETING_HUMANIZER_POLICY_FINGERPRINT);
     expect(DNESKAI_BRIEF_SYSTEM_PROMPT).toContain("For DNESKAi use natural Czech editorial prose");
+    // The house style (docs/dneskai-style-guide.md) sits in the prompt as one block.
+    expect(DNESKAI_BRIEF_SYSTEM_PROMPT).toContain(DNESKAI_STYLE_RULES);
+    for (const rule of ["House style (CzechCrunch-like", "Cover headline in two beats", "Order of facts:", "gloss it at once with „tedy“", "reusing the wording of the source articles"]) {
+      expect(DNESKAI_STYLE_RULES).toContain(rule);
+    }
     // Prompt targets sit under the studio ceilings.
     expect(DNESKAI_BRIEF_SYSTEM_PROMPT).toContain(`headline only, up to ${Math.floor(DNESKAI_TEXT_LIMITS["dneskai-cover-photo"].headline * 0.8)}`);
     expect(DNESKAI_BRIEF_SYSTEM_PROMPT).toContain(`headline up to ${Math.floor(DNESKAI_TEXT_LIMITS["dneskai-figure"].headline * 0.8)}`);
@@ -67,7 +73,7 @@ describe("marketing-copy/7 prompt (#116, #158, owner rules of 22 October 2026)",
     for (const rule of ["Never write about sources, sourcing or verification, in the slides or the caption", "whether it is confirmed or independently verified",
       "„Zdrojem je…“", "„Údaj pochází od…“", "„nezávislé potvrzení chybí“", "„Z dostupného textu nevyplývá…“", "„podle dostupných zdrojů“",
       "Attribute a claim to its actor in the sentence and move on. Code adds no source list either.",
-      "No slide shows a picture credit or a page number; never write one.", "the caption names no source and no picture credit", "Code appends the AI disclosure and the hashtags"]) {
+      "No slide shows a picture credit or a page number; never write one.", "the caption names no source and no picture credit", "Code appends the hashtags", "carries no line saying a language model or AI wrote it"]) {
       expect(DNESKAI_BRIEF_SYSTEM_PROMPT).toContain(rule);
     }
     // The actor attribution the rule asks for instead.
@@ -84,32 +90,25 @@ describe("marketing-copy/7 prompt (#116, #158, owner rules of 22 October 2026)",
     const prompt = JSON.parse(dneskaiBriefPrompt(offer));
     expect(dneskaiBriefPrompt(offer)).not.toMatch(/https?:\/\//);
     expect(prompt.presentationOnly).toEqual([]);
-    expect(prompt.rules).toEqual({ formats: ["carousel", "single-image"], firstSlide: "cover-photo", singleVariant: "photo", minimumPictureSlides: 2 });
+    expect(prompt.rules).toEqual({ formats: ["carousel", "single-image"], firstSlide: "cover-photo", singleVariant: "photo", minimumPictureSlides: 2, picturedSlides: [0, 1, 3], repeatSecondPicture: false });
     expect(prompt.evidence.map((item: { publisher: string; captionOnly: boolean; published: string }) => [item.publisher, item.captionOnly, item.published]))
       .toEqual([["The Verge", false, "20. 10. 2026"], ["@technology (Instagram)", true, "20. 10. 2026"]]);
     expect(prompt.media.map((item: { assetSha256: string }) => item.assetSha256)).toEqual([pictures.hero.sha256, pictures.figure.sha256, pictures.post.sha256]);
-    // Without a full-bleed picture the cover is a figure or a statement and a single post is set in type.
-    const framed = offerFor({ media: briefFixture(pictures).media.map((item) => ({ ...item, fullBleedCapable: false })) });
-    expect(framed.rules).toMatchObject({ firstSlide: "figure-or-statement", singleVariant: "type" });
-    expect(offerFor({ media: [], suggestedFormat: "single-image" }).rules).toEqual({ formats: ["single-image"], firstSlide: "statement", singleVariant: "type", minimumPictureSlides: 0 });
+    // Without a full-bleed picture the cover is a framed figure and the post is a carousel: every post shows a photo
+    // on its first slide (owner decision, 8 November 2026), so there is no statement opener and no type-only post.
+    const framed = offerFor({ media: briefFixture(pictures).media.map((item) => ({ ...item, fullBleedCapable: false })), suggestedFormat: "single-image" });
+    expect(framed.rules).toEqual({ formats: ["carousel"], firstSlide: "figure", singleVariant: "photo", minimumPictureSlides: 2, picturedSlides: [0, 1, 3], repeatSecondPicture: false });
   });
-  it("lets a picture-less carousel brief use text slides only and never invents a picture (briefs-01)", () => {
+  it("never lets a brief without a usable photo open on text: the first slide must carry a picture (8 November 2026)", () => {
     const offer = offerFor({ media: [], suggestedFormat: "carousel" });
-    expect(offer.rules).toEqual({ formats: ["carousel", "single-image"], firstSlide: "statement", singleVariant: "type", minimumPictureSlides: 0 });
-    expect(offer.media).toEqual([]);
+    expect(offer.rules).toEqual({ formats: ["carousel"], firstSlide: "figure", singleVariant: "photo", minimumPictureSlides: 1, picturedSlides: [0, 1, 3], repeatSecondPicture: true });
     const statements: DneskaiCopy = { ...validCopy(pictures), slides: [
-      { type: "statement", headline: "Lightroom na mobilu nabídne otevření zavřených očí.", body: "Rychlá akce Open Eyes je v aplikaci pro iOS i Android.", images: [], alt: "Textový slide o nové rychlé akci v mobilním Lightroomu." },
+      { type: "statement", headline: "Lightroom na mobilu nabídne otevření zavřených očí.", images: [], alt: "Textový slide o nové rychlé akci v mobilním Lightroomu." },
       { type: "statement", headline: "Zdarma jsou 2 použití, pak je potřeba předplatné.", images: [], alt: "Textový slide o tom, kolik funkce stojí." },
       { type: "statement", variant: "ink", headline: "Jak funkce zvládá skupinové fotky, Adobe neuvedlo.", images: [], alt: "Textový slide o tom, co zůstává otevřené." },
       { type: "statement", headline: "Účet @technology akci vyzkoušel na portrétu.", images: [], alt: "Textový slide o vyzkoušení funkce na Instagramu." },
     ] };
-    expect(validateDneskaiCopy(statements, offer)).toEqual([]);
-    const deck = buildDneskaiDeck(statements, offer);
-    expect(deck.slides.map((slide) => slide.type)).toEqual(["statement", "statement", "statement", "statement"]);
-    expect(deck.slides.every((slide) => slide.images.length === 0)).toBe(true);
-    // A picture the brief does not offer is refused, so a carousel never gains an invented picture.
-    const invented: DneskaiCopy = { ...statements, slides: [{ type: "figure", headline: "Rychlá akce Open Eyes", images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }], alt: "Slide s obrázkem." }, ...statements.slides.slice(1)] };
-    expect(validateDneskaiCopy(invented, offer).map((entry) => entry.code)).toEqual(expect.arrayContaining(["unknown-asset", "first-slide-invalid"]));
+    expect(validateDneskaiCopy(statements, offer).map((entry) => entry.code)).toEqual(expect.arrayContaining(["first-slide-invalid", "too-few-pictures"]));
   });
   it("names publishers from the registry in the worker and from the account or host without it", async () => {
     const evidence = briefFixture(pictures).evidence;
@@ -126,7 +125,7 @@ describe("marketing-copy/7 prompt (#116, #158, owner rules of 22 October 2026)",
   });
 });
 
-describe("marketing-copy/7 schema", () => {
+describe("marketing-copy/8 schema", () => {
   it("sends the SDK-transformed schema: enums and limits as descriptions, no unsupported constraints", () => {
     const wire = dneskaiCopyWireSchema() as { properties: Record<string, Record<string, unknown>> & { slides: { items: { properties: Record<string, Record<string, unknown>> } } } };
     expect(wire.properties.slides.items.properties.type!.description).toBe('{enum: ["cover-photo","figure","split","statement","single"]}');
@@ -148,14 +147,14 @@ describe("marketing-copy/7 schema", () => {
     expect((normalizeDneskaiCopy(raw) as DneskaiCopy).slides[0]).toEqual({ type: "single", variant: "photo", headline: "Test", images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }], alt: "Slide" });
   });
   it("keeps the template ceilings equal to the vendored studio's text layers", async () => {
-    const studio = await import("@boardlessai/carousel-studio");
+    const studio = await import("@/lib/carousel-studio");
     for (const [id, limits] of Object.entries(DNESKAI_TEXT_LIMITS)) {
       const layers = studio.DNESKAI_PHOTO_TEMPLATES.get(id)!.slides[0]!.layers.filter((layer) => layer.type === "text" && ["headline", "body", "kicker", "credit"].includes(layer.slot));
       expect({ id, limits: Object.fromEntries(layers.map((layer) => [(layer as { slot: string }).slot, (layer as { maxChars: number }).maxChars])) }).toEqual({ id, limits });
     }
   });
   it("keeps no credit layer in any template of the vendored studio", async () => {
-    const studio = await import("@boardlessai/carousel-studio");
+    const studio = await import("@/lib/carousel-studio");
     for (const id of Object.keys(DNESKAI_TEXT_LIMITS)) {
       const slots = studio.DNESKAI_PHOTO_TEMPLATES.get(id)!.slides[0]!.layers.flatMap((layer) => layer.type === "text" ? [(layer as { slot: string }).slot] : []);
       expect({ id, credit: slots.includes("credit") }).toEqual({ id, credit: false });
@@ -164,7 +163,7 @@ describe("marketing-copy/7 schema", () => {
     for (const id of ["dneskai-cover-photo", "dneskai-single-photo", "dneskai-single-type"] as const) expect(Object.keys(DNESKAI_TEXT_LIMITS[id])).toEqual(["headline"]);
   });
   it("normalizes hashtags as the studio does and keeps at most ten, #dneskai first, topic tags before the base set", async () => {
-    const studio = await import("@boardlessai/carousel-studio");
+    const studio = await import("@/lib/carousel-studio");
     expect(normalizeDneskaiHashtag("Úpravy fotek")).toBe(studio.normalizeHashtag("Úpravy fotek"));
     expect(DNESKAI_HASHTAG_LIMIT).toBe(10);
     expect(dneskaiHashtags([])).toEqual(["dneskai", "ai", "umelainteligence", "technologie", "aitech"]);
@@ -203,12 +202,12 @@ describe("deterministic gates before render", () => {
     const offer = dneskaiBriefOffer(briefFixture(pictures, { media: briefFixture(pictures).media.map((item) => item.assetSha256 === pictures.hero.sha256 ? { ...item, insetCapable: false } : item) }), publishers);
     expect(codes(copy, offer)).toEqual(["0:picture-not-full-bleed", "1:picture-not-inset"]);
   });
-  it("starts a carousel with a cover photo when a full-bleed picture exists, otherwise with a figure or statement", () => {
+  it("starts a carousel with a cover photo when a full-bleed picture exists, otherwise with a framed figure", () => {
     const copy = validCopy(pictures); copy.slides = [copy.slides[1]!, copy.slides[0]!, copy.slides[2]!, copy.slides[3]!];
     expect(codes(copy)).toEqual(["1:cover-not-first", "0:first-slide-invalid"]);
     const framed = dneskaiBriefOffer(briefFixture(pictures, { media: briefFixture(pictures).media.map((item) => ({ ...item, fullBleedCapable: false })) }), publishers);
     const statementFirst = validCopy(pictures); statementFirst.slides = [statementFirst.slides[2]!, statementFirst.slides[1]!, statementFirst.slides[3]!];
-    expect(codes(statementFirst, framed)).toEqual([]);
+    expect(codes(statementFirst, framed)).toContain("0:first-slide-invalid");
   });
   it("uses only fields the slide type places, within the template's ceiling, and an alt text that is not the headline", () => {
     const copy = validCopy(pictures);
@@ -229,9 +228,9 @@ describe("deterministic gates before render", () => {
     const single: DneskaiCopy = { ...validCopy(pictures), format: "single-image", slides: [{ type: "single", variant: "photo", headline: "Lightroom otevře zavřené oči", body: "Zdarma jsou 2 použití.", kicker: "Nástroj",
       images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }], alt: "Oznámení o funkci s obrázkem z článku The Verge." }] };
     expect(validateDneskaiCopy(single, offerFor()).map((entry) => [entry.slide, entry.code, entry.field])).toEqual([[0, "text-unplaced", "body"], [0, "text-unplaced", "kicker"]]);
-    const typeSingle: DneskaiCopy = { ...single, slides: [{ type: "single", variant: "type", headline: "Lightroom otevře zavřené oči", body: "Zdarma jsou 2 použití.", images: [], alt: "Textový slide o nové funkci Lightroomu." }] };
-    const typeOffer = offerFor({ media: [], suggestedFormat: "single-image" });
-    expect(validateDneskaiCopy(typeSingle, typeOffer).map((entry) => [entry.slide, entry.code, entry.field])).toEqual([[0, "text-unplaced", "body"]]);
+    // A type-only single post is no longer allowed: every post shows a photo.
+    const typeSingle: DneskaiCopy = { ...single, slides: [{ type: "single", variant: "type", headline: "Lightroom otevře zavřené oči", images: [], alt: "Textový slide o nové funkci Lightroomu." }] };
+    expect(validateDneskaiCopy(typeSingle, offerFor()).map((entry) => entry.code)).toContain("single-variant");
   });
   it("refuses numbers the evidence does not state, URLs, emoji and hashtags in the prose", () => {
     const copy = validCopy(pictures);
@@ -250,7 +249,27 @@ describe("deterministic gates before render", () => {
     expect(codes(validCopy(pictures), offerFor({ suggestedFormat: "single-image" }))).toEqual(["-:format-not-allowed"]);
     expect(codes({ ...single, format: "carousel" })).toEqual(["-:single-in-carousel", "0:first-slide-invalid", "-:too-few-pictures"]);
     const few = validCopy(pictures); few.slides = [few.slides[0]!, few.slides[2]!];
-    expect(codes(few)).toEqual(["-:too-few-pictures"]);
+    expect(codes(few)).toEqual(["-:too-few-pictures", "1:slide-needs-picture"]);
+  });
+  it("keeps the owner's order: pictures on slides 1, 2 and 4, slide 3 may be text (8 November 2026)", () => {
+    const copy = validCopy(pictures);
+    expect(copy.slides.map((slide) => slide.images.length > 0)).toEqual([true, true, false, true]);
+    expect(codes(copy)).toEqual([]);
+    const swapped = validCopy(pictures); swapped.slides = [swapped.slides[0]!, swapped.slides[2]!, swapped.slides[1]!, swapped.slides[3]!];
+    expect(codes(swapped)).toContain("1:slide-needs-picture");
+    const textFourth = validCopy(pictures); textFourth.slides = [textFourth.slides[0]!, textFourth.slides[1]!, textFourth.slides[3]!, { ...textFourth.slides[2]! }];
+    expect(codes(textFourth)).toContain("3:slide-needs-picture");
+  });
+  it("lets the second slide show the only usable picture again, cropped closer, and nowhere else", () => {
+    const copy = validCopy(pictures);
+    copy.slides = [copy.slides[0]!, { ...copy.slides[1]!, images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }] }, copy.slides[2]!];
+    expect(codes(copy)).toContain("1:asset-repeated");
+    const one = offerFor();
+    one.rules.repeatSecondPicture = true;
+    expect(codes(copy, one)).not.toContain("1:asset-repeated");
+    const deck = buildDneskaiDeck(copy, one);
+    expect(deck.slides[1]!.images[0]!.crop?.zoom).toBe(1.8);
+    expect(deck.slides[0]!.images[0]!.crop?.zoom).toBeUndefined();
   });
 });
 
@@ -288,9 +307,9 @@ describe("caption assembly by code (BRAND-02, owner rules of 22 October 2026)", 
   it("keeps the exact disclosure wording, naming no source", () => {
     expect(DNESKAI_AI_DISCLOSURE).toBe("Text připravil jazykový model. Výběr a schválení: redakce DNESKAi.");
   });
-  it("is the body, then the disclosure, then the hashtags, for a carousel and a single alike", () => {
+  it("is the body, then the hashtags, with no AI disclosure (owner, 8 November 2026), for a carousel and a single alike", () => {
     for (const copy of [validCopy(pictures), singleCopy()]) {
-      expect(captionOf(copy)).toBe([copy.caption, DNESKAI_AI_DISCLOSURE, TAGS].join("\n\n"));
+      expect(captionOf(copy)).toBe([copy.caption, TAGS].join("\n\n"));
     }
   });
   it("names no source, link or picture credit", () => {
@@ -305,40 +324,51 @@ describe("caption assembly by code (BRAND-02, owner rules of 22 October 2026)", 
   it("carries at most ten hashtags, #dneskai first, in one last line", () => {
     const copy = { ...validCopy(pictures), hashtags: Array.from({ length: 10 }, (_, index) => `tema${index}`) };
     const lines = captionOf(copy).split("\n\n");
-    expect(lines.at(-2)).toBe(DNESKAI_AI_DISCLOSURE);
+    expect(lines).not.toContain(DNESKAI_AI_DISCLOSURE);
     const tags = lines.at(-1)!.split(" ");
     expect(tags).toHaveLength(DNESKAI_HASHTAG_LIMIT);
     expect(tags[0]).toBe("#dneskai");
     expect(tags.every((tag) => /^#[a-z0-9]+$/.test(tag))).toBe(true);
   });
+  it("carries the model's topic into the deck as people write it, and none when the model gives none", () => {
+    expect(buildDneskaiDeck({ ...validCopy(pictures), topic: "fio banka" }, offerFor()).topic).toBe("FioBanka");
+    expect(buildDneskaiDeck(validCopy(pictures), offerFor()).topic).toBeUndefined();
+  });
   it("tidies the body's line breaks without touching its words", () => {
     expect(captionOf({ ...validCopy(pictures), caption: "První odstavec.  \r\n\r\n\r\nDruhý odstavec." }).split("\n\n").slice(0, 2)).toEqual(["První odstavec.", "Druhý odstavec."]);
   });
-  it("counts the disclosure and hashtags in the 2,200-character gate and refuses rather than cut them", () => {
+  it("counts the hashtags in the 2,200-character gate and refuses rather than cut them", () => {
     const overhead = captionOf({ ...validCopy(pictures), caption: "a" }).length - 1;
     const atLimit = assembleDneskaiCaption({ ...validCopy(pictures), caption: "a".repeat(DNESKAI_CAPTION_LIMIT - overhead) }, offerFor());
     expect("caption" in atLimit && atLimit.caption.length).toBe(DNESKAI_CAPTION_LIMIT);
-    expect("caption" in atLimit && atLimit.caption.endsWith(`${DNESKAI_AI_DISCLOSURE}\n\n${TAGS}`)).toBe(true);
+    expect("caption" in atLimit && atLimit.caption.endsWith(`\n\n${TAGS}`)).toBe(true);
     const refused = assembleDneskaiCaption({ ...validCopy(pictures), caption: "a".repeat(DNESKAI_CAPTION_LIMIT - overhead + 1) }, offerFor());
     expect("issue" in refused && refused.issue).toEqual({ code: "caption-too-long", slide: null, field: "caption",
-      detail: `With the AI disclosure and hashtags the caption passes ${DNESKAI_CAPTION_LIMIT} characters; keep the caption under ${DNESKAI_CAPTION_LIMIT - overhead} characters.` });
+      detail: `With the hashtags the caption passes ${DNESKAI_CAPTION_LIMIT} characters; keep the caption under ${DNESKAI_CAPTION_LIMIT - overhead} characters.` });
     const long = { ...validCopy(pictures), caption: "Dlouhá věta o funkci. ".repeat(100).trim() };
     expect("issue" in assembleDneskaiCaption(long, offerFor())).toBe(true);
   });
 });
 
 describe("deck assembly by code", () => {
-  it("keeps the written slides only: no sources slide and no credit", () => {
+  it("keeps the written slides, adds code's closing slide and nothing else: no sources slide and no credit", () => {
     const deck = buildDneskaiDeck(validCopy(pictures), offerFor());
     expect(DneskaiDeckSchema.parse(deck)).toEqual(deck);
     expect(deck.format).toBe("carousel");
-    expect(deck.slides.map((slide) => slide.type)).toEqual(["cover-photo", "figure", "statement", "split"]);
+    expect(deck.slides.map((slide) => slide.type)).toEqual(["cover-photo", "figure", "statement", "split", "figure"]);
+    expect(deck.slides.at(-1)).toEqual(dneskaiClosingSlide());
     expect(deck.slides.some((slide) => slide.type === "sources")).toBe(false);
     expect(deck.slides.every((slide) => !("credit" in slide) && !("sources" in slide))).toBe(true);
-    expect(deck.slides.map((slide) => slide.images.map((image) => image.assetSha256))).toEqual([[pictures.hero.sha256], [pictures.figure.sha256], [], [pictures.post.sha256]]);
+    expect(deck.slides.map((slide) => slide.images.map((image) => image.assetSha256))).toEqual([[pictures.hero.sha256], [pictures.figure.sha256], [], [pictures.post.sha256], [DNESKAI_CLOSING_SHA256]]);
     // The written words pass through trimmed and unchanged.
-    expect(deck.slides.map((slide) => [slide.headline, slide.body ?? null, slide.kicker ?? null, slide.alt])).toEqual(
+    expect(deck.slides.slice(0, -1).map((slide) => [slide.headline, slide.body ?? null, slide.kicker ?? null, slide.alt])).toEqual(
       validCopy(pictures).slides.map((slide) => [slide.headline, slide.body ?? null, slide.kicker ?? null, slide.alt]));
+  });
+  it("picks the style at random among the generation kits, the same for the same copy (8 November 2026)", () => {
+    const kits = new Set<string>();
+    for (let index = 0; index < 40; index += 1) kits.add(buildDneskaiDeck({ ...validCopy(pictures), title: `Titulek ${index}` }, offerFor()).kit!);
+    expect([...kits].sort()).toEqual([...DNESKAI_GENERATION_KITS].sort());
+    expect(buildDneskaiDeck(validCopy(pictures), offerFor()).kit).toBe(buildDneskaiDeck(validCopy(pictures), offerFor()).kit);
   });
   it("keeps only the fields the slide type places, so the cover and a single slide keep the headline alone", () => {
     const copy = validCopy(pictures);
@@ -348,11 +378,11 @@ describe("deck assembly by code", () => {
     expect(deck.slides[0]).toEqual({ type: "cover-photo", headline: copy.slides[0]!.headline, images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }], alt: copy.slides[0]!.alt });
     expect(deck.slides[1]).not.toHaveProperty("kicker");
     expect(deck.slides[3]).toMatchObject({ kicker: "Na Instagramu" });
-    // Every generated deck is drawn in Spotlight (owner decision, 6 November 2026).
-    expect(deck.kit).toBe("spotlight");
+    // Every generated deck is drawn in one of the generation kits (owner decision, 8 November 2026).
+    expect(DNESKAI_GENERATION_KITS).toContain(deck.kit);
     const single: DneskaiCopy = { ...validCopy(pictures), format: "single-image", slides: [{ type: "single", variant: "photo", headline: " Lightroom otevře zavřené oči ", body: "Zdarma jsou 2 použití.", kicker: "Nástroj",
       images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }], alt: "Oznámení o funkci s obrázkem z článku The Verge." }] };
-    expect(buildDneskaiDeck(single, offerFor())).toEqual({ schemaVersion: expect.any(String), format: "single-image", kit: "spotlight",
+    expect(buildDneskaiDeck(single, offerFor())).toEqual({ schemaVersion: expect.any(String), format: "single-image", kit: expect.stringMatching(/^(spotlight|plakat)$/), emphasis: expect.stringMatching(/^#[0-9a-f]{6}$/),
       slides: [{ type: "single", variant: "photo", headline: "Lightroom otevře zavřené oči", images: [{ slot: "image-1", assetSha256: pictures.hero.sha256 }], alt: "Oznámení o funkci s obrázkem z článku The Verge." }] });
   });
 });
@@ -394,7 +424,7 @@ describe("picture credits stay off the slides", () => {
     expect(validateDneskaiCopy(singlePhoto(pictures.hero.sha256), unfittable)).toEqual([]);
     // Even a credit no line could hold keeps its picture: the capability flags alone decide.
     const nowhere = dneskaiBriefOffer(briefFixture(pictures, { media: briefFixture(pictures).media.map((item) => ({ ...item, credit: `Obrázek: ${"x".repeat(90)}` })) }), publishers);
-    expect(nowhere.rules).toEqual({ formats: ["carousel", "single-image"], firstSlide: "cover-photo", singleVariant: "photo", minimumPictureSlides: 2 });
+    expect(nowhere.rules).toEqual({ formats: ["carousel", "single-image"], firstSlide: "cover-photo", singleVariant: "photo", minimumPictureSlides: 2, picturedSlides: [0, 1, 3], repeatSecondPicture: false });
   });
   it("accepts two pictures with long credits on one split slide and sets no credit on it", () => {
     const long = (prefix: string) => `Obrázek: ${prefix}.${"test-only-example".repeat(3)}.edu`;
@@ -431,10 +461,10 @@ describe("generation from a brief", () => {
       templateVersion: DNESKAI_DECK_TEMPLATE_VERSION, promptVersion: MARKETING_BRIEF_PROMPT_ID, model: "claude-sonnet-5-5", knowledgeIds: [], assets: [],
       sources: [{ sourceId: packet.sourceId, sourceRevision: packet.sourceRevision, contentHash: packet.contentHash }] });
     expect(revision.deck).toEqual(draft.deck);
-    expect(draft.deck!.slides.map((slide) => slide.type)).toEqual(["cover-photo", "figure", "statement", "split"]);
-    expect(draft.deck!.slides.filter((slide) => slide.images.length)).toHaveLength(3);
+    expect(draft.deck!.slides.map((slide) => slide.type)).toEqual(["cover-photo", "figure", "statement", "split", "figure"]);
+    expect(draft.deck!.slides.filter((slide) => slide.images.length)).toHaveLength(4);
     expect(draft.deck!.slides.every((slide) => !("credit" in slide))).toBe(true);
-    expect(revision.caption).toBe([validCopy(pictures).caption, DNESKAI_AI_DISCLOSURE, "#dneskai #adobe #lightroom #upravyfotek #ai #umelainteligence #technologie #aitech"].join("\n\n"));
+    expect(revision.caption).toBe([validCopy(pictures).caption, "#dneskai #adobe #lightroom #upravyfotek #ai #umelainteligence #technologie #aitech"].join("\n\n"));
     expect(draft.slides).toEqual([]);
     expect(clean).toHaveBeenCalledWith(draft.deck, expect.any(Function), expect.any(AbortSignal));
   });

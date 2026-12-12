@@ -948,3 +948,47 @@ title, slides and caption, and the concept returns to `draft`, so an approval al
 in the plan or published cannot change. It also adds `devshark-studio` to the hideable project tabs, after
 `dneskai-today`, exactly `PROJECT_TAB_IDS`. Replayed in PGlite (`tests/lib/devshark-plan-database.test.ts`,
 `tests/lib/project-tabs-database.test.ts`).
+## DNESKAi plan stories, 7 November 2026
+
+`20261107210000_dneskai_plan_stories.sql` adds `story_revision_id` and `story_base_revision_id` to
+`marketing_dneskai_plan`, checks the story's owner in the plan trigger and lets `marketing_dneskai_plan_approve` take
+the story. Every approved Instagram post of the plan gets a story made from its cover slide
+(`composeStoryFromCover`, 1080 × 1920, no model call), ten minutes after the post. Instagram publishes stories through
+the API only for Business accounts; @dneskai was switched to Business on 7 November 2026.
+
+## devShark publishing, 7 November 2026
+
+`20261107220000_devshark_publish.sql` adds `instagram_revision_id`, `threads_revision_id` and `story_revision_id` to
+`marketing_devshark_plan` and `marketing_devshark_plan_approve`: the service role approves a revision only when a plan
+slot of a planned concept names it, with the source, account and schedule checks of the DNESKAi approval. Replayed in
+PGlite (`tests/lib/devshark-plan-database.test.ts`).
+
+## devShark concept cost, 7 November 2026
+
+`20261107230000_devshark_concept_cost.sql` adds `cost_usd` to `marketing_devshark_drafts` and an index on generated
+concepts by time. The `devshark-concepts` step sums the last 24 hours before each call to stay under
+`DEVSHARK_CONCEPT_DAILY_USD`.
+
+## DNESKAi photo sources and vision, 8 November 2026
+
+`20261108120000_dneskai_media_more_sources.sql` widens the origin kinds of `marketing_media_assets`,
+`marketing_media_asset_links` and the plan check in `marketing_media_set_plan` with `press-kit`, `stock` and
+`generated`. The function is rewritten in place, so the rest of it stays as it was. The migration adds `vision_score`, `vision_flags`,
+`focal_x`, `focal_y` and `ranked_at` to the links, and `ranked_at` and `rank_cost_usd` to `marketing_media_collections`
+for the daily vision ceiling. It is replayed in PGlite (`tests/lib/marketing-dneskai-media.test.ts`).
+
+`20261108130000_marketing_comment_inbox.sql` adds the comment inbox (owner request, 8 November 2026):
+`marketing_comments` keeps a captured comment's author and text so the owner can answer it,
+`marketing_comment_reply_drafts` the one owner-drafted reply per comment (never auto-sent),
+`marketing_comment_style_samples` a small per-brand sample of the owner's own writing, and a
+`comment_inbox_enabled` switch on `marketing_accounts`. Every table is own-read with service-role writes and
+before-write ownership triggers. It is replayed in PGlite (`tests/lib/marketing-comment-inbox-database.test.ts`).
+
+## DNESKAi extra plan times, job cap and restyle, 8 November 2026
+
+`20261108150000_dneskai_plan_extra_times.sql` replaces the `local_time` check of `marketing_dneskai_plan` so slots may
+also sit at 10:00 and 14:30; both post on Instagram and Threads. `20261108151000_marketing_job_budget_24.sql` rewrites
+`marketing_private.marketing_enqueue_job` in place with a cap of 24 jobs per rolling 24 hours instead of 8; the rest
+of the function is unchanged. `20261108160000_dneskai_restyle.sql` adds two service-role functions for the plan's
+restyle step: `marketing_dneskai_restyle_add_picture` stores one stock picture for a brief (asset, link and the brief's
+media list in one transaction) and `marketing_dneskai_restyle_move_entry` moves the brief's calendar entry to the slot.

@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "dneskai-photo-golden/1",
+  "canvas": {
+    "width": 1080,
+    "height": 1350
+  },
+  "updatedAt": "2026-11-08",
+  "entries": [
+    {
+      "name": "cover-photo",
+      "templateId": "dneskai-bold-cover-photo",
+      "version": "1.0.0",
+      "pngHash": "93123f201fd376104599a966046b3ba8a2c044c888aaaf70121882006fa1c458"
+    },
+    {
+      "name": "cover-photo-crop",
+      "templateId": "dneskai-bold-cover-photo",
+      "version": "1.0.0",
+      "pngHash": "1e26390cb55c0540b0c1062b3309848c05d45ff52ebd869de930a03f475d83fa"
+    },
+    {
+      "name": "figure",
+      "templateId": "dneskai-bold-figure",
+      "version": "1.1.0",
+      "pngHash": "c70b3d962095df483f0948d892af39fc6c98fe5c98cba79897e358ba1c00cbe1"
+    },
+    {
+      "name": "split",
+      "templateId": "dneskai-bold-split",
+      "version": "1.1.0",
+      "pngHash": "381db3791d85b92b8714525e82def322cf455c7fe6207905c73272d5009870ef"
+    },
+    {
+      "name": "split-pair",
+      "templateId": "dneskai-bold-split-pair",
+      "version": "1.1.0",
+      "pngHash": "0d9b770327c3781c2ae9d2a0b453b93049b09c1b2b8cf3be22776ccaedfdc658"
+    },
+    {
+      "name": "statement",
+      "templateId": "dneskai-bold-statement",
+      "version": "1.1.0",
+      "pngHash": "a0239e50f890d9d655846db652452c179cf41118f701b165e8f019393d165be0"
+    },
+    {
+      "name": "statement-ink",
+      "templateId": "dneskai-bold-statement",
+      "version": "1.1.0",
+      "pngHash": "5699c5c6c2d138bb93ae9be48fa33e5ec8a113649f04fa906b83ccacc1fad06d"
+    },
+    {
+      "name": "sources",
+      "templateId": "dneskai-bold-sources-4",
+      "version": "1.1.0",
+      "pngHash": "edc6b8b8628126464d7f591e54cad64c97c30bc617c056992fb9778708dbaa59"
+    },
+    {
+      "name": "single-photo",
+      "templateId": "dneskai-bold-single-photo",
+      "version": "1.1.0",
+      "pngHash": "71b7d46832dd1a48f93104c7e507d24a78a5aec37eb1f28c6fddb9c1d965a356"
+    },
+    {
+      "name": "single-photo-focal",
+      "templateId": "dneskai-bold-single-photo",
+      "version": "1.1.0",
+      "pngHash": "b42cebb7c740f3ece9c83980277894a9f8a091785ae3a3b36d5c444097123197"
+    },
+    {
+      "name": "single-type",
+      "templateId": "dneskai-bold-single-type",
+      "version": "1.1.0",
+      "pngHash": "f155c3ce1ef31ba07afb92c502aa0c7643f600b65433b6e293cf84bc592a54ed"
+    },
+    {
+      "name": "acceptance-1",
+      "templateId": "dneskai-bold-cover-photo",
+      "version": "1.0.0",
+      "pngHash": "38222fba3451878cd8f37f32b40d151ebc4595792993a08c0e7ff9700df995db"
+    },
+    {
+      "name": "acceptance-2",
+      "templateId": "dneskai-bold-figure",
+      "version": "1.1.0",
+      "pngHash": "3e8bf5a23b503a0463f9b21879f95db4b1f763eb4a9762ea54e0567f61337f0b"
+    },
+    {
+      "name": "acceptance-3",
+      "templateId": "dneskai-bold-figure",
+      "version": "1.1.0",
+      "pngHash": "e3fbc1234144ffd1bc9343149e4c7fde9abbca0f7ede118a101dea29922f6ed5"
+    },
+    {
+      "name": "acceptance-4",
+      "templateId": "dneskai-bold-split-pair",
+      "version": "1.1.0",
+      "pngHash": "1d1f9fd1944a7e06a89517356db437c216174d370e73af48bc6ead6ea630be73"
+    },
+    {
+      "name": "acceptance-5",
+      "templateId": "dneskai-bold-statement",
+      "version": "1.1.0",
+      "pngHash": "9ad39be71acf8ecf7d39c93d6c847d65c0e0676321cf27663b1d8e6f49eb9f5d"
+    },
+    {
+      "name": "acceptance-6",
+      "templateId": "dneskai-bold-figure",
+      "version": "1.1.0",
+      "pngHash": "bd44e30417838abce02e868cb1ef82cc7e8838f3ae6b8b30a397cb7f010ad466"
+    },
+    {
+      "name": "acceptance-7",
+      "templateId": "dneskai-bold-sources-4",
+      "version": "1.1.0",
+      "pngHash": "5bbd31e56fbb635dfc0ab756375c54f0780924e81cbe3a15febe622dff8a8704"
+    }
+  ]
+}

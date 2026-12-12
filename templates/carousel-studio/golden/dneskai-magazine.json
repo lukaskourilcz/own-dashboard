@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "dneskai-photo-golden/1",
+  "canvas": {
+    "width": 1080,
+    "height": 1350
+  },
+  "updatedAt": "2026-11-08",
+  "entries": [
+    {
+      "name": "acceptance-1-cover-photo",
+      "templateId": "dneskai-magazine-cover-photo",
+      "version": "1.0.0",
+      "pngHash": "d9c531b3b7b700ce67e023b377ec13569e8950c0e40c6e94694043ef9536f30b"
+    },
+    {
+      "name": "acceptance-2-figure",
+      "templateId": "dneskai-magazine-figure",
+      "version": "1.1.0",
+      "pngHash": "b4ff7653d989be909dbad70dcbd47c780fa513fb2fb6896e5f21e86294a2d093"
+    },
+    {
+      "name": "acceptance-3-figure",
+      "templateId": "dneskai-magazine-figure",
+      "version": "1.1.0",
+      "pngHash": "9f06364fa7752c7b7e26b11be30e8185484d9df8115fb0e68314cabed4d49a49"
+    },
+    {
+      "name": "acceptance-4-split",
+      "templateId": "dneskai-magazine-split-pair",
+      "version": "1.1.0",
+      "pngHash": "1d07a602d839f838ce2c3779ae2ec86b2779dd06987d6f50de01d3827b3c68aa"
+    },
+    {
+      "name": "acceptance-5-statement",
+      "templateId": "dneskai-magazine-statement",
+      "version": "1.1.0",
+      "pngHash": "bd26fdaf744040c6d75ed12039475ea255e6eb582f134304db7d10525854399a"
+    },
+    {
+      "name": "acceptance-6-figure",
+      "templateId": "dneskai-magazine-figure",
+      "version": "1.1.0",
+      "pngHash": "4fd72776eb0b6312807d504c7a0e20cb7017324ddbdad7cf04650f14b2037eba"
+    },
+    {
+      "name": "acceptance-7-sources",
+      "templateId": "dneskai-magazine-sources-4",
+      "version": "1.1.0",
+      "pngHash": "6f4e3b86dc14493ba530791bdea6f7dd1f2922056c20fe9f985336a8580f6cd0"
+    },
+    {
+      "name": "cover-photo",
+      "templateId": "dneskai-magazine-cover-photo",
+      "version": "1.0.0",
+      "pngHash": "62273e166d5b44deec5cc09ff5c915fc272351fcac9e12674c57e94603a0636b"
+    },
+    {
+      "name": "cover-photo-crop",
+      "templateId": "dneskai-magazine-cover-photo",
+      "version": "1.0.0",
+      "pngHash": "bcc4c5b7c0749dab78e568b83d0d9033bafe18c3fd0722ce26bf8d9221bd902c"
+    },
+    {
+      "name": "figure",
+      "templateId": "dneskai-magazine-figure",
+      "version": "1.1.0",
+      "pngHash": "35884c0a3f08ad0ec5c4bf2fe90754565f53f9a2d1e1edcdb3b587a80cb60e3b"
+    },
+    {
+      "name": "split",
+      "templateId": "dneskai-magazine-split",
+      "version": "1.1.0",
+      "pngHash": "e85dd2386cf30430cbbb4b87f7edcbefd26200b19aa69b7577a01533fb1f53b5"
+    },
+    {
+      "name": "split-pair",
+      "templateId": "dneskai-magazine-split-pair",
+      "version": "1.1.0",
+      "pngHash": "56f926ee84aa2e236d1028ba87e2a77ebf1e566635ddc7b47df21575a1312e7b"
+    },
+    {
+      "name": "statement",
+      "templateId": "dneskai-magazine-statement",
+      "version": "1.1.0",
+      "pngHash": "51e18335e4139daee34e592018c7908ebc1a97374b4aaaeb0d70c0cc53123b45"
+    },
+    {
+      "name": "statement-ink",
+      "templateId": "dneskai-magazine-statement",
+      "version": "1.1.0",
+      "pngHash": "e5da29f42582ea9cbe71a0f5c7da76f1019d6f49f4e688b228a744a4b398b2f6"
+    },
+    {
+      "name": "sources",
+      "templateId": "dneskai-magazine-sources-4",
+      "version": "1.1.0",
+      "pngHash": "616ee5ab65c1f061fc71718b10eddbd733e13226e8c88306800d2b5cd30792ad"
+    },
+    {
+      "name": "single-photo",
+      "templateId": "dneskai-magazine-single-photo",
+      "version": "1.1.0",
+      "pngHash": "70ca57e815efa35b1e64cc6d46e705943cff254ce67beff8b0fc51421cdd757b"
+    },
+    {
+      "name": "single-photo-focal",
+      "templateId": "dneskai-magazine-single-photo",
+      "version": "1.1.0",
+      "pngHash": "a9b8abab3137bbfbd1919445cafbb4a1a7233d10fdc7f0a45ce7c317c4dc33e0"
+    },
+    {
+      "name": "single-type",
+      "templateId": "dneskai-magazine-single-type",
+      "version": "1.1.0",
+      "pngHash": "71dea81911a62560f839541420db6f0d297acd50bee97a19665cd000b0576177"
+    }
+  ]
+}

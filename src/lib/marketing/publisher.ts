@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { parseContentRevision, parseSourcePacket, publishedStoryReceipt, renderReportBlocks, revisionReadiness, sourceUsable, type MarketingRevisionRow, type PublicationRow, type SourcePacket, type ContentRevision } from './contracts';
 import { contentHash, revisionContentHash } from './hashes';
+import { dneskaiPublicText } from './dneskai-caption';
 
 export const MARKETING_SOURCE_MAX_AGE_MS = 15 * 60_000;
 export type MarketingPublishAccount = { id: string; user_id: string; brand: ContentRevision['brand']; platform: ContentRevision['account']['platform'];
@@ -45,7 +46,7 @@ export const CONTAINER_RETRY_CODE = 'container-retry';
  */
 export function containerFailureRetryable(code: string): boolean {
   return /^meta-http-(5\d\d|429)$/.test(code) || ['meta-request-uncertain', 'meta-invalid-response', 'container-identity-unavailable', 'container-status-unavailable',
-    'publication-deadline-exceeded', 'checkpoint-or-revalidation-failed'].includes(code);
+    'publication-deadline-exceeded', 'checkpoint-or-revalidation-failed', 'carousel-video-processing'].includes(code);
 }
 export type PublisherState = { revisionRow: MarketingRevisionRow; account: MarketingPublishAccount; sources: SourcePacket[] };
 /** The rendered MP4 of a DNESKAi deck Reel (#163, #165): a signed URL Instagram fetches, and the bytes it must be. */
@@ -60,6 +61,11 @@ export const deckReel = (revision: ContentRevision) => revision.format === 'reel
 export type PublishMarketingInput = PublisherState & { publication: PublicationRow & { user_id: string; lease_until?: string | null };
   /** Required for a deck Reel; the orchestrator renders it before the claim. */
   reel?: MarketingReelVideo | null;
+  /**
+   * Video-first carousels (8 November 2026): per slide index, the stored clip that goes out as that carousel item
+   * instead of the slide JPEG. Absent: every item is its JPEG, as before.
+   */
+  slideVideos?: Readonly<Record<number, { url: string }>> | null;
   /** With a dry run, also run the read-only remote checks (account, asset bytes, quota) and stop before any container. */
   preflight?: boolean;
   config: MetaPublisherConfig; dryRun?: boolean; now?: Date; signal?: AbortSignal; fetcher?: typeof fetch; wait?: (ms: number) => Promise<void>;
@@ -449,6 +455,13 @@ export async function publishMarketingRevision(input: PublishMarketingInput): Pr
       // Story text is rendered in the JPEG. The stored caption is internal
       // review copy; it is never sent as a public Story caption or alt_text.
       const fields: Record<string, string> = revision.format === 'story' ? {} : { [threads ? 'text' : 'caption']: revision.caption };
+      // DNESKAi (owner decision, 8 November 2026): no AI disclosure line, and on Threads the article's topic goes out as
+      // the post's topic tag instead of a hashtag line in the text.
+      if (revision.brand === 'dneskai' && revision.format !== 'story') {
+        const shown = dneskaiPublicText(revision.caption, threads ? 'threads' : 'instagram');
+        fields[threads ? 'text' : 'caption'] = shown.text;
+        if (threads && shown.topicTag) fields.topic_tag = shown.topicTag;
+      }
       // Instagram accepts alt_text on image containers only; Threads takes it for images and videos.
       const altText = (asset: ContentRevision['assets'][number]): Record<string, string> => threads || asset.mimeType === 'image/jpeg' ? { alt_text: asset.alt } : {};
       if (revision.format === 'story') {
@@ -461,8 +474,24 @@ export async function publishMarketingRevision(input: PublishMarketingInput): Pr
         if (revision.audio && 'instagramAudioId' in revision.audio) fields.audio_configuration = JSON.stringify({ audio_id: revision.audio.instagramAudioId, audio_volume: 100 });
       } else if (revision.format === 'carousel') {
         const children: string[] = [];
-        for (const asset of revision.assets) children.push(await create({ ...(asset.mimeType === 'video/mp4' ? { media_type: 'VIDEO' } : threads ? { media_type: 'IMAGE' } : {}),
-          [asset.mimeType === 'video/mp4' ? 'video_url' : 'image_url']: asset.url, is_carousel_item: 'true', ...altText(asset) }));
+        const videoChildren: string[] = [];
+        for (const [index, asset] of revision.assets.entries()) {
+          const clip = input.slideVideos?.[index];
+          // A video-first slide goes out as its clip; Instagram takes alt text on images only, Threads on both.
+          if (clip) { const child = await create({ media_type: 'VIDEO', video_url: clip.url, is_carousel_item: 'true', ...(threads ? { alt_text: asset.alt } : {}) }); children.push(child); videoChildren.push(child); continue; }
+          children.push(await create({ ...(asset.mimeType === 'video/mp4' ? { media_type: 'VIDEO' } : threads ? { media_type: 'IMAGE' } : {}),
+            [asset.mimeType === 'video/mp4' ? 'video_url' : 'image_url']: asset.url, is_carousel_item: 'true', ...altText(asset) }));
+        }
+        // Video items are processed before the carousel may name them; one still processing retries the containers next tick.
+        for (const child of videoChildren) {
+          let status = 'IN_PROGRESS';
+          for (let attempt = 0; attempt < REEL_CONTAINER_POLL.attempts && status === 'IN_PROGRESS'; attempt++) {
+            if (attempt) await pollWait(input, Math.max(0, Math.min(REEL_CONTAINER_POLL.intervalMs, input.config.pollIntervalMs ?? REEL_CONTAINER_POLL.intervalMs)));
+            status = await containerStatus(input, child);
+          }
+          if (status === 'IN_PROGRESS') throw new MetaFailure('carousel-video-processing');
+          if (status !== 'FINISHED') throw new MetaFailure('carousel-video-failed');
+        }
         Object.assign(fields, { media_type: 'CAROUSEL', children: children.join(',') });
       } else if (revision.assets[0]) {
         // An Instagram single image is the default container type: image_url without media_type or children.
@@ -476,9 +505,15 @@ export async function publishMarketingRevision(input: PublishMarketingInput): Pr
       // auto_publish_text is omitted: container creation cannot approve or publish a thread.
       try { container = await create(fields); }
       catch (error) {
-        // A sound Instagram refuses for this account or region (#167): nothing was created; the owner picks a library track.
-        if (fields.audio_configuration && error instanceof MetaFailure && /^meta-http-4\d\d$/.test(error.code) && error.code !== 'meta-http-429') throw new MetaFailure('trending-audio-unavailable');
-        throw error;
+        // A topic tag Threads refuses (a 4xx; nothing was created): the topic goes in the text as its one hashtag instead.
+        if (fields.topic_tag && error instanceof MetaFailure && /^meta-http-4\d\d$/.test(error.code) && error.code !== 'meta-http-429') {
+          const { topic_tag: topic, ...rest } = fields;
+          container = await create({ ...rest, text: `${rest.text}\n\n#${topic}`.slice(0, 500) });
+        } else {
+          // A sound Instagram refuses for this account or region (#167): nothing was created; the owner picks a library track.
+          if (fields.audio_configuration && error instanceof MetaFailure && /^meta-http-4\d\d$/.test(error.code) && error.code !== 'meta-http-429') throw new MetaFailure('trending-audio-unavailable');
+          throw error;
+        }
       }
       await save('container-created', result('pending', 'container-pending', container));
     }

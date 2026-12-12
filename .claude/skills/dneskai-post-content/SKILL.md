@@ -13,9 +13,25 @@ enforce them; a change that lets any of them through is a bug.
 
 - **The first slide shows the headline and nothing else.** A carousel's cover and a single-image post's only
   slide carry no kicker, no body, no picture credit and no label.
+  One exception (owner decision, 8 November 2026): a series post's cover carries its series label and running
+  number above the headline („Slovník AI #3“). Code writes it (`series` on the cover slide, `dneskai-series.ts`);
+  the model never does. The same heading opens the caption and the Threads post.
+- **Every post shows a photo, on its first slide too** (owner decision, 8 November 2026). No text-only opener and
+  no type-only single post; a post without a usable photo is not published (`media-photo-missing`,
+  `plan-photo-missing`). An AI illustration (`generated`, credit „Ilustrace: AI“ in the database) is the last resort.
 - **No page counts.** No slide shows "02 / 05" or any other position or count.
 - **No picture credits on any slide.** "Obrázek: …" and "Foto: …" never appear in the graphics.
-- **No sources slide.** A deck is the written slides only; nothing is appended after them.
+- **No sources slide.** A deck is the written slides and, on a carousel, code's closing slide; nothing else is
+  appended.
+- **The closing slide** (owner, 8 November 2026) ends every carousel and is the same on every post: the
+  Higgsfield picture `dneskai-closing.jpg` with „Sleduj DNESKAi“ and „pro všechny novinky ze světa AI a
+  technologií. @dneskai“. Code writes it (`dneskai-closing.ts`), never the model. It is the owner's one exception to
+  the rule that nothing asks readers to follow; the model still writes no call to follow anywhere.
+- **Slide order** (owner, 8 November 2026): slides 1 and 2 carry a picture, slide 3 may be text alone, slide 4
+  carries a picture, then the closing slide. Fewer than three usable pictures: at most three written slides. One
+  usable picture: slide 2 shows it again, cropped closer.
+- **Style**: each post is drawn at random in Spotlight or Plakát (stored in the deck's `kit`; Video-first was dropped on 8 November 2026 and a queued Video-first post is redrawn). Key words of a
+  headline are marked `[[like this]]`; Plakát and Video-first colour them, other kits drop the marks. Never a box behind the text.
 - **No text about sources or verification.** No slide says where information comes from, which article,
   text or announcement states it, or whether it is confirmed or independently verified. Never "Zdrojem je
   oznámení samotného…", "Údaj pochází od firmy samotné", "nezávislé potvrzení chybí", "Z dostupného textu
@@ -26,10 +42,15 @@ enforce them; a change that lets any of them through is a bug.
 
 - The same ban on text about sources and verification.
 - No source list, no links, no picture credits.
-- It ends with the AI disclosure ("Text připravil jazykový model. Výběr a schválení: redakce DNESKAi.") and
-  the hashtags.
+- It ends with the hashtags. **No AI disclosure line** ("Text připravil jazykový model…"): the owner removed it
+  from every post on 8 November 2026; the publisher drops it from captions stored before that.
+- On Threads the post's topic tag is always the article's topic, written the way people write the name with a
+  capital (`FioBanka`, `Alexa`, `OpenAI`): the deck's `topic`, else the caption's first hashtag after `#dneskai`.
+  It goes out as `topic_tag`, never `dneskai` and never a hashtag line in the text. The Threads text is only the
+  caption's first paragraph; the rest of the story is on the slides.
+- **Only carousels and classic single-photo posts, never Reels** (owner, 8 November 2026).
 - **No call to comment or follow in model text.** The one allowed call is the keyword line, and code writes it
-  from the approved keyword, in its own paragraph before the disclosure: „Napište do komentáře „SKILL“ a pošleme
+  from the approved keyword, in its own paragraph before the hashtags: „Napište do komentáře „SKILL“ a pošleme
   vám návod do zpráv.“ Only posts with a keyword (education) carry it; news posts do not. It holds no hashtag.
 - **At most 10 hashtags**, `#dneskai` first. Generation keeps to it, and every caption edit is checked. The keyword
   line does not count toward them.
@@ -45,7 +66,7 @@ enforce them; a change that lets any of them through is a bug.
 
 - Prompt and checks: `src/lib/marketing/dneskai-generation.ts` (`SYSTEM_RULES`, `validateDneskaiCopy`,
   `validateDneskaiReplyMessage`, `dneskaiTalksAboutSources`, `buildDneskaiDeck`, `assembleDneskaiCaption`,
-  `DNESKAI_HASHTAG_LIMIT`). The keyword line and the disclosure: `src/lib/marketing/dneskai-caption.ts`
+  `DNESKAI_HASHTAG_LIMIT`). The keyword line, the public text and the topic: `src/lib/marketing/dneskai-caption.ts`
   (`dneskaiKeywordLine`, `dneskaiCaptionWithKeyword`, also applied on every owner edit).
 - What each slide type draws: `DNESKAI_PLACED_FIELDS` and `DNESKAI_TEXT_LIMITS` in
   `src/lib/marketing/dneskai-slide-layout.ts`, held to the vendored studio by

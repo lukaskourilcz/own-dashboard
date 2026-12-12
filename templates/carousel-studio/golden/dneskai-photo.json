@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "dneskai-photo-golden/1",
+  "canvas": {
+    "width": 1080,
+    "height": 1350
+  },
+  "updatedAt": "2026-11-08",
+  "entries": [
+    {
+      "name": "cover-photo",
+      "templateId": "dneskai-cover-photo",
+      "version": "1.0.0",
+      "pngHash": "9c5adba33c1a7954a30f73084b77f112f992d7b75f5aaba6e2ed52779bb0dc30"
+    },
+    {
+      "name": "cover-photo-crop",
+      "templateId": "dneskai-cover-photo",
+      "version": "1.0.0",
+      "pngHash": "dcbb9882819e0259765bfbe859367e67a289e2f5793321726cb25089199ca2db"
+    },
+    {
+      "name": "figure",
+      "templateId": "dneskai-figure",
+      "version": "1.1.0",
+      "pngHash": "547fa9babd7d2394adef2b317ad1fdf7047e1d6647ee7a667c68dac9dfe4edae"
+    },
+    {
+      "name": "split",
+      "templateId": "dneskai-split",
+      "version": "1.1.0",
+      "pngHash": "084fcfe85526638856d3be5b03804415c45ae411cbc7e7cc0a409a87814c9fd2"
+    },
+    {
+      "name": "split-pair",
+      "templateId": "dneskai-split-pair",
+      "version": "1.1.0",
+      "pngHash": "ca139e1f344034176ec4f349da8ef20c1bce9a3f8d59d66e59824d7c8afb0a2f"
+    },
+    {
+      "name": "statement",
+      "templateId": "dneskai-statement",
+      "version": "1.1.0",
+      "pngHash": "44f1012222211beee76249f055afbbddaf3a40297dca781cd32a6fe41da183bd"
+    },
+    {
+      "name": "statement-ink",
+      "templateId": "dneskai-statement",
+      "version": "1.1.0",
+      "pngHash": "d50fbbf03d4bfe2eb02af640381fa09d680cb51a7b9f9794c7b8ba476a1f7a75"
+    },
+    {
+      "name": "sources",
+      "templateId": "dneskai-sources-4",
+      "version": "1.1.0",
+      "pngHash": "c0e1de79b803f5ddc08c9fb01601c0fd7a03fcae5b6f9691b612e365d19ab936"
+    },
+    {
+      "name": "single-photo",
+      "templateId": "dneskai-single-photo",
+      "version": "1.1.0",
+      "pngHash": "24d2c99289a5f6044ac2af7029146f2b050a84f35adaa0a88d54f4a9d277601a"
+    },
+    {
+      "name": "single-photo-focal",
+      "templateId": "dneskai-single-photo",
+      "version": "1.1.0",
+      "pngHash": "12ef1593f5b9529c3a3a61f1cf2c5639a052f272d7fb366a20daac1d8c753b41"
+    },
+    {
+      "name": "single-type",
+      "templateId": "dneskai-single-type",
+      "version": "1.1.0",
+      "pngHash": "90d8162e75a675b339f1e10e9246db4abf430709d2f8cdde3ba245878ec08285"
+    }
+  ]
+}
