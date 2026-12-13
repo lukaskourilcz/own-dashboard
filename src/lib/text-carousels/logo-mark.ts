@@ -31,6 +31,11 @@ const NEAR = 28;
 const CORE = 2;
 /** How far around an edge pixel the mark's own colour is looked for, in pixels. */
 const INK_REACH = 3;
+/**
+ * How far a soft edge may stray from the line between the background and its ink: a share of its own distance from
+ * the background.
+ */
+const BLEND_SLACK = 0.15;
 /** A group of at most this many pixels off the background, none of them deep in a mark, is noise. */
 const SPECK = 12;
 /** Pixels at least this opaque count as shown, when the mark is cropped. */
@@ -49,10 +54,32 @@ const MONO_STRAY = 0.005;
 const rgbAt = (data: ArrayLike<number>, index: number): Rgb => [data[index * 4], data[index * 4 + 1], data[index * 4 + 2]];
 const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
+/**
+ * How far `color` lies from the background towards `ink`, along the line between them: 0 at the background, 1 at
+ * the ink. 1 when the two are the same colour.
+ */
+function shareOf(color: Rgb, ground: Rgb, ink: Rgb): number {
+  const span: Rgb = [ink[0] - ground[0], ink[1] - ground[1], ink[2] - ground[2]];
+  const length = span[0] ** 2 + span[1] ** 2 + span[2] ** 2;
+  if (length < 1) return 1;
+  return ((color[0] - ground[0]) * span[0] + (color[1] - ground[1]) * span[1] + (color[2] - ground[2]) * span[2]) / length;
+}
+
+/**
+ * Whether `color` is `ink` over the background at some share: a soft edge of that ink. It may stray from the line
+ * between the two by BLEND_SLACK of its own distance from the background, so JPEG noise passes and a thin stroke in
+ * another hue, such as light blue beside navy, does not.
+ */
+function blendOf(color: Rgb, ground: Rgb, ink: Rgb): boolean {
+  const share = Math.min(1, Math.max(0, shareOf(color, ground, ink)));
+  const onLine: Rgb = [ground[0] + share * (ink[0] - ground[0]), ground[1] + share * (ink[1] - ground[1]), ground[2] + share * (ink[2] - ground[2])];
+  return distance(color, onLine) <= BLEND_SLACK * distance(color, ground);
+}
+
 /** Counts of each channel value, 0 to 255, for medians without sorting a million pixels. */
 type Histogram = [Uint32Array, Uint32Array, Uint32Array];
 const histogram = (): Histogram => [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
-function count(into: Histogram, color: Rgb) {
+function tally(into: Histogram, color: Rgb) {
   for (let channel = 0; channel < 3; channel += 1) into[channel][Math.min(255, Math.max(0, Math.round(color[channel])))] += 1;
 }
 /** The median colour, channel by channel: the value at place floor(n / 2) in sorted order. */
@@ -85,7 +112,7 @@ export function detectFlatBackdrop(pixels: Pixels): FlatBackdrop | null {
   if (border.some((index) => data[index * 4 + 3] < 250)) return null;
   const colors = border.map((index) => rgbAt(data, index));
   const counts = histogram();
-  for (const other of colors) count(counts, other);
+  for (const other of colors) tally(counts, other);
   const color = medianOf(counts, colors.length);
   const share = colors.filter((other) => distance(other, color) <= BORDER_NEAR).length / colors.length;
   return share >= MARK_BACKDROP_SHARE ? { color, share } : null;
@@ -190,6 +217,23 @@ export function knockOutBackdrop(pixels: Pixels, backdrop: FlatBackdrop): MarkCu
     if (!deep && members.length <= SPECK) for (const index of members) clear[index] = 1;
   }
 
+  // The mark's main colour: the median of its innermost pixels, deep in it if any are, else as far in as any are.
+  // A hairline has no deep pixel near it and none of its own pixels is fully covered, so it needs this colour. It
+  // takes it only in a mark of one colour, where nearly every pixel that shows is that colour over the background
+  // at some share: in a mark of two colours, a thin stroke of the second keeps its own.
+  const levels = [histogram(), histogram(), histogram()];
+  const sizes = [0, 0, 0];
+  for (let index = 0; index < count; index += 1) {
+    if (clear[index]) continue;
+    tally(levels[reach[index] - 1], rgbAt(data, index));
+    sizes[reach[index] - 1] += 1;
+  }
+  const inmost = sizes[2] ? 2 : sizes[1] ? 1 : 0;
+  const main = sizes[inmost] ? medianOf(levels[inmost], sizes[inmost]) : null;
+  let blends = 0;
+  if (main) for (let index = 0; index < count; index += 1) if (!clear[index] && blendOf(rgbAt(data, index), ground, main)) blends += 1;
+  const hairInk = main && blends >= MONO_SHARE * (sizes[0] + sizes[1] + sizes[2]) ? main : null;
+
   const out = new Uint8ClampedArray(count * 4);
   for (let index = 0; index < count; index += 1) {
     if (clear[index]) continue;
@@ -198,7 +242,8 @@ export function knockOutBackdrop(pixels: Pixels, backdrop: FlatBackdrop): MarkCu
       out.set([pixel[0], pixel[1], pixel[2], 255], index * 4);
       continue;
     }
-    // The mark's colour here: the mean of the deep pixels around, else the neighbour farthest from the background.
+    // The mark's colour here: the mean of the deep pixels around. With none around, the main colour of a one-colour
+    // mark when the neighbour farthest from the background is a soft edge of it, else that neighbour.
     const x = index % width;
     const y = (index - x) / width;
     const sum = [0, 0, 0];
@@ -219,12 +264,9 @@ export function knockOutBackdrop(pixels: Pixels, backdrop: FlatBackdrop): MarkCu
         if (distance(other, ground) > distance(far, ground)) far = other;
       }
     }
-    const ink: Rgb = cells ? [sum[0] / cells, sum[1] / cells, sum[2] / cells] : far;
+    const ink: Rgb = cells ? [sum[0] / cells, sum[1] / cells, sum[2] / cells] : hairInk && blendOf(far, ground, hairInk) ? hairInk : far;
     // The share of the mark in this pixel: how far it lies from the background towards the mark's colour.
-    const span: Rgb = [ink[0] - ground[0], ink[1] - ground[1], ink[2] - ground[2]];
-    const length = span[0] ** 2 + span[1] ** 2 + span[2] ** 2;
-    const along = (pixel[0] - ground[0]) * span[0] + (pixel[1] - ground[1]) * span[1] + (pixel[2] - ground[2]) * span[2];
-    const alpha = length < 1 ? 1 : Math.min(1, Math.max(0, along / length));
+    const alpha = Math.min(1, Math.max(0, shareOf(pixel, ground, ink)));
     out.set([ink[0], ink[1], ink[2], Math.round(alpha * 255)], index * 4);
   }
   return cropShown(out, width, height);
@@ -250,7 +292,7 @@ export function markInk(pixels: Pixels): { mono: boolean; ink: string } {
   let solid = 0;
   for (let index = 0; index < width * height; index += 1) {
     if (data[index * 4 + 3] < SOLID) continue;
-    count(counts, rgbAt(data, index));
+    tally(counts, rgbAt(data, index));
     solid += 1;
   }
   if (!solid) return { mono: false, ink: "#000000" };

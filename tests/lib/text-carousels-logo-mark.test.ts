@@ -139,6 +139,46 @@ describe("knocking the background out", () => {
     expect(at(cut, 31, 25)[3]).toBe(0);
   });
 
+  it("gives hairlines the mark's colour at the share they hold, so a logo of thin white lines stays white", () => {
+    // Lines 1, 1.5, 2 and 3 px wide, a little sloped, so each one falls between two pixel rows somewhere. None of
+    // them has a pixel deep in the mark.
+    const line = (y0: number, width: number) => (x: number, y: number) => x >= 10 && x < 230 && Math.abs(y - (y0 + x * 0.014)) <= width / 2;
+    const marks = [1, 1.5, 2, 3].map((width, row) => ({ color: WHITE, inside: line(15 + row * 20, width) }));
+    const pixels = picture(240, 100, DARK, marks);
+    const cut = knockOutBackdrop(pixels, detectFlatBackdrop(pixels)!)!;
+    let worst = 0;
+    for (let y = 0; y < 100; y += 1) {
+      for (let x = 0; x < 240; x += 1) {
+        const [r, g, b, a] = at(cut, x, y);
+        if (a > 0) expect(Math.min(r, g, b)).toBeGreaterThanOrEqual(250);
+        let inside = 0;
+        for (let sy = 0; sy < 4; sy += 1) for (let sx = 0; sx < 4; sx += 1) if (marks.some((mark) => mark.inside(x + (sx + 0.5) / 4, y + (sy + 0.5) / 4))) inside += 1;
+        worst = Math.max(worst, Math.abs(a - (inside / 16) * 255));
+      }
+    }
+    // A pixel under a tenth covered is close enough to the background to be cleared, so up to 24 levels off.
+    expect(worst).toBeLessThanOrEqual(24);
+    expect(markInk(cut)).toEqual({ mono: true, ink: "#ffffff" });
+  });
+
+  it("keeps a hairline of a second colour in its own colour, beside a thick mark in the first", () => {
+    const navy: Rgb = [27, 42, 92];
+    const orange: Rgb = [240, 138, 36];
+    const hairline = (x: number, y: number) => x >= 10 && x < 230 && Math.abs(y - (15 + x * 0.014)) <= 0.5;
+    const pixels = picture(240, 100, WHITE, [{ color: navy, inside: box(20, 40, 220, 90) }, { color: orange, inside: hairline }]);
+    const cut = knockOutBackdrop(pixels, detectFlatBackdrop(pixels)!)!;
+    let shown = 0;
+    for (let y = 10; y < 22; y += 1) {
+      for (let x = 0; x < 240; x += 1) {
+        const [r, g, b, a] = at(cut, x, y);
+        if (a === 0) continue;
+        shown += 1;
+        expect(Math.hypot(r - orange[0], g - orange[1], b - orange[2])).toBeLessThan(Math.hypot(r - navy[0], g - navy[1], b - navy[2]));
+      }
+    }
+    expect(shown).toBeGreaterThan(220);
+  });
+
   it("clears noise in the background and small specks of dust away from the mark", () => {
     const pixels = picture(100, 60, DARK, [{ color: WHITE, inside: box(20, 15, 60, 45) }], 10);
     // Two specks of 2 × 2 px, far from the mark.
