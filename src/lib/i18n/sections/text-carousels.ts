@@ -337,6 +337,17 @@ const en = {
     close: "Close",
   },
 
+  looks: {
+    title: "Ready-made looks",
+    help: "One click sets the font, colours, band and highlight of the whole carousel. Undo brings the old look back.",
+    names: { classic: "Classic", editorial: "Editorial", paper: "Paper", contrast: "Contrast", clean: "Clean", night: "Night", forest: "Forest" },
+    ownKept: (count: number) => (count === 1 ? "1 slide has its own look and keeps it." : `${count} slides have their own look and keep it.`),
+    resetOwn: "Use the carousel look on all",
+    scope: "Applies to",
+    scopes: { slide: "This slide", selected: (count: number) => `Selected (${count})`, all: "Whole carousel" },
+    scopeHelp: { slide: "Only the slide you are editing.", selected: "The slide you are editing and the ticked ones.", all: "Every text slide, also those with their own look." },
+  },
+
   photo: {
     none: "No photo yet",
     choose: "Choose photo",
@@ -705,6 +716,17 @@ const cs: typeof en = {
     replaceAll: "Nahradit vše",
     replaced: (count: number) => (count === 1 ? "Nahrazen 1 výskyt." : `Nahrazeno výskytů: ${count}.`),
     close: "Zavřít",
+  },
+
+  looks: {
+    title: "Hotové vzhledy",
+    help: "Jedním kliknutím nastavíš písmo, barvy, pás a zvýraznění celého karuselu. Tlačítko Zpět vrátí původní vzhled.",
+    names: { classic: "Klasika", editorial: "Magazín", paper: "Papír", contrast: "Kontrast", clean: "Čistý", night: "Noc", forest: "Les" },
+    ownKept: (count: number) => (count === 1 ? "1 slide má vlastní vzhled a nechá si ho." : count < 5 ? `${count} slidy mají vlastní vzhled a nechají si ho.` : `${count} slidů má vlastní vzhled a nechá si ho.`),
+    resetOwn: "Dát všem vzhled karuselu",
+    scope: "Platí pro",
+    scopes: { slide: "Tenhle slide", selected: (count: number) => `Vybrané (${count})`, all: "Celý karusel" },
+    scopeHelp: { slide: "Jen slide, který upravuješ.", selected: "Slide, který upravuješ, a zaškrtnuté slidy.", all: "Všechny textové slidy, i ty s vlastním vzhledem." },
   },
 
   photo: {
