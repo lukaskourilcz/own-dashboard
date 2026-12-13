@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { closingDemoCarousel } from "@/lib/demo/text-carousel-closing-demo";
-import { deckLogoBox, LOGO_BOX, newDeckLogo, newestLogo, showsLogo, slideLogoInk, withLogoPicture } from "@/lib/text-carousels/logo";
-import { LOGO_SIZE_MAX, LOGO_SIZE_MIN, type Carousel, type Deck, type DeckLogo, type LogoKind, type Picture } from "@/lib/text-carousels/model";
+import { deckLogoBox, largestLogoSize, LOGO_BOX, newDeckLogo, newestLogo, showsLogo, slideLogoInk, withLogoPicture } from "@/lib/text-carousels/logo";
+import { LOGO_SIZE_MAX, LOGO_SIZE_MIN, LOGO_SIZE_STEP, type Carousel, type Deck, type DeckLogo, type LogoKind, type LogoPlace, type Picture } from "@/lib/text-carousels/model";
 
 /** The pure helpers of the owner's logo: defaults, which slides show it, its colour, its box and copying it. */
 
@@ -114,6 +114,60 @@ describe("deckLogoBox", () => {
         const value = box(width, height, 0.07, kind, place);
         expect(value.w, `${width}:${height} ${kind} ${place ?? ""}`).toBeGreaterThanOrEqual(1);
         expect(value.h, `${width}:${height} ${kind} ${place ?? ""}`).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+});
+
+describe("largestLogoSize", () => {
+  const at = (logo: DeckLogo, kind: LogoKind, place: LogoPlace, size: number) => ({ ...logo, [kind]: { ...logo[kind], place, size } }) as DeckLogo;
+  const PLACES: Array<[LogoKind, LogoPlace]> = [["cover", "top-center"], ["cover", "above-title"], ["text", "top-left"], ["text", "bottom-center"], ["closing", "top-right"], ["closing", "under-shops"]];
+
+  it("stops where the place holds the 520 x 150 preview wordmark", () => {
+    const logo = newDeckLogo(picture(520, 150), true);
+    // The 40 px strip at the bottom of a text slide holds it from 0.07, the 52 px top row from 0.09.
+    expect(largestLogoSize(at(logo, "text", "bottom-center", 0.07), "text")).toBe(0.07);
+    expect(largestLogoSize(at(logo, "text", "top-left", 0.07), "text")).toBe(0.09);
+    expect(largestLogoSize(at(logo, "closing", "top-right", 0.09), "closing")).toBe(0.09);
+    expect(largestLogoSize(at(logo, "closing", "under-shops", 0.09), "closing")).toBe(0.17);
+    expect(largestLogoSize(logo, "cover")).toBe(LOGO_SIZE_MAX);
+    // A square mark fits the bottom strip at one size only.
+    expect(largestLogoSize(at(newDeckLogo(picture(100, 100), true), "text", "bottom-center", 0.07), "text")).toBe(LOGO_SIZE_MIN);
+  });
+
+  it("gives a 3.5:1 wordmark a slider that grows it on text slides and on the closing slide", () => {
+    const logo = newDeckLogo(picture(700, 200), true);
+    const widths = (kind: LogoKind, place: LogoPlace) => {
+      const largest = largestLogoSize(at(logo, kind, place, LOGO_SIZE_MAX), kind);
+      const steps = Math.round((largest - LOGO_SIZE_MIN) / LOGO_SIZE_STEP);
+      return Array.from({ length: steps + 1 }, (_, step) => deckLogoBox(at(logo, kind, place, Number((LOGO_SIZE_MIN + step * LOGO_SIZE_STEP).toFixed(3))), kind).w);
+    };
+    // Bottom strip of a text slide: 101 px wide at the smallest size, 140 px at the largest.
+    expect(widths("text", "bottom-center")).toEqual([101, 111, 121, 131, 140]);
+    // The top row, 52 px tall, on text and closing slides: 101 to 182 px. At 0.09 it already fills the row.
+    expect(widths("text", "top-right")).toEqual([101, 111, 121, 131, 141, 152, 162, 172, 182]);
+    expect(widths("closing", "top-left")).toEqual(widths("text", "top-right"));
+    // Under the shops, 96 px tall: 101 to 336 px over 25 positions, 0.05 to 0.17.
+    const under = widths("closing", "under-shops");
+    expect([under.length, under[0], under.at(-1)]).toEqual([25, 101, 336]);
+  });
+
+  it("changes the box at every step up to it and at none past it", () => {
+    for (const [width, height] of [[100, 100], [200, 100], [520, 150], [700, 200], [440, 100], [800, 100], [2000, 100], [100, 200], [100, 400]]) {
+      for (const [kind, place] of PLACES) {
+        const label = `${width}:${height} ${kind} ${place}`;
+        const logo = newDeckLogo(picture(width, height), true);
+        const largest = largestLogoSize(at(logo, kind, place, 0.1), kind);
+        const steps = Math.round((largest - LOGO_SIZE_MIN) / LOGO_SIZE_STEP);
+        expect(Math.abs(LOGO_SIZE_MIN + steps * LOGO_SIZE_STEP - largest), label).toBeLessThan(1e-9);
+        let previous: ReturnType<typeof deckLogoBox> | null = null;
+        for (let step = 0; step <= steps; step += 1) {
+          const value = deckLogoBox(at(logo, kind, place, Number((LOGO_SIZE_MIN + step * LOGO_SIZE_STEP).toFixed(3))), kind);
+          if (previous) expect(value.w > previous.w || value.h > previous.h, `${label} step ${step}`).toBe(true);
+          previous = value;
+        }
+        const biggest = deckLogoBox(at(logo, kind, place, LOGO_SIZE_MAX), kind);
+        expect([previous!.w, previous!.h], label).toEqual([biggest.w, biggest.h]);
       }
     }
   });
