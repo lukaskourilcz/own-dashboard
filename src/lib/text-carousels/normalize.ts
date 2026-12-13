@@ -5,6 +5,8 @@
  * Text typed by hand has one paragraph per line. Both become one string per paragraph with single spaces.
  */
 
+import { cleanLines } from "./tidy";
+
 const SENTENCE_END = /[.!?…]["'“”»)\]*_~=]*$/u;
 /** A line of three or more dashes forces a new slide when a story is split. */
 export const SLIDE_BREAK = "---";
@@ -12,9 +14,6 @@ const BREAK_LINE = /^-{3,}$/;
 const SENTENCE_START = /^["'„“«([–—-]?\s?[\p{Lu}\d]/u;
 const WORD_HYPHEN_END = /\p{L}-$/u;
 
-function cleanLine(line: string): string {
-  return line.replace(/\u00ad/g, "").replace(/[\t\u00a0\u2007\u202f ]+/g, " ").trim();
-}
 
 /**
  * A hard-wrapped paste has mostly short lines that end in the middle of a sentence. Typed text has long lines that
@@ -40,7 +39,7 @@ export function joinWrapped(before: string, next: string): string {
 }
 
 export function normalizeStoryText(raw: string): string[] {
-  const lines = raw.normalize("NFC").replace(/\r\n?/g, "\n").split("\n").map(cleanLine);
+  const lines = cleanLines(raw);
   const wrapped = looksHardWrapped(lines);
   const paragraphs: string[] = [];
   let current = "";
@@ -79,5 +78,5 @@ export function normalizeStoryText(raw: string): string[] {
 
 /** Paragraphs of a slide's body as the editor holds them: one per line, blank lines ignored. */
 export function bodyParagraphs(body: string): string[] {
-  return body.normalize("NFC").replace(/\r\n?/g, "\n").split("\n").map(cleanLine).filter(Boolean);
+  return cleanLines(body).filter(Boolean);
 }

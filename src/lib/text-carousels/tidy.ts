@@ -5,12 +5,42 @@
  * changes the words; a paragraph that is already clean comes back as it was.
  */
 
-/** Characters that take no room and only confuse measuring: zero-width spaces, joiners between words, direction marks. */
-const INVISIBLE = /[\u200b\u200c\u2060\ufeff\u00ad\u200e\u200f\u202a-\u202e]/gu;
+/**
+ * Characters that take no room and only confuse measuring: the soft hyphen, zero-width spaces and joiners between
+ * words (U+034F, U+180E, U+200B, U+200C, U+2060 to U+2064, U+FEFF) and direction marks (U+061C, U+200E, U+200F,
+ * U+202A to U+202E, U+2066 to U+206F).
+ */
+const INVISIBLE = /[\u00ad\u034f\u061c\u180e\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/gu;
+
+/**
+ * Everything that reads as a space: the tab, the no-break and the typographic spaces, the blank Braille pattern
+ * (U+2800) and the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) that Instagram captions use as spacers, and a
+ * line end of any kind that is left inside a paragraph.
+ */
+const SPACE_LIKE = /[\t\u000b\u000c\u0085\u00a0\u115f\u1160\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u2800\u3000\u3164\uffa0]+/gu;
+
+/** Line ends of every kind: CR LF, the Unicode line and paragraph separators, next line, vertical tab, form feed. */
+const LINE_END = /\r\n?|[\u000b\u000c\u0085\u2028\u2029]/gu;
 
 /** Removes invisible characters and turns every kind of space into a plain one. Emoji joiners (U+200D) stay. */
 export function plainSpaces(text: string): string {
-  return text.replace(INVISIBLE, "").replace(/[\t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+/gu, " ");
+  return text.replace(INVISIBLE, "").replace(SPACE_LIKE, " ");
+}
+
+/**
+ * The lines of pasted or typed text, each with plain single spaces and no invisible characters. A line that holds
+ * only spaces, spacer characters or zero-width characters comes back empty.
+ */
+export function cleanLines(raw: string): string[] {
+  return raw
+    .normalize("NFC")
+    .replace(LINE_END, "\n")
+    .split("\n")
+    .map((line) => {
+      const text = plainSpaces(line).replace(/ {2,}/gu, " ").trim();
+      // A joiner with no emoji around it is the only thing plainSpaces keeps that cannot be seen.
+      return text.replace(/\u200d/gu, "") ? text : "";
+    });
 }
 
 const URL_LIKE = /^(?:https?:\/\/|www\.)|@\S+\.\S/iu;
