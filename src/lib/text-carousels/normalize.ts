@@ -53,6 +53,11 @@ const MIN_EXACT_COLUMN = 28;
 const MAX_COLUMN = 150;
 /** The share of mid-sentence line breaks a column must explain before the paste counts as wrapped. */
 const WRAPPED_SHARE = 0.7;
+/**
+ * The share of those breaks that must sit right at the column before the paste counts as an e-mail. A fixed column
+ * explains every one of them. A page in a proportional face explains most, and its short lines are no paragraph ends.
+ */
+const FIXED_SHARE = 0.9;
 /** In a wrapped paste at least this share of lines stops in the middle of a sentence. */
 const OPEN_SHARE = 0.3;
 /** When this share of the lines after an unfinished line starts with a capital, somebody typed sentences without full stops. */
@@ -126,7 +131,7 @@ function wrapOf(lines: ReadonlyArray<string | null>, others: readonly string[] =
   const running = open.filter(([, next]) => RUNS_ON_START.test(next));
   const reach = (line: string, next: string) => line.length + 1 + firstWord(next).length;
   const share = (limit: number) => (running.length ? running.filter(([line, next]) => reach(line, next) > limit).length / running.length : 0);
-  const fixed = share(column) >= WRAPPED_SHARE;
+  const fixed = share(column) >= FIXED_SHARE;
   const limit = fixed ? column : PAGE_FULL * column;
   const cues = open.filter(([line, next]) => proseCue(line, next)).length;
   const openLines = filled.slice(0, -1).filter((line) => !ended(line)).length;

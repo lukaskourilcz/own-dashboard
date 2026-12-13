@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SLIDE_BREAK, bodyParagraphs, joinWrapped, normalizeStoryText, storyShape } from "@/lib/text-carousels/normalize";
 import { hasFormatting, plainText } from "@/lib/text-carousels/inline";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { cleanLines, escapeStrayMarks, leadingTitle, markdownInline, plainSpaces, tidyParagraph } from "@/lib/text-carousels/tidy";
 
 // Neutral synthetic Czech texts in the shapes a paste arrives in: typed, copied from a page, an e-mail, a chat,
@@ -42,6 +43,51 @@ function wrapAt(text: string, column: number, afterHyphens = false): string {
 }
 
 const WIDTHS = Array.from({ length: 61 }, (_, index) => 30 + 2 * index);
+
+/**
+ * Sets every paragraph the way a page is set: a line takes words for as long as `fits` says so, which may measure
+ * the line in pixels. No word is cut.
+ */
+function pageOf(text: string, fits: (line: string) => boolean): string {
+  return text
+    .split("\n")
+    .map((paragraph) => {
+      const lines: string[] = [];
+      let line = "";
+      for (const word of paragraph.split(" ")) {
+        if (!line || fits(`${line} ${word}`)) {
+          line = line ? `${line} ${word}` : word;
+          continue;
+        }
+        lines.push(line);
+        line = word;
+      }
+      if (line) lines.push(line);
+      return lines.join("\n");
+    })
+    .join("\n");
+}
+
+/** Body text of a document: Inter at 16 px, on pages 300 to 850 px wide. */
+const inter = metricsMeasureFor({ family: "inter", weight: 400, size: 16 });
+const PAGE_WIDTHS = Array.from({ length: 56 }, (_, index) => 300 + 10 * index);
+
+/** Where each paragraph starts, counted in characters without spaces and hyphens. */
+function paragraphStarts(paragraphs: string[]): number[] {
+  const starts: number[] = [];
+  let at = 0;
+  for (const paragraph of paragraphs) {
+    starts.push(at);
+    at += paragraph.replace(/[-\s]/gu, "").length;
+  }
+  return starts;
+}
+
+/** A paragraph break the source does not have, and a break of the source that is gone. */
+function breakFaults(got: string[], want: string[]): { invented: boolean; merged: boolean } {
+  const [read, source] = [paragraphStarts(got), paragraphStarts(want)];
+  return { invented: read.some((at) => !source.includes(at)), merged: source.some((at) => !read.includes(at)) };
+}
 
 describe("characters that cannot be seen", () => {
   it("reads every kind of line end as a line break", () => {
@@ -230,6 +276,62 @@ describe("telling a wrapped paste from typed lines", () => {
   it("does not take a sentence that ends in an emoji for an unfinished line", () => {
     const lines = ["Ráno jsme vyšli z chaty a šli lesem k jezeru 😀", "Cesta byla dlouhá, ale stála za to ❤\ufe0f", "Večer jsme seděli u ohně a zpívali až do noci 🔥", "A ráno zase zpátky do města a do práce 🚆"];
     expect(storyShape(lines.join("\n")).wrapped).toBe(false);
+  });
+});
+
+describe("a page set in a proportional face", () => {
+  const TEXTS: Record<string, string> = { story: read("hike-story.txt"), bakery: read("paste-bakery.txt"), cabin: read("paste-cabin.txt"), numbers: read("trip-numbers.txt") };
+
+  it("does not start a paragraph after a line that ends a sentence a few letters short", () => {
+    // Six lines of one paragraph. The third ends a sentence and is six characters shorter than the longest.
+    const page = [
+      "Pekárna na rohu náměstí otevírala každý den v šest ráno a první zákazníci stáli u",
+      "dveří už o čtvrt hodiny dřív. Pekař vstával ve tři, zatopil v peci a do velké mísy",
+      "nasypal mouku, sůl a kvásek, který dostal od svého otce a ten zase od svého.",
+      "Těsto nechal kynout pod plátnem a mezitím si u okna vypil hrnek kávy a díval se",
+      "na prázdnou ulici. V zimě bylo za oknem ještě dlouho tma a ve světle lampy se",
+      "třpytil sníh, v létě už svítalo a z kaštanu u kašny se ozývali kosi.",
+    ];
+    expect(storyShape(page.join("\n"))).toEqual({ paragraphs: [page.join(" ")], wrapped: true, lines: 6 });
+  });
+
+  it("invents a paragraph break on 4 of 224 pages", () => {
+    // Lines of a page differ in length, so a line that ends a sentence may stop short of the others without ending
+    // its paragraph. Measured before the page rule read these pastes: a break was invented on 18 pages.
+    const invented: string[] = [];
+    const merged: string[] = [];
+    for (const [name, text] of Object.entries(TEXTS)) {
+      const want = text.split("\n\n");
+      for (const width of PAGE_WIDTHS) {
+        const got = normalizeStoryText(pageOf(text, (line) => inter(line) <= width));
+        expect(got.join(" "), `${name} at ${width}`).toBe(want.join(" "));
+        const faults = breakFaults(got, want);
+        if (faults.invented) invented.push(`${name} ${width}`);
+        if (faults.merged) merged.push(`${name} ${width}`);
+      }
+    }
+    // What is left: short pastes whose few breaks in mid-sentence all sit at one count of characters, as in an
+    // e-mail, and the cabin story at 730 px, where two such breaks are too few to show a wrap at all.
+    expect({ invented, merged }).toEqual({ invented: ["cabin 550", "cabin 560", "cabin 730", "numbers 850"], merged: [] });
+  });
+
+  it("merges two paragraphs on 79 of 224 pages that have no blank lines", () => {
+    // The price of the page rule. Without a blank line a paragraph of a page ends only where its last line stops
+    // well short, and a last line that fills three quarters of the page does not. Before, 68 pages merged two
+    // paragraphs and 18 invented a break.
+    let invented = 0;
+    let merged = 0;
+    for (const [name, text] of Object.entries(TEXTS)) {
+      const want = text.split("\n\n");
+      for (const width of PAGE_WIDTHS) {
+        const got = normalizeStoryText(pageOf(text, (line) => inter(line) <= width).replace(/\n\n/g, "\n"));
+        expect(got.join(" "), `${name} at ${width}`).toBe(want.join(" "));
+        const faults = breakFaults(got, want);
+        invented += Number(faults.invented);
+        merged += Number(faults.merged);
+      }
+    }
+    expect({ invented, merged }).toEqual({ invented: 4, merged: 79 });
   });
 });
 
