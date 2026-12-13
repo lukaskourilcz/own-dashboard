@@ -33,6 +33,8 @@ placeholder or generated screenshot.
 
 - **One dark on the cover** — The band under the title and the box under the subtitle now share one colour and one opacity and are drawn as one shape, so a cover no longer shows two different darks. The cover follows the carousel's band opacity (90 % in the default look; it was a fixed 72 %, so existing covers get darker). A Band opacity slider under the subtitle on the cover's Text tab sets it for the cover alone, with a button back to the carousel's value. The handle, the slide number and the swipe arrow take their slide's band colour and opacity too.
 
+- **A closing slide with the book and the audiobook** — Add closing slide, above the strip, ends a carousel with your book cover and audiobook cover, a line under them ("Available on all platforms" by default) and the shops and apps that sell the book. Turn shops on by name, or upload a logo file for any of them; white plates keep every logo readable. The background is made from the colours of your covers, in the style you pick: Glow, Gradient, Mist, Blurred cover or One colour. Other colours gives the same style in other colours, and the slide can also show its photo or the band colour. A book photographed on a white background comes without it: you check the cut before the picture is uploaded and can keep it as it is. The closing slide always stays last, whatever you add, move, split or load again, and a new one copies the covers and shops of your last closing slide, so you upload them once.
+
 ### Fixes
 
 - Design studio: cover titles and pull quotes keep a number with its unit and a preposition with its word when they are set in capitals.
@@ -50,6 +52,7 @@ placeholder or generated screenshot.
 - Design studio: a long paste with no blank lines splits about ten times faster, and a story with more forced breaks than slides keeps its text size instead of dropping to 22 px.
 - Design studio: bold, italic or highlight across a long cut sentence keeps its style, a bold abbreviation or date no longer ends a sentence, and italics closed at a sentence start leave no stray stars.
 - Design studio: a link or a row of characters longer than a slide holds is cut into pieces, so the carousel can be saved, and a pasted row of thousands of = or * signs no longer slows the split or leaves backslashes.
+- Design studio: the note that a slide has no text is red on the Text tab too, as it is in the slides to fix and the download check.
 
 ## 2026-12-10 — Links get a public page; growth plans get a section, daily tasks on Home and reminders from Muse; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
 
