@@ -212,6 +212,18 @@ describe("stored letters and offer letters", () => {
     expect(lettersForOffer([...letters, letters[1]], { id: "offer", company: "Example Studio" }).map((item) => item.id)).toEqual(["2", "1"]);
   });
 
+  it("matches a company written with its web domain", () => {
+    const letters = [
+      letter({ id: "cz", company: "Seznam.cz", updated_at: "2026-12-10T00:00:00Z" }),
+      letter({ id: "com", company: "Kiwi.com s.r.o.", updated_at: "2026-12-09T00:00:00Z" }),
+      letter({ id: "plain", company: "Northwind", updated_at: "2026-12-08T00:00:00Z" }),
+      letter({ id: "longer", company: "Seznamka.cz", updated_at: "2026-12-07T00:00:00Z" }),
+    ];
+    expect(lettersForOffer(letters, { id: "o", company: "Seznam" }).map((item) => item.id)).toEqual(["cz"]);
+    expect(lettersForOffer(letters, { id: "o", company: "Kiwi" }).map((item) => item.id)).toEqual(["com"]);
+    expect(lettersForOffer(letters, { id: "o", company: "Northwind.io" }).map((item) => item.id)).toEqual(["plain"]);
+  });
+
   it("collects every known company once", () => {
     expect(knownCompanies([{ company: "A" }], [{ company: "B" }, { company: null }], [{ company: "A" }, { company: " C " }])).toEqual(["A", "B", "C"]);
   });
