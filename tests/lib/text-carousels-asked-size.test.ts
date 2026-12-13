@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { historyReducer } from "@/components/text-carousels/use-deck-history";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { askedSizeOf, createDeck, duplicateSlide, moveSlideTo, removeSlide, resizeText, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
+import { askedSizeOf, createDeck, duplicateSlide, insertTextSlide, moveSlideTo, removeSlide, resizeText, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { memoMeasureFor } from "@/lib/text-carousels/layout";
 import { figtreeMeasureFor, metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { BODY_SIZE_MAX, BODY_SIZE_MIN, DeckSchema, parseDeck, slidePhoto, type Deck, type TextSlide } from "@/lib/text-carousels/model";
@@ -248,6 +248,30 @@ describe("a new split keeps the carousel whole and in order", () => {
     // A carousel that opens with text keeps its cover at the end.
     const last = moveSlideTo(deck, deck.slides[0].id, 99);
     expect(kinds(resplitDeck(last, measureFor).deck)).toEqual(["text", "text", "cover"]);
+  });
+
+  it("keeps the opening cover in front when a text slide with nothing to split stands before it", () => {
+    const hike = make();
+    const cover = hike.slides[0];
+    const added = insertTextSlide(hike, cover.id, "");
+    const emptyId = added.id as string;
+    const front = moveSlideTo(added.deck, emptyId, 0);
+    expect(kinds(front)).toEqual(["text", "cover", "text", "text", "text", "text", "text"]);
+    // An empty slide, one with only break lines and one with only a pull quote are all gone after the split.
+    for (const change of [{ body: "" }, { body: "---" }, { body: " --- \n---" }, { body: "", quote: "Ticho před bouřkou." }]) {
+      const again = resplitDeck(updateSlide(front, emptyId, change), measureFor).deck;
+      expect(kinds(again)).toEqual(["cover", "text", "text", "text", "text", "text"]);
+      expect(again.slides[0]).toBe(cover);
+      expect(bodies(again)).toEqual(bodies(hike));
+    }
+    // A second cover behind such a slide and in front of all the text opens the carousel too.
+    const second = insertTextSlide(duplicateSlide(hike, cover.id).deck, cover.id, "").deck;
+    expect(kinds(second).slice(0, 4)).toEqual(["cover", "text", "cover", "text"]);
+    expect(kinds(resplitDeck(second, measureFor).deck)).toEqual(["cover", "cover", "text", "text", "text", "text", "text"]);
+    // A slide with text in front of the cover is still the start of the story: the cover closes the carousel.
+    const story = resplitDeck(updateSlide(front, emptyId, { body: "Ráno jsme vyšli z chaty." }), measureFor).deck;
+    expect(story.slides[0]).toMatchObject({ kind: "text" });
+    expect(story.slides[story.slides.length - 1]).toBe(cover);
   });
 
   it("leaves one empty slide when there is no cover and no text", () => {

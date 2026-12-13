@@ -169,6 +169,14 @@ export function resizeText(deck: Deck, bodySize: number): Deck {
 const HEADING_LINE = /^\*\*(?:[^*]|\*(?!\*))+\*\*$/u;
 
 /**
+ * Whether a slide holds text a new split keeps: a line that is neither blank nor a forced break (`---`). A text
+ * slide without one (empty, only break lines, only a pull quote) is gone after the split.
+ */
+export function hasTextToSplit(slide: Slide): boolean {
+  return slide.kind === "text" && slide.body.split("\n").some((line) => line.trim() !== "" && line.trim() !== SLIDE_BREAK);
+}
+
+/**
  * Joins the text of every text slide and splits it again at the deck's style and at the size the owner asked for:
  * `askedSize` when an earlier split made the text smaller, else the size the text has. The field is set again
  * when this split comes out smaller too and goes away when the text is at the asked size, so a carousel that was
@@ -194,9 +202,10 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
   const height = slideHeight(deck);
   const asked = askedSizeOf(deck);
   const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: asked, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
-  // The covers in front of the first text slide open the carousel as before; any other cover closes it.
-  const firstText = deck.slides.findIndex((slide) => slide.kind === "text");
-  const opening = firstText < 0 ? covers : deck.slides.slice(0, firstText);
+  // The covers in front of the first slide with text to split open the carousel as before; any other cover closes
+  // it. A text slide the split drops is no border: a cover behind it still opens the carousel.
+  const firstText = deck.slides.findIndex(hasTextToSplit);
+  const opening = firstText < 0 ? covers : deck.slides.slice(0, firstText).filter((slide) => slide.kind === "cover");
   const slides: Slide[] = [...opening, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index])), ...covers.slice(opening.length)];
   // A carousel with no cover and no text would be left with no slide at all, which no deck may be: it keeps one.
   return { deck: withAsked({ ...deck, bodySize: size, slides: slides.length ? slides : [emptyTextSlide()] }, asked), truncated, rest, ...(count ? { count } : {}) };
