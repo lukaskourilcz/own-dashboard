@@ -1,4 +1,4 @@
-import type { Carousel } from "@/lib/text-carousels/model";
+import { DEFAULT_DECK_STYLE, type Carousel } from "@/lib/text-carousels/model";
 
 /**
  * The carousel /dev-preview and /guest show in the Design studio. It is written for the preview and has no photo:
@@ -17,8 +17,12 @@ export function demoCarousel(): Carousel {
     updatedAt: "2026-12-13T09:00:00.000Z",
     deck: {
       version: 1,
+      format: "4:5",
       photo: null,
+      library: [],
       accent: "amber",
+      style: { ...DEFAULT_DECK_STYLE, handle: "@nocni.vlak", numbering: true },
+      caption: "Příběh ze zasněžené stanice. Kam jste naposledy nedojeli včas?",
       bodySize: 34,
       source: DEMO_CAROUSEL_SOURCE,
       slides: [
@@ -26,7 +30,7 @@ export function demoCarousel(): Carousel {
         {
           id: "1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e",
           kind: "text",
-          body: DEMO_CAROUSEL_SOURCE.split("\n\n").slice(0, 2).join("\n"),
+          body: DEMO_CAROUSEL_SOURCE.split("\n\n").slice(0, 2).join("\n").replace("Ticho bylo tak hluboké", "**Ticho bylo tak hluboké**").replace("výpravčí s lucernou", "==výpravčí s lucernou=="),
           quote: "",
           size: null,
           band: "center",

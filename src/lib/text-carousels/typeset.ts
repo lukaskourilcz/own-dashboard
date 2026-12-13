@@ -5,17 +5,30 @@
  * conjunctions stay with the next word (ČSN 01 6910), and a free-standing dash stays with the word before it.
  */
 
+import { parseInline, sameStyle, type InlineStyle, type Run } from "./inline";
+import type { Align } from "./model";
+
 /** Width of a string in the font being set, in slide pixels. */
 export type Measure = (text: string) => number;
+/** The measure of text in an inline style: bold text is measured in the bold weight, italics as upright. */
+export type StyleMeasure = (style: InlineStyle) => Measure;
 
-type Token = { text: string; width: number; glue: "space" | "none" };
+type Token = { runs: Run[]; text: string; width: number; glue: "space" | "none" };
 
-export type SetWord = { text: string; x: number };
+/** A piece of one style inside a set word; `x` counts from the start of the line. */
+export type SetRun = { text: string; x: number; width: number; style: InlineStyle };
+export type SetWord = { text: string; x: number; width: number; runs: SetRun[] };
 export type SetLine = { words: SetWord[]; justified: boolean };
 export type SetParagraph = SetLine[];
 export type Typeset = { paragraphs: SetParagraph[]; lines: number; tooWide: string[] };
+export type TypesetOptions = {
+  align?: Align;
+  uppercase?: boolean;
+  /** Measures for formatted runs; without it every run is measured with `measure`. */
+  measureStyle?: StyleMeasure;
+};
 
-const NBSP = " ";
+const NBSP = "\u00a0";
 const ONE_LETTER = /^["'„“«(]?[vkszouaiVKSZOUAI]$/u;
 const DASH = /^[–—-]$/u;
 /** Spaces may shrink to this share of their width before a line counts as too full. */
@@ -33,24 +46,68 @@ const BREAKABLE_COMPOUND = 1 / 3;
 
 /** Words of a paragraph with ties applied: a tied group is joined by no-break spaces. */
 export function tieWords(paragraph: string): string[] {
-  const words = paragraph.split(" ").filter(Boolean);
-  const out: string[] = [];
-  let carry = "";
+  return tieRunWords(paragraph.split(" ").filter(Boolean).map((word) => [{ text: word, style: PLAIN_STYLE }])).map(runText);
+}
+
+const PLAIN_STYLE: InlineStyle = { bold: false, italic: false, underline: false, strike: false, mark: false };
+
+function runText(runs: Run[]): string {
+  return runs.map((run) => run.text).join("");
+}
+
+/** Joins runs, merging neighbours of the same style. */
+function merge(runs: Run[]): Run[] {
+  const out: Run[] = [];
+  for (const run of runs) {
+    if (!run.text) continue;
+    const last = out[out.length - 1];
+    if (last && sameStyle(last.style, run.style)) out[out.length - 1] = { text: last.text + run.text, style: last.style };
+    else out.push(run);
+  }
+  return out;
+}
+
+function joinTied(left: Run[], right: Run[]): Run[] {
+  const last = left[left.length - 1];
+  return merge([...left.slice(0, -1), { text: last.text + NBSP, style: last.style }, ...right]);
+}
+
+function tieRunWords(words: Run[][]): Run[][] {
+  const out: Run[][] = [];
+  let carry: Run[] | null = null;
   for (const word of words) {
-    if (DASH.test(word) && out.length && !carry) {
-      out[out.length - 1] += NBSP + word;
+    const plain = runText(word);
+    if (DASH.test(plain) && out.length && !carry) {
+      out[out.length - 1] = joinTied(out[out.length - 1], word);
       continue;
     }
-    const joined = carry ? carry + NBSP + word : word;
-    if (ONE_LETTER.test(word)) {
+    const joined: Run[] = carry ? joinTied(carry, word) : word;
+    if (ONE_LETTER.test(plain)) {
       carry = joined;
       continue;
     }
     out.push(joined);
-    carry = "";
+    carry = null;
   }
   if (carry) out.push(carry);
   return out;
+}
+
+/** Splits formatted text into words at spaces; a word may hold runs of several styles. */
+function runWords(runs: Run[]): Run[][] {
+  const words: Run[][] = [];
+  let current: Run[] = [];
+  for (const run of runs) {
+    run.text.split(/ +/).forEach((part, index) => {
+      if (index > 0 && current.length) {
+        words.push(merge(current));
+        current = [];
+      }
+      if (part) current.push({ text: part, style: run.style });
+    });
+  }
+  if (current.length) words.push(merge(current));
+  return words;
 }
 
 /** Splits a compound after its inner hyphens ("moc-důležitá" → "moc-", "důležitá"). */
@@ -59,28 +116,46 @@ export function hyphenParts(word: string): string[] {
   return parts.length > 1 ? parts : [word];
 }
 
-function tokens(paragraph: string, measure: Measure, width: number): { tokens: Token[]; tooWide: string[] } {
+/** The runs between two character offsets of a word. */
+function sliceRuns(runs: Run[], from: number, to: number): Run[] {
+  const out: Run[] = [];
+  let at = 0;
+  for (const run of runs) {
+    const start = Math.max(from, at);
+    const end = Math.min(to, at + run.text.length);
+    if (start < end) out.push({ text: run.text.slice(start - at, end - at), style: run.style });
+    at += run.text.length;
+  }
+  return out;
+}
+
+function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: number, uppercase: boolean): { tokens: Token[]; tooWide: string[] } {
+  const parsed = parseInline(paragraph).map((run) => (uppercase ? { text: run.text.toLocaleUpperCase("cs"), style: run.style } : run));
   const out: Token[] = [];
   const tooWide: string[] = [];
-  for (const word of tieWords(paragraph)) {
-    const whole = measure(word);
-    const parts = hyphenParts(word);
+  for (const word of tieRunWords(runWords(parsed))) {
+    const text = runText(word);
+    const whole = measureRuns(word);
+    const parts = hyphenParts(text);
     if (whole <= width && (parts.length === 1 || whole <= width * BREAKABLE_COMPOUND)) {
-      out.push({ text: word, width: whole, glue: "space" });
+      out.push({ runs: word, text, width: whole, glue: "space" });
       continue;
     }
+    let offset = 0;
     parts.forEach((part, index) => {
-      const partWidth = measure(part);
+      const runs = sliceRuns(word, offset, offset + part.length);
+      offset += part.length;
+      const partWidth = measureRuns(runs);
       if (partWidth > width) tooWide.push(part);
-      out.push({ text: part, width: partWidth, glue: index === 0 ? "space" : "none" });
+      out.push({ runs, text: part, width: partWidth, glue: index === 0 ? "space" : "none" });
     });
   }
   return { tokens: out, tooWide };
 }
 
-function breakParagraph(list: Token[], measure: Measure, width: number, space: number): Array<[number, number]> {
+function breakParagraph(list: Token[], leadWidth: (token: Token) => number, width: number, space: number, align: Align): Array<[number, number]> {
   const n = list.length;
-  const hyphen = measure("-");
+  const justify = align === "justify";
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
   const from = new Array<number>(n + 1).fill(-1);
   best[0] = 0;
@@ -90,14 +165,16 @@ function breakParagraph(list: Token[], measure: Measure, width: number, space: n
     for (let start = end - 1; start >= 0; start -= 1) {
       words += list[start].width;
       if (start < end - 1 && list[start + 1].glue === "space") spaces += 1;
-      const lead = start > 0 && list[start].glue === "none" ? hyphen : 0;
-      const tight = words + lead + spaces * space * MIN_SPACE;
+      const lead = start > 0 && list[start].glue === "none" ? leadWidth(list[start]) : 0;
+      const tight = words + lead + spaces * space * (justify ? MIN_SPACE : 1);
       if (tight > width && end - start > 1) break;
       if (!Number.isFinite(best[start])) continue;
       const last = end === n;
+      const natural = words + lead + spaces * space;
       let cost: number;
       if (end - start === 1 && words + lead > width) cost = 1_000;
-      else if (last) cost = words + lead + spaces * space <= width ? 0 : 300 * (1 - (width - words - lead) / (spaces * space)) ** 2;
+      else if (!justify) cost = last ? 0 : (10 * (width - natural) / width) ** 2;
+      else if (last) cost = natural <= width ? 0 : 300 * (1 - (width - words - lead) / (spaces * space)) ** 2;
       else if (spaces === 0) cost = UNJUSTIFIABLE_LINE_COST;
       else {
         const ratio = (width - words - lead) / (spaces * space);
@@ -121,46 +198,69 @@ function breakParagraph(list: Token[], measure: Measure, width: number, space: n
   return lines;
 }
 
-function placeLine(list: Token[], start: number, end: number, last: boolean, measure: Measure, width: number, space: number): SetLine {
+function placeLine(list: Token[], start: number, end: number, last: boolean, measureRuns: (runs: Run[]) => number, width: number, space: number, align: Align): SetLine {
   const lead = start > 0 && list[start].glue === "none";
-  const texts = list.slice(start, end).map((token, index) => (index === 0 && lead ? `-${token.text}` : token.text));
-  const widths = texts.map((text, index) => (index === 0 && lead ? measure(text) : list[start + index].width));
-  const spaces = list.slice(start + 1, end).filter((token) => token.glue === "space").length;
-  const natural = widths.reduce((sum, value) => sum + value, 0);
-  // A last line is set flush left unless its spaces had to shrink to fit; so is a line too loose to justify.
-  const justified = spaces > 0 && (!last || natural + spaces * space > width) && (width - natural) / spaces <= space * MAX_STRETCH;
-  const gap = justified ? (width - natural) / spaces : space;
-  const words: SetWord[] = [];
-  let x = 0;
-  texts.forEach((text, index) => {
-    if (index > 0 && list[start + index].glue === "space") x += gap;
-    words.push({ text, x });
-    x += widths[index];
+  const words = list.slice(start, end).map((token, index) => {
+    if (index > 0 || !lead) return { runs: token.runs, text: token.text, width: token.width };
+    const runs = merge([{ text: "-", style: token.runs[0].style }, ...token.runs]);
+    return { runs, text: `-${token.text}`, width: measureRuns(runs) };
   });
-  return { words, justified };
+  const spaces = list.slice(start + 1, end).filter((token) => token.glue === "space").length;
+  const natural = words.reduce((sum, word) => sum + word.width, 0);
+  // A last line is set flush left unless its spaces had to shrink to fit; so is a line too loose to justify.
+  const justified = align === "justify" && spaces > 0 && (!last || natural + spaces * space > width) && (width - natural) / spaces <= space * MAX_STRETCH;
+  const gap = justified ? (width - natural) / spaces : space;
+  const used = natural + spaces * gap;
+  let x = align === "right" ? width - used : align === "center" ? (width - used) / 2 : 0;
+  const set: SetWord[] = [];
+  words.forEach((word, index) => {
+    if (index > 0 && list[start + index].glue === "space") x += gap;
+    const wordX = x;
+    const runs: SetRun[] = word.runs.map((run) => {
+      const runWidth = word.runs.length === 1 ? word.width : measureRuns([run]);
+      const placed = { text: run.text, x, width: runWidth, style: run.style };
+      x += runWidth;
+      return placed;
+    });
+    x = wordX + word.width;
+    set.push({ text: word.text, x: wordX, width: word.width, runs });
+  });
+  return { words: set, justified };
 }
 
-/** Sets paragraphs into justified lines of `width`; the last line of a paragraph is set flush left. */
-export function typeset(paragraphs: string[], measure: Measure, width: number, justify = true): Typeset {
-  const cache = new Map<string, number>();
-  const cached: Measure = (text) => {
-    let value = cache.get(text);
+/**
+ * Sets paragraphs (with inline formatting) into lines of `width`. Justified text keeps the last line of a paragraph
+ * flush left; other alignments place ragged lines balanced in length.
+ */
+export function typeset(paragraphs: string[], measure: Measure, width: number, options: TypesetOptions = {}): Typeset {
+  const align = options.align ?? "justify";
+  const caches = new Map<string, Map<string, number>>();
+  const measureRun = (run: Run) => {
+    const key = `${run.style.bold ? "b" : "r"}`;
+    let cache = caches.get(key);
+    if (!cache) {
+      cache = new Map();
+      caches.set(key, cache);
+    }
+    let value = cache.get(run.text);
     if (value === undefined) {
-      value = measure(text);
-      cache.set(text, value);
+      value = (options.measureStyle ? options.measureStyle(run.style) : measure)(run.text);
+      cache.set(run.text, value);
     }
     return value;
   };
-  const space = cached(" ");
+  const measureRuns = (runs: Run[]) => runs.reduce((sum, run) => sum + measureRun(run), 0);
+  const space = measureRun({ text: " ", style: PLAIN_STYLE });
+  const leadWidth = (token: Token) => measureRun({ text: "-", style: token.runs[0]?.style ?? PLAIN_STYLE });
   const tooWide: string[] = [];
   let count = 0;
   const set = paragraphs.map((paragraph) => {
-    const { tokens: list, tooWide: wide } = tokens(paragraph, cached, width);
+    const { tokens: list, tooWide: wide } = tokens(paragraph, measureRuns, width, options.uppercase ?? false);
     tooWide.push(...wide);
     if (!list.length) return [];
-    const breaks = breakParagraph(list, cached, width, space);
+    const breaks = breakParagraph(list, leadWidth, width, space, align);
     count += breaks.length;
-    return breaks.map(([start, end], index) => placeLine(list, start, end, !justify || index === breaks.length - 1, cached, width, space));
+    return breaks.map(([start, end], index) => placeLine(list, start, end, index === breaks.length - 1, measureRuns, width, space, align));
   });
   return { paragraphs: set, lines: count, tooWide };
 }

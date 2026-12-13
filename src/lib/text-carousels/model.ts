@@ -1,14 +1,21 @@
 import { z } from "zod";
+import { BODY_FONTS, TITLE_FONTS } from "./fonts";
+import { plainText } from "./inline";
 
 /**
- * Text carousels of the Design studio (owner request, 13 December 2026): a long story split across 4:5 slides for
- * Instagram and Threads. A cover slide carries the title and subtitle; every other slide carries justified body text
- * on a dark band over a photo and, optionally, a large pull quote. The deck is stored as one JSON document per
- * carousel (`design_carousels.deck`); slides are drawn in the browser, so what the editor shows is what is exported.
+ * Text carousels of the Design studio (owner request, 13 December 2026): a long story split across slides for
+ * Instagram and Threads. A cover slide carries the title and subtitle; every other slide carries formatted body text
+ * on a band over a photo and, optionally, a large pull quote. The deck is stored as one JSON document per carousel
+ * (`design_carousels.deck`); slides are drawn in the browser, so what the editor shows is what is exported.
  */
 
 export const SLIDE_WIDTH = 1080;
+/** Height of the default 4:5 slide. */
 export const SLIDE_HEIGHT = 1350;
+/** Slide shapes Instagram and Threads show without cropping: portrait 4:5, the taller 3:4 and square. */
+export const FORMATS = ["4:5", "3:4", "1:1"] as const;
+export type Format = (typeof FORMATS)[number];
+export const FORMAT_HEIGHTS: Record<Format, number> = { "4:5": 1350, "3:4": 1440, "1:1": 1080 };
 /** Instagram and Threads both take at most 20 pictures in one carousel. */
 export const MAX_SLIDES = 20;
 export const MAX_SOURCE_CHARS = 20_000;
@@ -21,6 +28,14 @@ export const ACCENTS = ["amber", "red", "teal", "violet"] as const;
 export type Accent = (typeof ACCENTS)[number];
 export const BAND_POSITIONS = ["center", "top", "bottom"] as const;
 export type BandPosition = (typeof BAND_POSITIONS)[number];
+export const ALIGNS = ["justify", "left", "center", "right"] as const;
+export type Align = (typeof ALIGNS)[number];
+export const LINE_HEIGHT_MIN = 1.1;
+export const LINE_HEIGHT_MAX = 2;
+export const TITLE_SIZE_MIN = 72;
+export const TITLE_SIZE_MAX = 260;
+export const MAX_LIBRARY = 40;
+const HEX = z.string().regex(/^#[0-9a-f]{6}$/i);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** `<owner>/<carousel>/<file>.<ext>` inside the private `design-studio-photos` bucket. */
@@ -30,9 +45,16 @@ export const PEXELS_SRC = /^https:\/\/images\.pexels\.com\/photos\/\d{1,12}\/[A-
 const PEXELS_PAGE = /^https:\/\/www\.pexels\.com\/[A-Za-z0-9/_%.-]{1,300}$/;
 
 const FocusSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+/** How a photo is drawn: zoomed in around its focus, darkened under a black veil, blurred, or in greys. */
+const Adjustments = {
+  zoom: z.number().min(1).max(3).optional(),
+  darken: z.number().min(0).max(0.85).optional(),
+  blur: z.number().min(0).max(24).optional(),
+  gray: z.boolean().optional(),
+};
 
 export const PhotoSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("upload"), path: z.string().regex(UPLOAD_PATH), focus: FocusSchema }),
+  z.object({ kind: z.literal("upload"), path: z.string().regex(UPLOAD_PATH), focus: FocusSchema, ...Adjustments }),
   z.object({
     kind: z.literal("pexels"),
     id: z.number().int().positive(),
@@ -41,17 +63,83 @@ export const PhotoSchema = z.discriminatedUnion("kind", [
     photographer: z.string().max(120),
     alt: z.string().max(300),
     focus: FocusSchema,
+    ...Adjustments,
   }),
 ]);
 export type Photo = z.infer<typeof PhotoSchema>;
 
-const SlideBase = { id: z.string().regex(UUID), photo: PhotoSchema.nullable().optional() };
+/** How the text of a text slide looks. The deck holds the defaults; a slide may override any of them. */
+export const TextStyleSchema = z.object({
+  bodyFont: z.enum(BODY_FONTS),
+  align: z.enum(ALIGNS),
+  lineHeight: z.number().min(LINE_HEIGHT_MIN).max(LINE_HEIGHT_MAX),
+  uppercase: z.boolean(),
+  textColor: HEX,
+  /** Colour of ==highlighted== words and, when chosen, of the pull quote; null follows the title shadow colour. */
+  markColor: HEX.nullable(),
+  bandColor: HEX,
+  bandOpacity: z.number().min(0).max(1),
+  quoteColor: z.enum(["text", "mark"]),
+  /** ==Highlighted== words in colour, or dark on a box of the highlight colour (the marker look). */
+  markStyle: z.enum(["text", "box"]),
+});
+export type TextStyle = z.infer<typeof TextStyleSchema>;
+export const DEFAULT_TEXT_STYLE: TextStyle = {
+  bodyFont: "figtree",
+  align: "justify",
+  lineHeight: 1.42,
+  uppercase: false,
+  textColor: "#ffffff",
+  markColor: null,
+  bandColor: "#1d1b29",
+  bandOpacity: 0.9,
+  quoteColor: "text",
+  markStyle: "text",
+};
+
+export const DeckStyleSchema = TextStyleSchema.extend({
+  titleFont: z.enum(TITLE_FONTS),
+  /** "2/7" in the corner of every slide but the cover. */
+  numbering: z.boolean(),
+  /** An @handle or a short signature at the bottom of every slide. */
+  handle: z.string().max(40),
+  /** An arrow on the right edge of the cover that says there is more to swipe. */
+  swipe: z.boolean(),
+});
+export type DeckStyle = z.infer<typeof DeckStyleSchema>;
+export const DEFAULT_DECK_STYLE: DeckStyle = { ...DEFAULT_TEXT_STYLE, titleFont: "figtree", numbering: false, handle: "", swipe: false };
+/** Instagram cuts captions at 2,200 characters; Threads at 500. */
+export const CAPTION_MAX = 2_200;
+export const THREADS_CAPTION_MAX = 500;
+
+/** How the cover looks; unset fields follow the deck. */
+export const CoverStyleSchema = z.object({
+  titleFont: z.enum(TITLE_FONTS),
+  textColor: HEX,
+  bandColor: HEX,
+  bandOpacity: z.number().min(0).max(1),
+  /** The title is set in capitals unless this is false. */
+  uppercase: z.boolean(),
+});
+export type CoverStyle = z.infer<typeof CoverStyleSchema>;
+
+const SlideBase = {
+  id: z.string().regex(UUID),
+  photo: PhotoSchema.nullable().optional(),
+  /** Kept in the editor but left out of downloads and sharing. */
+  hidden: z.boolean().optional(),
+};
 
 export const CoverSlideSchema = z.object({
   ...SlideBase,
   kind: z.literal("cover"),
   title: z.string().max(80),
   subtitle: z.string().max(80),
+  /** A fixed title size; unset or null fits the title to the slide. */
+  titleSize: z.number().int().min(TITLE_SIZE_MIN).max(TITLE_SIZE_MAX).nullable().optional(),
+  /** Where the title band sits; unset is the lower part of the slide. */
+  band: z.enum(BAND_POSITIONS).optional(),
+  style: CoverStyleSchema.partial().optional(),
 });
 export const TextSlideSchema = z.object({
   ...SlideBase,
@@ -61,6 +149,7 @@ export const TextSlideSchema = z.object({
   /** A fixed body size for this slide; null follows the deck size and shrinks to fit. */
   size: z.number().int().min(BODY_SIZE_MIN).max(BODY_SIZE_MAX).nullable(),
   band: z.enum(BAND_POSITIONS),
+  style: TextStyleSchema.partial().optional(),
 });
 export const SlideSchema = z.discriminatedUnion("kind", [CoverSlideSchema, TextSlideSchema]);
 export type CoverSlide = z.infer<typeof CoverSlideSchema>;
@@ -69,12 +158,18 @@ export type Slide = z.infer<typeof SlideSchema>;
 
 export const DeckSchema = z.object({
   version: z.literal(1),
+  format: z.enum(FORMATS).default("4:5"),
   /** The photo every slide shows unless the slide has its own (`photo` set) or none (`photo: null`). */
   photo: PhotoSchema.nullable(),
+  /** Photos uploaded or picked for this carousel, ready to put on any slide. */
+  library: z.array(PhotoSchema).max(MAX_LIBRARY).default([]),
   accent: z.enum(ACCENTS),
+  style: DeckStyleSchema.default(DEFAULT_DECK_STYLE),
   bodySize: z.number().int().min(BODY_SIZE_MIN).max(BODY_SIZE_MAX),
   /** The text as pasted, kept so the slides can be split again. */
   source: z.string().max(MAX_SOURCE_CHARS),
+  /** The post's caption, written next to the slides and saved with the downloads. */
+  caption: z.string().max(CAPTION_MAX).default(""),
   slides: z.array(SlideSchema).min(1).max(MAX_SLIDES),
 });
 export type Deck = z.infer<typeof DeckSchema>;
@@ -103,15 +198,52 @@ export function uploadPaths(deck: Deck): Set<string> {
   const paths = new Set<string>();
   const add = (photo: Photo | null | undefined) => { if (photo?.kind === "upload") paths.add(photo.path); };
   add(deck.photo);
+  for (const photo of deck.library) add(photo);
   for (const slide of deck.slides) add(slide.photo);
   return paths;
 }
 
 /** Plain text of a slide for the canvas's accessible name and the slide list. */
 export function slideText(slide: Slide): string {
-  const parts = slide.kind === "cover" ? [slide.title, slide.subtitle] : [slide.body, slide.quote];
+  const parts = slide.kind === "cover" ? [slide.title, slide.subtitle] : [plainText(slide.body), plainText(slide.quote)];
   // Each part ends a sentence for a screen reader, without doubling punctuation the owner already wrote.
   return parts.map((part) => part.trim()).filter(Boolean).map((part, index, all) => (index < all.length - 1 && !/[.!?…:]$/u.test(part) ? `${part}.` : part)).join(" ");
+}
+
+export function slideHeight(deck: Pick<Deck, "format">): number {
+  return FORMAT_HEIGHTS[deck.format];
+}
+
+/** The text style of a text slide: the deck's, with the slide's own choices on top. */
+export function textStyle(deck: Deck, slide?: Slide): TextStyle {
+  const base: TextStyle = {
+    bodyFont: deck.style.bodyFont,
+    align: deck.style.align,
+    lineHeight: deck.style.lineHeight,
+    uppercase: deck.style.uppercase,
+    textColor: deck.style.textColor,
+    markColor: deck.style.markColor,
+    bandColor: deck.style.bandColor,
+    bandOpacity: deck.style.bandOpacity,
+    quoteColor: deck.style.quoteColor,
+    markStyle: deck.style.markStyle,
+  };
+  return slide?.kind === "text" && slide.style ? { ...base, ...definedOnly(slide.style) } : base;
+}
+
+/** The cover's look: its own choices, else the deck's title face and band, capitals unless turned off. */
+export function coverStyle(deck: Deck, slide: CoverSlide): CoverStyle {
+  return { titleFont: deck.style.titleFont, textColor: "#ffffff", bandColor: deck.style.bandColor, bandOpacity: 0.72, uppercase: true, ...definedOnly(slide.style ?? {}) };
+}
+
+function definedOnly<T extends object>(value: Partial<T>): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as Partial<T>;
+}
+
+/** Same photo file, whatever its crop or adjustments. */
+export function samePhoto(a: Photo | null | undefined, b: Photo | null | undefined): boolean {
+  if (!a || !b) return false;
+  return a.kind === "upload" ? b.kind === "upload" && a.path === b.path : b.kind === "pexels" && a.src === b.src;
 }
 
 export function parseDeck(value: unknown): Deck | null {

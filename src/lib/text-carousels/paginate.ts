@@ -1,5 +1,7 @@
-import { BODY_SIZE_MIN, MAX_SLIDES } from "./model";
+import { marksOpenAt, wrapOpenMarks, type InlineMark } from "./inline";
+import { BODY_SIZE_MIN, DEFAULT_TEXT_STYLE, MAX_SLIDES, type TextStyle } from "./model";
 import { bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, type MeasureFor } from "./layout";
+import { SLIDE_BREAK } from "./normalize";
 
 /**
  * Splits a story into slide bodies. Breaks fall between sentences and, where possible, at a paragraph end; a
@@ -14,7 +16,7 @@ const ABBREVIATIONS = /(?:^|[\s(„"])(?:tzv|např|atd|apod|mj|resp|tj|č|str|sv
  * opening quote („... dvě tisícovky) opens speech and does not end a sentence.
  */
 export function sentences(paragraph: string): string[] {
-  const parts = paragraph.split(/(?<=[^\s„«(\[.!?…][.!?…]+["'“”»)\]]*)\s+(?=["'„“«(–—-]?\s?[\p{Lu}\d])/u);
+  const parts = paragraph.split(/(?<=[^\s„«(\[.!?…][.!?…]+["'“”»)\]*_~=]*)\s+(?=(?:["'„“«(–—-]|\*\*?|__|~~|==)?\s?[\p{Lu}\d])/u);
   const out: string[] = [];
   for (const part of parts) {
     const last = out[out.length - 1];
@@ -29,43 +31,88 @@ function insideQuote(text: string): boolean {
   return (text.match(/„/g)?.length ?? 0) > (text.match(/“/g)?.length ?? 0);
 }
 
-type Unit = { text: string; startsParagraph: boolean };
+/** A sentence (or a piece of one) with the formatting marks still open before it in its paragraph. */
+type Unit = { text: string; startsParagraph: boolean; open: InlineMark[] };
 
-function unitsOf(paragraphs: string[]): Unit[] {
-  return paragraphs.flatMap((paragraph) => sentences(paragraph).map((text, index) => ({ text, startsParagraph: index === 0 })));
+/** Units of a paragraph: its sentences, each knowing which marks the paragraph has open where it starts. */
+function paragraphUnits(paragraph: string): Unit[] {
+  const list = sentences(paragraph);
+  const offsets: number[] = [];
+  let cursor = 0;
+  for (const text of list) {
+    const at = paragraph.indexOf(text, cursor);
+    offsets.push(at < 0 ? cursor : at);
+    cursor = (at < 0 ? cursor : at) + text.length;
+  }
+  const open = marksOpenAt(paragraph, offsets);
+  return list.map((text, index) => ({ text, startsParagraph: index === 0, open: open[index] }));
 }
 
-function bodyOf(units: Unit[]): string {
+function unitsOf(paragraphs: string[]): Unit[] {
+  return paragraphs.flatMap(paragraphUnits);
+}
+
+/**
+ * The body made of these units. A paragraph cut by the slide boundary closes its open marks at the end of this
+ * slide (`next` is the unit that follows) and its first unit here opens again the marks open before it.
+ */
+function bodyOf(units: Unit[], next?: Unit): string {
   let body = "";
   units.forEach((unit, index) => {
-    body += index === 0 ? unit.text : unit.startsParagraph ? `\n${unit.text}` : ` ${unit.text}`;
+    const text = index === 0 && !unit.startsParagraph ? wrapOpenMarks(unit.text, unit.open, []) : unit.text;
+    body += index === 0 ? text : unit.startsParagraph ? `\n${text}` : ` ${text}`;
   });
-  return body;
+  return next && !next.startsParagraph && next.open.length ? wrapOpenMarks(body, [], next.open) : body;
 }
 
 export type Pagination = { bodies: string[]; size: number; truncated: boolean };
 
-type Options = { size: number; measureFor: MeasureFor; maxSlides?: number; height?: number };
+type Options = { size: number; measureFor: MeasureFor; maxSlides?: number; height?: number; style?: TextStyle };
 
 /** Cuts a unit that is taller than a slide into pieces of whole words that each fit. */
 function splitTallUnit(unit: Unit, fits: (text: string) => boolean): Unit[] {
   const words = unit.text.split(" ");
-  const out: Unit[] = [];
+  const pieces: string[] = [];
   let current = "";
   for (const word of words) {
     const next = current ? `${current} ${word}` : word;
-    if (current && !fits(next)) {
-      out.push({ text: current, startsParagraph: out.length === 0 && unit.startsParagraph });
+    if (current && !fits(wrapOpenMarks(next, unit.open, []))) {
+      pieces.push(current);
       current = word;
     } else current = next;
   }
-  if (current) out.push({ text: current, startsParagraph: out.length === 0 && unit.startsParagraph });
-  return out;
+  if (current) pieces.push(current);
+  // Marks opened inside the sentence stay open into the next piece.
+  const whole = wrapOpenMarks(unit.text, unit.open, []);
+  const lead = whole.length - unit.text.length;
+  const offsets: number[] = [];
+  let cursor = 0;
+  for (const piece of pieces) {
+    const at = unit.text.indexOf(piece, cursor);
+    offsets.push(lead + (at < 0 ? cursor : at));
+    cursor = (at < 0 ? cursor : at) + piece.length;
+  }
+  const open = marksOpenAt(whole, offsets);
+  return pieces.map((text, index) => ({ text, startsParagraph: index === 0 && unit.startsParagraph, open: index === 0 ? unit.open : open[index] }));
 }
 
-function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, height: number): string[] {
-  const heightOf = (units: Unit[]) => bodyHeight(setBody(bodyOf(units), size, measureFor), size);
-  const units = unitsOf(paragraphs).flatMap((unit) => (heightOf([unit]) <= height ? [unit] : splitTallUnit(unit, (text) => heightOf([{ text, startsParagraph: true }]) <= height)));
+/** Paragraph groups between forced slide breaks (`---`). */
+function groups(paragraphs: string[]): string[][] {
+  const out: string[][] = [[]];
+  for (const paragraph of paragraphs) {
+    if (paragraph === SLIDE_BREAK) out.push([]);
+    else out[out.length - 1].push(paragraph);
+  }
+  return out.filter((group) => group.length);
+}
+
+function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, height: number, style: TextStyle): string[] {
+  return groups(paragraphs).flatMap((group) => paginateGroup(group, size, measureFor, height, style));
+}
+
+function paginateGroup(paragraphs: string[], size: number, measureFor: MeasureFor, height: number, style: TextStyle): string[] {
+  const heightOf = (units: Unit[]) => bodyHeight(setBody(bodyOf(units), size, measureFor, style), size, style.lineHeight);
+  const units = unitsOf(paragraphs).flatMap((unit) => (heightOf([unit]) <= height ? [unit] : splitTallUnit(unit, (text) => heightOf([{ text, startsParagraph: true, open: [] }]) <= height)));
   const n = units.length;
   if (!n) return [];
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
@@ -88,7 +135,7 @@ function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, 
     }
   }
   const bodies: string[] = [];
-  for (let end = n; end > 0; end = from[end]) bodies.unshift(bodyOf(units.slice(from[end], end)));
+  for (let end = n; end > 0; end = from[end]) bodies.unshift(bodyOf(units.slice(from[end], end), units[end]));
   return bodies;
 }
 
@@ -99,12 +146,13 @@ function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, 
 export function paginateStory(paragraphs: string[], options: Options): Pagination {
   const maxSlides = options.maxSlides ?? MAX_SLIDES - 1;
   const height = options.height ?? CONTENT_MAX;
+  const style = options.style ?? DEFAULT_TEXT_STYLE;
   const measureFor = memoMeasureFor(options.measureFor);
   for (let size = options.size; size >= BODY_SIZE_MIN; size -= 2) {
-    const bodies = paginateAt(paragraphs, size, measureFor, height);
+    const bodies = paginateAt(paragraphs, size, measureFor, height, style);
     if (bodies.length <= maxSlides) return { bodies, size, truncated: false };
   }
-  const bodies = paginateAt(paragraphs, BODY_SIZE_MIN, measureFor, height);
+  const bodies = paginateAt(paragraphs, BODY_SIZE_MIN, measureFor, height, style);
   return { bodies: bodies.slice(0, maxSlides), size: BODY_SIZE_MIN, truncated: true };
 }
 
@@ -112,19 +160,25 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
  * Splits one slide's body where it stops fitting: the head is the longest run of whole sentences (or words, when a
  * single sentence is too tall) that fits `height`; the tail is what should move to the next slide.
  */
-export function splitOverflow(body: string, size: number, rawMeasureFor: MeasureFor, height: number): { head: string; tail: string } {
+export function splitOverflow(body: string, size: number, rawMeasureFor: MeasureFor, height: number, style: TextStyle = DEFAULT_TEXT_STYLE): { head: string; tail: string } {
   const measureFor = memoMeasureFor(rawMeasureFor);
   const paragraphs = body.split("\n").map((line) => line.trim()).filter(Boolean);
   const units = unitsOf(paragraphs);
-  const heightOf = (list: Unit[]) => bodyHeight(setBody(bodyOf(list), size, measureFor), size);
+  const heightOf = (list: Unit[]) => bodyHeight(setBody(bodyOf(list), size, measureFor, style), size, style.lineHeight);
   let count = 0;
   while (count < units.length && heightOf(units.slice(0, count + 1)) <= height) count += 1;
   if (count === 0 && units.length) {
-    const pieces = splitTallUnit(units[0], (text) => heightOf([{ text, startsParagraph: true }]) <= height);
-    const rest = [{ ...units[0], text: pieces.slice(1).map((piece) => piece.text).join(" ") }, ...units.slice(1)].filter((unit) => unit.text);
-    return { head: pieces[0]?.text ?? "", tail: bodyOf(rest) };
+    const pieces = splitTallUnit(units[0], (text) => heightOf([{ text, startsParagraph: true, open: units[0].open }]) <= height);
+    const rest = [...pieces.slice(1), ...units.slice(1)];
+    return { head: pieces[0] ? bodyOf([pieces[0]], rest[0] && { ...rest[0], startsParagraph: false }) : "", tail: tailBody(rest) };
   }
   const tail = units.slice(count);
-  if (tail.length) tail[0] = { ...tail[0], startsParagraph: true };
-  return { head: bodyOf(units.slice(0, count)), tail: bodyOf(tail) };
+  return { head: bodyOf(units.slice(0, count), tail[0]), tail: tailBody(tail) };
+}
+
+/** The moved part starts a new slide: its first unit opens the marks still open before it, as on any slide. */
+function tailBody(units: Unit[]): string {
+  if (!units.length) return "";
+  const [first, ...rest] = units;
+  return bodyOf([{ ...first, startsParagraph: false }, ...rest]);
 }

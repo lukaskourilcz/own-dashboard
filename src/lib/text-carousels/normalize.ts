@@ -5,7 +5,10 @@
  * Text typed by hand has one paragraph per line. Both become one string per paragraph with single spaces.
  */
 
-const SENTENCE_END = /[.!?…]["'“”»)\]]*$/u;
+const SENTENCE_END = /[.!?…]["'“”»)\]*_~=]*$/u;
+/** A line of three or more dashes forces a new slide when a story is split. */
+export const SLIDE_BREAK = "---";
+const BREAK_LINE = /^-{3,}$/;
 const SENTENCE_START = /^["'„“«([–—-]?\s?[\p{Lu}\d]/u;
 const WORD_HYPHEN_END = /\p{L}-$/u;
 
@@ -18,7 +21,7 @@ function cleanLine(line: string): string {
  * end a sentence. Single line breaks of a hard-wrapped paste are joined; those of typed text start a paragraph.
  */
 export function looksHardWrapped(lines: string[]): boolean {
-  const filled = lines.filter(Boolean);
+  const filled = lines.filter((line) => line && !BREAK_LINE.test(line));
   if (filled.length < 4) return false;
   const lengths = filled.map((line) => line.length).sort((a, b) => a - b);
   const median = lengths[Math.floor(lengths.length / 2)];
@@ -47,6 +50,13 @@ export function normalizeStoryText(raw: string): string[] {
       if (current) blank = true;
       continue;
     }
+    if (BREAK_LINE.test(line)) {
+      if (current) paragraphs.push(current);
+      if (paragraphs.length && paragraphs[paragraphs.length - 1] !== SLIDE_BREAK) paragraphs.push(SLIDE_BREAK);
+      current = "";
+      blank = false;
+      continue;
+    }
     if (!current) {
       current = line;
       blank = false;
@@ -63,6 +73,7 @@ export function normalizeStoryText(raw: string): string[] {
     blank = false;
   }
   if (current) paragraphs.push(current);
+  if (paragraphs[paragraphs.length - 1] === SLIDE_BREAK) paragraphs.pop();
   return paragraphs.map((paragraph) => paragraph.replace(/ {2,}/g, " "));
 }
 

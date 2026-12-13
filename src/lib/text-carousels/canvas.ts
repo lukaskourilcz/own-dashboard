@@ -1,35 +1,50 @@
-import { SLIDE_HEIGHT, SLIDE_WIDTH, type Deck, type Photo, type Slide } from "./model";
-import { FONT_FAMILY, fontCss, layoutSlide, memoMeasureFor, type FontWeight, type MeasureFor, type SlideLayout } from "./layout";
+import { cssFamily, facesFor, type FontFamily } from "./fonts";
+import { fontCss, layoutSlide, memoMeasureFor, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
+import { coverStyle, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
 /**
- * Browser-only drawing of slide layouts. The editor preview, the thumbnails and the exported PNG all go through
- * `drawSlide`, so the downloaded picture is exactly what the editor shows.
+ * Browser-only drawing of slide layouts. The editor preview, the thumbnails and the exported pictures all go
+ * through `drawSlide`, so a downloaded picture is exactly what the editor shows.
  */
 
-export const STUDIO_FONT_FILES: ReadonlyArray<{ weight: FontWeight; url: string }> = [
-  { weight: 600, url: "/design-studio/fonts/figtree-600.ttf" },
-  { weight: 800, url: "/design-studio/fonts/figtree-800.ttf" },
-  { weight: 900, url: "/design-studio/fonts/figtree-900.ttf" },
-];
+type Face = { family: FontFamily; weight: number; url: string };
+const loaded = new Map<string, Promise<void>>();
 
-let fontsReady: Promise<void> | null = null;
-
-/** Loads Figtree once per page; a failed load can be retried. */
-export function loadStudioFonts(): Promise<void> {
-  if (!fontsReady) {
-    fontsReady = Promise.all(
-      STUDIO_FONT_FILES.map(async ({ weight, url }) => {
-        const face = new FontFace(FONT_FAMILY, `url(${url})`, { weight: String(weight), style: "normal", display: "block" });
-        await face.load();
-        document.fonts.add(face);
-      }),
-    ).then(() => undefined);
-    fontsReady.catch(() => { fontsReady = null; });
-  }
-  return fontsReady;
+/** Loads font faces once per page; a failed face can be tried again. */
+export function loadFaces(faces: ReadonlyArray<Face>): Promise<void> {
+  return Promise.all(faces.map((face) => {
+    let wait = loaded.get(face.url);
+    if (!wait) {
+      wait = (async () => {
+        const font = new FontFace(cssFamily(face.family), `url(${face.url})`, { weight: String(face.weight), style: "normal", display: "block" });
+        await font.load();
+        document.fonts.add(font);
+      })();
+      wait.catch(() => loaded.delete(face.url));
+      loaded.set(face.url, wait);
+    }
+    return wait;
+  })).then(() => undefined);
 }
 
-/** Widths measured by the canvas in the loaded font, kerning included. */
+/** Every face the carousel draws with, the slides' own choices included. */
+export function deckFaces(deck: Deck): Face[] {
+  const faces = new Map<string, Face>();
+  const add = (list: Face[]) => { for (const face of list) faces.set(face.url, face); };
+  add(facesFor(deck.style.bodyFont, deck.style.titleFont));
+  for (const slide of deck.slides) {
+    if (slide.kind === "text" && slide.style?.bodyFont) add(facesFor(textStyle(deck, slide).bodyFont, deck.style.titleFont));
+    if (slide.kind === "cover" && slide.style?.titleFont) add(facesFor(deck.style.bodyFont, coverStyle(deck, slide).titleFont));
+  }
+  return [...faces.values()];
+}
+
+/** The faces every new carousel starts with. */
+export function loadStudioFonts(): Promise<void> {
+  return loadFaces(facesFor("figtree", "figtree"));
+}
+
+/** Widths measured by the canvas in the loaded faces, kerning included. */
 export function canvasMeasureFor(): MeasureFor {
   const context = document.createElement("canvas").getContext("2d");
   if (!context) throw new Error("canvas-unavailable");
@@ -66,14 +81,31 @@ function imageSize(image: PhotoImage): { width: number; height: number } {
   return image instanceof HTMLImageElement ? { width: image.naturalWidth, height: image.naturalHeight } : { width: image.width, height: image.height };
 }
 
-/** Covers the slide with the photo, keeping the focus point as close to its place as the crop allows. */
-function drawCover(context: CanvasRenderingContext2D, image: PhotoImage, focus: { x: number; y: number }) {
-  const { width, height } = imageSize(image);
-  if (!width || !height) return;
-  const scale = Math.max(SLIDE_WIDTH / width, SLIDE_HEIGHT / height);
-  const drawWidth = width * scale;
-  const drawHeight = height * scale;
-  context.drawImage(image, (SLIDE_WIDTH - drawWidth) * focus.x, (SLIDE_HEIGHT - drawHeight) * focus.y, drawWidth, drawHeight);
+/**
+ * Covers the slide with the photo, zoomed around its focus point and kept as close to it as the crop allows, then
+ * applies the blur, greys and black veil the owner chose.
+ */
+function drawPhoto(context: CanvasRenderingContext2D, image: PhotoImage, photo: Photo, height: number, scale: number) {
+  const { width: w, height: h } = imageSize(image);
+  if (!w || !h) return;
+  const blur = photo.blur ?? 0;
+  // A blurred edge fades to transparent, so a blurred photo is drawn a little larger than the slide.
+  const bleed = blur * 2;
+  const areaWidth = SLIDE_WIDTH + 2 * bleed;
+  const areaHeight = height + 2 * bleed;
+  const fit = Math.max(areaWidth / w, areaHeight / h) * (photo.zoom ?? 1);
+  const drawWidth = w * fit;
+  const drawHeight = h * fit;
+  const filters = [blur > 0 ? `blur(${blur * scale}px)` : "", photo.gray ? "grayscale(1)" : ""].filter(Boolean).join(" ");
+  context.save();
+  if (filters) context.filter = filters;
+  context.drawImage(image, -bleed + (areaWidth - drawWidth) * photo.focus.x, -bleed + (areaHeight - drawHeight) * photo.focus.y, drawWidth, drawHeight);
+  context.restore();
+  if (photo.darken) {
+    context.globalAlpha = photo.darken;
+    context.fillStyle = "#000000";
+    context.fillRect(0, 0, SLIDE_WIDTH, height);
+  }
 }
 
 export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout, photos: ReadonlyMap<string, PhotoImage>, scale = 1) {
@@ -82,36 +114,66 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
   for (const op of layout.ops) {
+    context.globalAlpha = 1;
     if (op.kind === "photo") {
-      context.globalAlpha = 1;
       context.fillStyle = op.ground;
-      context.fillRect(0, 0, SLIDE_WIDTH, SLIDE_HEIGHT);
+      context.fillRect(0, 0, layout.width, layout.height);
       const image = op.photo ? photos.get(photoKey(op.photo)) : undefined;
-      if (op.photo && image) drawCover(context, image, op.photo.focus);
+      if (op.photo && image) drawPhoto(context, image, op.photo, layout.height, scale);
     } else if (op.kind === "rect") {
       context.globalAlpha = op.alpha;
       context.fillStyle = op.color;
-      context.fillRect(op.x, op.y, op.w, op.h);
+      if (op.radius && typeof context.roundRect === "function") {
+        context.beginPath();
+        context.roundRect(op.x, op.y, op.w, op.h, op.radius);
+        context.fill();
+      } else context.fillRect(op.x, op.y, op.w, op.h);
+    } else if (op.kind === "arrow") {
+      const half = op.size / 2;
+      context.strokeStyle = op.color;
+      context.lineWidth = op.size * 0.16;
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.beginPath();
+      context.moveTo(op.x - half, op.y);
+      context.lineTo(op.x + half, op.y);
+      context.moveTo(op.x + half * 0.2, op.y - half * 0.7);
+      context.lineTo(op.x + half, op.y);
+      context.lineTo(op.x + half * 0.2, op.y + half * 0.7);
+      context.stroke();
     } else {
-      context.globalAlpha = 1;
       context.font = fontCss(op.font);
       context.fillStyle = op.color;
       context.textAlign = op.align;
       context.textBaseline = "alphabetic";
+      if (op.shadow) {
+        context.shadowColor = "rgba(0, 0, 0, 0.65)";
+        context.shadowBlur = op.font.size * 0.3 * scale;
+        context.shadowOffsetY = Math.max(1, op.font.size * 0.05 * scale);
+      }
       context.fillText(op.text, op.x, op.y);
+      if (op.shadow) {
+        context.shadowColor = "transparent";
+        context.shadowBlur = 0;
+        context.shadowOffsetY = 0;
+      }
     }
   }
   context.restore();
 }
 
-export function renderSlideBlob(slide: Slide, deck: Deck, measureFor: MeasureFor, photos: ReadonlyMap<string, PhotoImage>): Promise<Blob> {
+export type ExportType = "png" | "jpeg";
+
+/** One slide at full size as a picture file, drawn by the same code as the preview. */
+export function renderSlideBlob(slide: Slide, deck: Deck, measureFor: MeasureFor, photos: ReadonlyMap<string, PhotoImage>, position?: SlidePosition, type: ExportType = "png"): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = SLIDE_WIDTH;
-  canvas.height = SLIDE_HEIGHT;
+  canvas.height = slideHeight(deck);
   const context = canvas.getContext("2d");
   if (!context) return Promise.reject(new Error("canvas-unavailable"));
-  drawSlide(context, layoutSlide(slide, deck, measureFor), photos);
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("export-failed"))), "image/png"));
+  drawSlide(context, layoutSlide(slide, deck, measureFor, position), photos);
+  const mime = type === "jpeg" ? "image/jpeg" : "image/png";
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("export-failed"))), mime, type === "jpeg" ? 0.92 : undefined));
 }
 
 /** An ASCII file stem from a title: "Noční vlak" → "nocni-vlak". */
@@ -120,8 +182,8 @@ export function fileStem(title: string): string {
   return stem || "karusel";
 }
 
-export function slideFileName(title: string, index: number): string {
-  return `${fileStem(title)}-${String(index + 1).padStart(2, "0")}.png`;
+export function slideFileName(title: string, index: number, type: ExportType = "png"): string {
+  return `${fileStem(title)}-${String(index + 1).padStart(2, "0")}.${type === "jpeg" ? "jpg" : "png"}`;
 }
 
 /** Shrinks a picture to at most 2,400 px on its longer side and re-encodes it as JPEG before upload. */

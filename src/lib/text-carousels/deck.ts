@@ -1,27 +1,50 @@
-import { BODY_SIZE_DEFAULT, MAX_SLIDES, coverSlide, emptyTextSlide, newId, type Accent, type Deck, type Photo, type Slide, type TextSlide } from "./model";
-import { bodyRoom, SPLIT_HEIGHT, type MeasureFor } from "./layout";
+import {
+  BODY_SIZE_DEFAULT,
+  DEFAULT_DECK_STYLE,
+  MAX_SLIDES,
+  coverSlide,
+  emptyTextSlide,
+  newId,
+  slideHeight,
+  textStyle,
+  type Accent,
+  type Deck,
+  type DeckStyle,
+  type Format,
+  type Photo,
+  type Slide,
+  type TextSlide,
+} from "./model";
+import { bodyRoom, splitHeight, type MeasureFor } from "./layout";
 import { normalizeStoryText } from "./normalize";
 import { paginateStory, splitOverflow } from "./paginate";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
 
-export type NewDeck = { text: string; title: string; subtitle: string; accent?: Accent; photo?: Photo | null; size?: number };
+export type NewDeck = { text: string; title: string; subtitle: string; accent?: Accent; photo?: Photo | null; size?: number; format?: Format; style?: Partial<DeckStyle> };
 
 export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck; truncated: boolean } {
   const size = input.size ?? BODY_SIZE_DEFAULT;
-  const { bodies, size: used, truncated } = paginateStory(normalizeStoryText(input.text), { size, measureFor, height: SPLIT_HEIGHT });
+  const format = input.format ?? "4:5";
+  const style: DeckStyle = { ...DEFAULT_DECK_STYLE, ...input.style };
+  const { bodies, size: used, truncated } = paginateStory(normalizeStoryText(input.text), { size, measureFor, height: splitHeight(slideHeight({ format })), style });
   const slides: Slide[] = [coverSlide(input.title.trim(), input.subtitle.trim()), ...bodies.map((body) => emptyTextSlide(body))];
+  const photo = input.photo ?? null;
   return {
-    deck: { version: 1, photo: input.photo ?? null, accent: input.accent ?? "amber", bodySize: used, source: input.text.slice(0, 20_000), slides },
+    deck: { version: 1, format, photo, library: photo ? [photo] : [], accent: input.accent ?? "amber", style, bodySize: used, source: input.text.slice(0, 20_000), caption: "", slides },
     truncated,
   };
 }
 
-/** Joins the text of every text slide and splits it again; pull quotes and per-slide photos and sizes are dropped. */
+/**
+ * Joins the text of every text slide and splits it again at the deck's size and style. Forced breaks (`---`)
+ * survive as slide boundaries; pull quotes and the slides' own photos, sizes and styles are dropped.
+ */
 export function resplitDeck(deck: Deck, measureFor: MeasureFor): { deck: Deck; truncated: boolean } {
-  const paragraphs = deck.slides.flatMap((slide) => (slide.kind === "text" ? slide.body.split("\n").map((line) => line.trim()).filter(Boolean) : []));
+  const textSlides = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
+  const paragraphs = textSlides.flatMap((slide) => slide.body.split("\n").map((line) => line.trim()).filter(Boolean));
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
-  const { bodies, size, truncated } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: SPLIT_HEIGHT });
+  const { bodies, size, truncated } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(slideHeight(deck)), style: textStyle(deck) });
   return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body) => emptyTextSlide(body))] }, truncated };
 }
 
@@ -70,7 +93,7 @@ export function moveOverflow(deck: Deck, id: string, measureFor: MeasureFor): De
   const slide = deck.slides[index];
   if (!slide || slide.kind !== "text") return deck;
   const size = slide.size ?? deck.bodySize;
-  const { head, tail } = splitOverflow(slide.body, size, measureFor, bodyRoom(slide, measureFor));
+  const { head, tail } = splitOverflow(slide.body, size, measureFor, bodyRoom(slide, deck, measureFor), textStyle(deck, slide));
   if (!tail || !head) return deck;
   const slides = [...deck.slides];
   slides[index] = { ...slide, body: head };
@@ -80,3 +103,4 @@ export function moveOverflow(deck: Deck, id: string, measureFor: MeasureFor): De
   else return deck;
   return { ...deck, slides };
 }
+
