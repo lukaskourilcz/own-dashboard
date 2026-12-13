@@ -19,7 +19,15 @@ export type Cutout = Pixels & {
   data: Uint8ClampedArray<ArrayBuffer>;
   /** Where the kept part sat in the picture, in its pixels. */
   crop: { x: number; y: number; width: number; height: number };
+  /**
+   * The share of the kept part that is one piece, from 0 to 1. A photographed book is one piece; flat artwork
+   * whose plain ground was taken away falls apart into its shapes and letters.
+   */
+  whole: number;
 };
+
+/** Below this share in one piece the cut looks like flat artwork rather than a photographed book. */
+export const ONE_PIECE = 0.95;
 
 /** A plain backdrop: at least this share of the border lies close to the border's median colour. */
 export const BACKDROP_SHARE = 0.9;
@@ -314,6 +322,27 @@ export function removeBackdrop(pixels: Pixels, backdrop: Backdrop): Cutout | nul
     bottom = Math.max(bottom, y);
   }
   if (solid < count * LEFT_MIN || right < left) return null;
+  // The largest piece of the kept part, its pixels joined side by side.
+  const kept = (index: number) => soft[index] >= 0.5 && !filled[index];
+  const seen = new Uint8Array(count);
+  let largest = 0;
+  for (let start = 0; start < count; start += 1) {
+    if (seen[start] || !kept(start)) continue;
+    seen[start] = 1;
+    head = 0;
+    tail = 0;
+    queue[tail++] = start;
+    while (head < tail) {
+      const index = queue[head++];
+      const x = index % width;
+      for (const next of [x > 0 ? index - 1 : -1, x < width - 1 ? index + 1 : -1, index - width, index + width]) {
+        if (next < 0 || next >= count || seen[next] || !kept(next)) continue;
+        seen[next] = 1;
+        queue[tail++] = next;
+      }
+    }
+    largest = Math.max(largest, tail);
+  }
   const margin = Math.max(4, Math.round(0.02 * Math.max(right - left + 1, bottom - top + 1)));
   const crop = {
     x: Math.max(0, left - margin),
@@ -337,5 +366,5 @@ export function removeBackdrop(pixels: Pixels, backdrop: Backdrop): Cutout | nul
       result[to + 3] = Math.round(soft[from] * fade * 255);
     }
   }
-  return { data: result, width: crop.width, height: crop.height, crop };
+  return { data: result, width: crop.width, height: crop.height, crop, whole: largest / solid };
 }

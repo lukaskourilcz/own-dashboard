@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectBackdrop, removeBackdrop } from "@/lib/text-carousels/backdrop";
+import { detectBackdrop, ONE_PIECE, removeBackdrop } from "@/lib/text-carousels/backdrop";
 import type { Pixels } from "@/lib/text-carousels/palette";
 
 type Rgba = [number, number, number, number];
@@ -163,6 +163,23 @@ describe("removeBackdrop", () => {
       expect(Math.max(cut.data[index], cut.data[index + 1], cut.data[index + 2])).toBeLessThan(200);
     }
     expect(edges).toBeGreaterThan(0);
+  });
+
+  it("finds the book in one piece", () => {
+    expect(cut.whole).toBeGreaterThanOrEqual(ONE_PIECE);
+  });
+
+  it("tells flat artwork on a white ground from a photographed book", () => {
+    // A cover file, not a photo: two dark title bars and a red circle on a flat white ground.
+    const flat = picture(300, 450, (x, y) => {
+      if ((y >= 60 && y < 100 && x >= 40 && x < 260) || (y >= 350 && y < 380 && x >= 70 && x < 230)) return [30, 30, 40, 255];
+      if ((x - 150) ** 2 + (y - 225) ** 2 < 75 ** 2) return [200, 40, 40, 255];
+      return [250, 250, 250, 255];
+    });
+    const shapes = removeBackdrop(flat, detectBackdrop(flat)!)!;
+
+    expect(shapes).not.toBeNull();
+    expect(shapes.whole).toBeLessThan(0.7);
   });
 
   it("gives up on a picture that is all paper, so it stays as it is", () => {
