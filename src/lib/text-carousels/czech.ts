@@ -217,7 +217,16 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
   if (ELLIPSIS.test(next)) return ENDS_SENTENCE.test(word) ? "free" : "tie";
   if (ELLIPSIS.test(word)) return sentenceStart(options.previous) ? "tie" : "free";
 
-  if (ONE_LETTER.has(firstLower)) return "tie";
+  if (ONE_LETTER.has(firstLower)) {
+    // plán A selhal, díl V vyjde: a capital inside a clause names a thing and is no conjunction or preposition.
+    // An A is read so after any lower-case word, a V or an I only after a noun that carries a number.
+    if (word === "A" || word === "I" || word === "V") {
+      readPrevious = true;
+      const previous = options.previous;
+      if (previous !== undefined && /\p{Ll}/u.test(previous) && bare(previous) === core(previous) && (word === "A" || NUMBERED_NOUNS.has(lower(core(previous))))) return "free";
+    }
+    return "tie";
+  }
 
   // Scales and sums: 1 : 50 000, 3 × 200, 10 : 2 = 5.
   if (MATH_SIGN.test(next) && (/\d$/u.test(first) || UNITS.has(first))) return "tie";

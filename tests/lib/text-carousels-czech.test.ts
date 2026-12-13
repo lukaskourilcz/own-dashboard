@@ -100,6 +100,23 @@ describe("Czech bonds between words", () => {
     expect(bondAfter("12", "s,")).toBe("tie");
     expect(bondAfter("12", "ms")).toBe("tie");
   });
+  it("does not take a capital A, V or I that names a thing for a conjunction or a preposition", () => {
+    // plán A selhal, tým A i tým B, díl V vyjde, kapitola I začíná
+    expect(bondAfter("A", "selhal", { previous: "plán" })).toBe("free");
+    expect(bondAfter("A", "i", { previous: "tým" })).toBe("free");
+    expect(bondAfter("V", "vyjde", { previous: "díl" })).toBe("free");
+    expect(bondAfter("I", "začíná", { previous: "kapitola" })).toBe("free");
+    // A capital that opens a sentence, speech or a name is still the small word.
+    expect(bondAfter("A", "pak")).toBe("tie");
+    expect(bondAfter("A", "pak", { previous: "konec." })).toBe("tie");
+    expect(bondAfter("A", "pak", { previous: "řekl:" })).toBe("tie");
+    expect(bondAfter("„A", "co", { previous: "řekl" })).toBe("tie");
+    expect(bondAfter("V", "Praze", { previous: "film" })).toBe("tie");
+    expect(bondAfter("U", "Fleků", { previous: "hospody" })).toBe("tie");
+    // In text typed in capitals nothing tells the letter from the word.
+    expect(bondAfter("A", "PAK", { previous: "JSME" })).toBe("tie");
+  });
+
 
 
 

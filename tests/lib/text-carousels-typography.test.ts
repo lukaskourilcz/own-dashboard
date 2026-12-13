@@ -138,6 +138,29 @@ describe("Czech typesetting of a whole story", () => {
     expect(stats.orphans).toBeLessThanOrEqual(6);
   });
 
+  it("lets a line end after the letter of plán A", () => {
+    // Tied like the conjunction, the A could only start a line and took "selhal" with it.
+    const sentences = [
+      "Když začalo pršet, bylo jasné, že plán A selhal a musíme vymyslet něco jiného.",
+      "Na rozcestí se ukázalo, že skupina A šla po hřebeni a skupina B údolím podél řeky.",
+      "Nakonec zvítězila varianta A před všemi ostatními, protože byla nejkratší a vedla lesem.",
+      "Na mapě byl vyznačen bod A u nádraží a bod B až za poslední chatou na hřebeni.",
+    ];
+    const first = setBody(`Vyšli jsme brzy. ${sentences[0]}`, 35, metricsMeasureFor, DEFAULT_TEXT_STYLE).paragraphs[0];
+    expect(first[0].words.at(-1)?.text).toBe("A");
+    // The four sentences behind five openings at nine sizes: 180 paragraphs, 385 lines.
+    const paragraphs = OPENINGS.flatMap((opening) => sentences.map((sentence) => opening + sentence));
+    const ends = SIZES.flatMap((size) => paragraphs.flatMap((paragraph) => setBody(paragraph, size, metricsMeasureFor, DEFAULT_TEXT_STYLE).paragraphs[0].slice(0, -1).map((line) => line.words.at(-1)?.text ?? "")));
+    // Only the letter ends a line (21 lines), never the small words a, u and v of the same sentences.
+    expect([...new Set(ends.filter(isOneLetterWord))]).toEqual(["A"]);
+    // Nothing gets looser for it. Before: 13 very loose lines, 3 too loose to justify, 2 last lines of one word.
+    const stats = measureText(paragraphs.join("\n\n"), "justify");
+    expect(stats.loose).toBeLessThanOrEqual(78);
+    expect(stats.veryLoose).toBeLessThanOrEqual(11);
+    expect(stats.ragged).toBeLessThanOrEqual(2);
+    expect(stats.orphans).toBeLessThanOrEqual(1);
+  });
+
   it("stretches the space of a tie like any other space of a justified line", () => {
     const set = setBody(STORY.split("\n")[0], 36, metricsMeasureFor, { ...DEFAULT_TEXT_STYLE, align: "justify" });
     const line = set.paragraphs[0].find((candidate) => candidate.justified && candidate.words.some((word, index) => index < candidate.words.length - 1 && isOneLetterWord(word.text)));
