@@ -56,6 +56,27 @@ describe("sentence units", () => {
     expect(sentences(paragraph)).toEqual(units);
   });
 
+  it.each([
+    ["a ruler's name", "Univerzitu založil **Karel IV.** Lucemburský v roce 1348. Další věta."],
+    ["an abbreviation before a number", "Vejde se **max.** 6 lidí. Další věta."],
+    ["a composite abbreviation", "Firma Horal **a. s.** Praha dodala zboží. Další věta."],
+    ["an abbreviation", "Bydlí na **ul.** Karlova 5. Další věta."],
+    ["an abbreviation in italics", "Zboží (*např.* Čaj) bylo drahé. Další věta."],
+    ["a date", "Sraz byl **13**. 12. 2026 ráno. Další věta."],
+    ["an underlined initial", "Vedl nás pan __J.__ Novák z Brna. Další věta."],
+  ])("does not end a unit inside formatted text: %s", (_name, paragraph) => {
+    // The same paragraphs without the marks gave two units and with them three: the rules read the marks as letters.
+    expect(sentences(paragraph)).toEqual([paragraph.replace(" Další věta.", ""), "Další věta."]);
+    expect(sentences(plainText(paragraph))).toHaveLength(2);
+  });
+
+  it("does not end a unit at a no-break space inside a date or a name", () => {
+    // A slide's text can hold a no-break space, typed or left by a one-line paste.
+    expect(sentences("Platí to k\u00a01. 1. 2027 a dál. Další věta.")).toEqual(["Platí to k\u00a01. 1. 2027 a dál.", "Další věta."]);
+    expect(sentences("Vedl nás pan\u00a0J. Novák z Brna. Další věta.")).toEqual(["Vedl nás pan\u00a0J. Novák z Brna.", "Další věta."]);
+    expect(sentences("Firma Horal a.\u00a0s. Praha dodala zboží. Další věta.")).toHaveLength(2);
+  });
+
   it("keeps the unit counts of plain prose and joins the false ends of the trip notice", () => {
     const count = (text: string) => normalizeStoryText(text).flatMap((paragraph) => sentences(paragraph)).length;
     // The notice has 19 sentences. The split by full stops alone gave 25 units: 7 ended inside a date, a name or a
@@ -262,6 +283,26 @@ describe("a sentence taller than a slide", () => {
     expect(heightOfBody(head, 36)).toBeLessThanOrEqual(500);
     // The head is filled, not halved: one more clause would not fit.
     expect(heightOfBody(head, 36)).toBeGreaterThan(500 * 0.8);
+  });
+
+  it("does not cut a formatted date in one long sentence", () => {
+    // The run-on text with no comma to cut at and a date after every ninth word, its day in bold. The rules read
+    // the day as "13**.", tied nothing to it and took its full stop for a clause end: all 385 cuts fell after it.
+    const words = RUN_ON.map((word) => word.replace(/,$/u, ""));
+    const stats = { splits: 0, cuts: 0, insideDate: 0 };
+    for (const format of FORMATS) {
+      for (const size of [28, 36, 44]) {
+        for (let offset = 0; offset < 9; offset += 1) {
+          const text = `${words.map((word, index) => (index % 9 === offset ? `${word} **13**. 12. 2026` : word)).join(" ")}.`;
+          const { bodies } = paginateStory([text], { size, measureFor, height: splitHeight(FORMAT_HEIGHTS[format]) });
+          stats.splits += 1;
+          stats.cuts += bodies.length - 1;
+          stats.insideDate += bodies.slice(0, -1).filter((body) => /(?:13\.|12\.)$/u.test(plainText(body))).length;
+          expect(bodies.map((body) => plainText(body)).join(" ")).toBe(plainText(text));
+        }
+      }
+    }
+    expect(stats).toEqual({ splits: 81, cuts: 379, insideDate: 0 });
   });
 
   it("gives a word that cannot be cut a slide of its own", () => {

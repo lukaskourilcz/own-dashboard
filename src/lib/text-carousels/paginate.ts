@@ -21,7 +21,8 @@ const BEFORE_A_CURRENCY = /(?:^|[\s(„"])(?:tis|mil|mld)\.$/u;
 const CURRENCY = /^(?:Kč|Kčs|CZK|EUR|USD|[€$£])/u;
 /** Where a sentence may end: after its closing mark and before a capital, a digit or an opening quote. */
 const SENTENCE_GAP = /(?<=[^\s„«(\[.!?…][.!?…]+["'“”»)\]*_~=]*)\s+(?=(?:["'„“«(–—-]|\*\*?|__|~~|==)?\s?[\p{Lu}\d])/u;
-const MARKS_AT_EDGES = /^(?:\*\*?|__|~~|==)+|(?:\*\*?|__|~~|==)+$/gu;
+/** Every formatting mark, and a backslash with the character it guards. */
+const MARKS = /\\([*_~=\\])|\*\*?|__|~~|==/gu;
 /** A number of a list standing alone: "1." before "První krok". */
 const LIST_NUMBER = /^\d{1,3}\.$/u;
 /** The end of a composite abbreviation: a. s., s. r. o., n. m., př. n. l. */
@@ -29,9 +30,12 @@ const COMPOSITE_ABBREVIATION = /(?:^|[\s(„"])\p{Ll}\. \p{Ll}\.$/u;
 /** A name with its ordinal: Karel IV., Rudolf II. Only I, V and X count, so "CD." and "MIX." still end a sentence. */
 const NAME_WITH_ORDINAL = /(?:^|[\s(„"])\p{Lu}\p{Ll}+ (?=[IVX])X{0,3}(?:IX|IV|V?I{0,3})\.$/u;
 
-/** The word without the formatting marks around it, as `bondAfter` wants it. */
+/**
+ * The word without formatting marks, wherever in it they stand ("**13**." is "13."), as `bondAfter` wants it and as
+ * the line breaker reads it. A character behind a backslash stays.
+ */
 function bareWord(word: string): string {
-  return word.replace(MARKS_AT_EDGES, "");
+  return word.replace(MARKS, "$1");
 }
 
 /**
@@ -39,14 +43,17 @@ function bareWord(word: string): string {
  * word to the next one (13. | 12., J. | Novák, odst. | 2, s. | 15) or when it ends in a list number, an
  * abbreviation, a composite abbreviation or a name's ordinal. Two sentences that might be one ("Bydlí v bloku C.
  * Petr …") stay together: a unit of two sentences is harmless, a slide break inside a name is not.
+ *
+ * The rules read the text as it is drawn: without its formatting marks, and with one space wherever a space of any
+ * kind stands. So "**Karel IV.** Lucemburský" and a date with a no-break space in it stay whole too.
  */
 function endsSentence(text: string, next: string): boolean {
-  const plain = text.replace(/(?:\*\*?|__|~~|==)+$/u, "");
+  const plain = bareWord(text).replace(/\s+/gu, " ").trim();
   if (ABBREVIATIONS.test(plain) || COMPOSITE_ABBREVIATION.test(plain) || NAME_WITH_ORDINAL.test(plain)) return false;
-  const words = plain.split(" ").map(bareWord).filter(Boolean);
+  const words = plain.split(" ").filter(Boolean);
   const last = words[words.length - 1] ?? "";
   if (words.length === 1 && LIST_NUMBER.test(last)) return false;
-  const first = bareWord(next.split(" ", 1)[0]);
+  const first = bareWord(next).trim().split(/\s+/u, 1)[0];
   if (BEFORE_A_NUMBER.test(plain) && /^\d/u.test(first)) return false;
   if (BEFORE_A_CURRENCY.test(plain) && CURRENCY.test(first)) return false;
   return bondAfter(last, first, { previous: words[words.length - 2] }) !== "tie";
