@@ -134,6 +134,8 @@ const NAME = /^\p{Lu}\p{Ll}/u;
 const HAS_UPPER = /\p{Lu}/u;
 const DASH = /^[–—-]$/u;
 const ELLIPSIS = /^(?:…|\.\.\.)$/u;
+/** A spaced separator between two parts of a line, as in "napsala: Eva Vzorová | čte: Adam Vzor". */
+const SEPARATOR = /^\|$/u;
 const MATH_SIGN = /^[:×+−=]$/u;
 const TRAILING_LIST = new Set(["atd.", "apod.", "atp.", "aj."]);
 
@@ -217,6 +219,9 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
   if (DASH.test(word)) return sentenceStart(options.previous) ? "tie" : "free";
   if (ELLIPSIS.test(next)) return ENDS_SENTENCE.test(word) ? "free" : "tie";
   if (ELLIPSIS.test(word)) return sentenceStart(options.previous) ? "tie" : "free";
+  // A separator stays at the end of the upper line, as a spaced dash does, so no line starts with it.
+  if (SEPARATOR.test(next)) return "tie";
+  if (SEPARATOR.test(word)) return "free";
 
   if (ONE_LETTER.has(firstLower)) {
     // plán A selhal, díl V vyjde: a capital inside a clause names a thing and is no conjunction or preposition.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { warningText } from "@/components/text-carousels/slide-issues";
+import { bondAfter } from "@/lib/text-carousels/czech";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { CLOSING, layoutClosing, type DrawOp, type SlideLayout } from "@/lib/text-carousels/layout";
@@ -203,6 +204,15 @@ describe("a font size for each text", () => {
     expect(tooLong.warnings).toEqual([{ kind: "too-long", part: "footer" }]);
     const credit = "napsala: Eva Vzorová, Jana Vzorová a Petra Vzorová | čte: Adam Vzor, Karel Vzor a Jan Vzor";
     expect(lay(closing({ caption: credit, captionScale: 1.6 })).warnings).toEqual([{ kind: "too-long", part: "caption" }]);
+  });
+
+  it("keeps the separator of a credit line at the end of the upper line when it takes two", () => {
+    for (const format of FORMATS) {
+      const lines = linesOf(lay(closing({ captionScale: 1.6 }), format), CREDIT).map((op) => op.text.replace(/\s/gu, " "));
+      expect(lines, format).toEqual(["NAPSALA: EVA VZOROVÁ |", "ČTE: ADAM VZOR"]);
+    }
+    // The Czech line rules hold a spaced separator to the word before it, as they do a spaced dash.
+    expect([bondAfter("Vzorová", "|"), bondAfter("|", "čte:")]).toEqual(["tie", "free"]);
   });
 
   it("names the line under the logos in the warning, in both languages", () => {
