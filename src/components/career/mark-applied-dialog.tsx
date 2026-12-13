@@ -12,7 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { useLang } from "@/lib/i18n";
 import { coverLetters as letterStrings } from "@/lib/i18n/sections/cover-letters";
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
-import { fetchLettersForOffer, lettersForOffer, markLetterSent, type CoverLetter } from "@/lib/cover-letters";
+import { fetchLettersForOffer, fillPlaceholders, lettersForOffer, markLetterSent, type CoverLetter } from "@/lib/cover-letters";
 import { previewCoverLetters } from "@/lib/demo/career-letters-demo";
 import { formatOfferDate, latestApplicationDay } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
@@ -96,7 +96,8 @@ export function MarkAppliedDialog({
       // The RPC keeps the letter saved with the offer when the payload has no `cover_letter` key.
       if (letter === "drive") payload.cover_letter_url = link.trim();
       if (letter === "none") payload.cover_letter = "";
-      if (chosenLetter) payload.cover_letter = chosenLetter.body;
+      // A saved letter can still hold {company} or {pozice}; the application gets them filled from the offer.
+      if (chosenLetter) payload.cover_letter = fillPlaceholders(chosenLetter.body, { company: offer.company ?? "", role: offer.title });
       const { data, error } = await createClient().rpc("record_job_application", {
         p_request_id: offer.id,
         p_saved_id: offer.id,

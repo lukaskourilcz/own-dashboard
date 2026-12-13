@@ -415,6 +415,16 @@ describe("Mark as applied", () => {
     expect(toastApi.ok).not.toHaveBeenCalled();
   });
 
+  it("fills the letter's placeholders from the offer before sending it", async () => {
+    letterRows = [{ ...LIBRARY_LETTER, body: "Dobrý den,\n\nrád bych se ucházel o pozici {pozice} ve firmě {firma}. {Company} and {role}." }];
+    const handlers = open(LUMEN);
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.cover_letter).toBe("Dobrý den,\n\nrád bych se ucházel o pozici AI Product Engineer ve firmě Lumen Labs. Lumen Labs and AI Product Engineer.");
+  });
+
   it("does not preselect a letter written for another role and never moves its earlier send date", async () => {
     // A letter for the same company, written for another role and sent before (synthetic).
     letterRows = [{ ...LIBRARY_LETTER, id: "old-1", title: "Lumen Labs · Backend Engineer", role: "Backend Engineer", saved_position_id: null, sent_on: "2026-09-01" }];
