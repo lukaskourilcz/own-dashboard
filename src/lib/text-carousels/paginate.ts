@@ -151,8 +151,9 @@ function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, 
 }
 
 function paginateGroup(paragraphs: string[], size: number, measureFor: MeasureFor, height: number, style: TextStyle): string[] {
-  const heightOf = (units: Unit[]) => bodyHeight(setBody(bodyOf(units), size, measureFor, style), size, style.lineHeight);
-  const units = unitsOf(paragraphs).flatMap((unit) => (heightOf([unit]) <= height ? [unit] : splitTallUnit(unit, (text) => heightOf([{ text, startsParagraph: true, open: [] }]) <= height)));
+  // The text measured is the text drawn: a mark still open where the slide ends is closed there.
+  const heightOf = (units: Unit[], next?: Unit) => bodyHeight(setBody(bodyOf(units, next), size, measureFor, style), size, style.lineHeight);
+  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (heightOf([unit], all[index + 1]) <= height ? [unit] : splitTallUnit(unit, (text) => heightOf([{ text, startsParagraph: true, open: [] }]) <= height)));
   const n = units.length;
   if (!n) return [];
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
@@ -161,7 +162,7 @@ function paginateGroup(paragraphs: string[], size: number, measureFor: MeasureFo
   for (let start = 0; start < n; start += 1) {
     if (!Number.isFinite(best[start])) continue;
     for (let end = start + 1; end <= n; end += 1) {
-      const used = heightOf(units.slice(start, end));
+      const used = heightOf(units.slice(start, end), units[end]);
       if (used > height && end - start > 1) break;
       const fill = Math.min(1, used / height);
       const last = end === n;
@@ -204,9 +205,9 @@ export function splitOverflow(body: string, size: number, rawMeasureFor: Measure
   const measureFor = memoMeasureFor(rawMeasureFor);
   const paragraphs = body.split("\n").map((line) => line.trim()).filter(Boolean);
   const units = unitsOf(paragraphs);
-  const heightOf = (list: Unit[]) => bodyHeight(setBody(bodyOf(list), size, measureFor, style), size, style.lineHeight);
+  const heightOf = (list: Unit[], next?: Unit) => bodyHeight(setBody(bodyOf(list, next), size, measureFor, style), size, style.lineHeight);
   let count = 0;
-  while (count < units.length && heightOf(units.slice(0, count + 1)) <= height) count += 1;
+  while (count < units.length && heightOf(units.slice(0, count + 1), units[count + 1]) <= height) count += 1;
   if (count === 0 && units.length) {
     const pieces = splitTallUnit(units[0], (text) => heightOf([{ text, startsParagraph: true, open: units[0].open }]) <= height);
     const rest = [...pieces.slice(1), ...units.slice(1)];

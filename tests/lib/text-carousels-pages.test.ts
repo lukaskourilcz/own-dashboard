@@ -3,10 +3,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDeck } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
+import { bodyHeight, setBody, splitHeight } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { FORMATS, type Deck, type TextSlide } from "@/lib/text-carousels/model";
+import { DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, type Deck, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText } from "@/lib/text-carousels/normalize";
-import { sentences } from "@/lib/text-carousels/paginate";
+import { paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
 
 // Synthetic texts: a hiking story with speech, a trip notice full of dates, sums and titles, and one long
 // paragraph about a bakery.
@@ -18,6 +19,7 @@ const BAKERY_SENTENCES = BAKERY.split(/(?<=\.) /);
 
 const measureFor = metricsMeasureFor;
 const textSlides = (deck: Deck) => deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
+const heightOfBody = (body: string, size: number, style = DEFAULT_TEXT_STYLE) => bodyHeight(setBody(body, size, measureFor, style), size, style.lineHeight);
 
 describe("sentence units", () => {
   it.each([
@@ -80,6 +82,27 @@ describe("sentence units", () => {
     }
     expect(decks).toBe(21);
     expect(cuts).toEqual([]);
+  });
+});
+
+describe("planning the text that is drawn", () => {
+  it("keeps a bold paragraph cut across slides inside the split height", () => {
+    // Planned at the regular weight, two of the four 4:5 slides came out 716 px tall against the 680 px limit.
+    for (const format of FORMATS) {
+      const limit = splitHeight(FORMAT_HEIGHTS[format]);
+      const { bodies, size } = paginateStory([`**${BAKERY}**`], { size: 36, measureFor, height: limit });
+      expect(bodies.length).toBeGreaterThan(2);
+      for (const body of bodies) {
+        expect(body.startsWith("**") && body.endsWith("**")).toBe(true);
+        expect(heightOfBody(body, size)).toBeLessThanOrEqual(limit);
+      }
+    }
+  });
+
+  it("measures the overflow head with its marks closed", () => {
+    const { head, tail } = splitOverflow(`==${BAKERY}==`, 36, measureFor, 500);
+    expect(head.endsWith("==") && tail.startsWith("==")).toBe(true);
+    expect(heightOfBody(head, 36)).toBeLessThanOrEqual(500);
   });
 });
 
