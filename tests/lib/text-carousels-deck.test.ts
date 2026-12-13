@@ -173,7 +173,8 @@ describe("photos", () => {
 
 describe("layout", () => {
   const { deck } = createDeck({ text: LONG_STORY, title: "Noční vlak", subtitle: "Příběh z cesty" }, measureFor);
-  const inside = (op: DrawOp) => op.kind !== "rect" || (op.x >= 0 && op.y >= 0 && op.x + op.w <= SLIDE_WIDTH + 0.01 && op.y + op.h <= SLIDE_HEIGHT + 0.01);
+  // A band is a rectangle on a text slide and a shape of rectangles on the cover.
+  const inside = (op: DrawOp) => (op.kind === "rect" ? [op] : op.kind === "shape" ? op.rects : []).every((box) => box.x >= 0 && box.y >= 0 && box.x + box.w <= SLIDE_WIDTH + 0.01 && box.y + box.h <= SLIDE_HEIGHT + 0.01);
 
   it("draws the photo first and keeps bands on the slide", () => {
     for (const slide of deck.slides) {
