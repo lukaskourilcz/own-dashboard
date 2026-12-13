@@ -223,7 +223,7 @@ function wholeWordRanges(text: string, needle: string): [number, number][] {
 const isNameUse = (found: string, name: string) => /^\p{Lu}/u.test(found) || found.replace(/\s+/g, " ") === name.replace(/\s+/g, " ");
 
 /** Text before a position where any word is capitalised: the start of the text, a sentence, a line or a bullet. */
-const STARTS_SENTENCE = /(?:^|[.!?…]\s+|\n)[ \t]*(?:(?:[-*•–]|\d+[.)])[ \t]+)?["'“„‘‚«(]*$/u;
+const STARTS_SENTENCE = /(?:^|[.!?…]\s+|\n)[ \t]*(?:(?:[-*•\u2013]|\d+[.)])[ \t]+)?["'“„‘‚«(]*$/u;
 /** Text after a word that reads as a name: a possessive, anything but a lower-case word, or "is", "has", "je", "má". */
 const CONTINUES_AS_NAME = /^(?:['’]s(?![\p{L}\p{N}])|\s*(?:$|[^\s\p{Ll}])|\s+(?:is|was|has|je|má|byl|byla|bylo)(?![\p{L}\p{N}]))/u;
 
