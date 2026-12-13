@@ -62,6 +62,7 @@ import {
   splitSlideAt,
   updateSlide,
 } from "@/lib/text-carousels/deck";
+import { appendClosing, closingPhotos } from "@/lib/text-carousels/closing";
 import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
 import { applyLook, bandInScope, resetOwnLooks, styleInScope, type LookScope } from "@/lib/text-carousels/looks";
 import {
@@ -95,6 +96,8 @@ import {
 import { cn } from "@/lib/utils";
 import { CaptionPreview } from "./caption-preview";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
+import { makeClosingSlide } from "./closing-actions";
+import { ClosingFields } from "./closing-fields";
 import { scrollShift, slideAfterHistoryStep, unusedUploads } from "./editor-helpers";
 import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
@@ -106,7 +109,7 @@ import { ProofDialog } from "./proof-dialog";
 import { ReplaceTextDialog } from "./replace-text-dialog";
 import { ResplitDialog } from "./resplit-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
-import { issuesBySlide, slideIssues, warningText } from "./slide-issues";
+import { issuesBySlide, slideIssues, warningLevel, warningText } from "./slide-issues";
 import { slideLabel, slidePositions, SlideStrip, type StripView } from "./slide-strip";
 import { Choice, CoverBandOpacity, CoverStyleControls, Legend, SwitchField, TextStyleControls } from "./style-controls";
 import { useDeckHistory } from "./use-deck-history";
@@ -427,7 +430,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   const { ensure, ensureFonts } = renderer;
   // Every slide's photo loads as a small copy for the thumbnails; the full photo loads for the open slide only.
   useEffect(() => {
-    void ensure([deck.photo, ...deck.slides.map((item) => item.photo)], "thumb");
+    void ensure([deck.photo, ...deck.slides.flatMap((item) => [item.photo, ...closingPhotos(item)])], "thumb");
   }, [deck.photo, deck.slides, ensure]);
   useEffect(() => {
     ensureFonts(deck).then(() => setFontError(false), () => setFontError(true));
@@ -441,8 +444,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   // loading or failed in the last half minute is skipped, so this does not loop.
   const photoVersion = renderer.version;
   useEffect(() => {
-    void ensure([activePhoto]);
-  }, [activePhoto, deck.slides, photoVersion, ensure]);
+    void ensure([activePhoto, ...closingPhotos(slide)]);
+  }, [activePhoto, slide, deck.slides, photoVersion, ensure]);
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
@@ -459,6 +462,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   const selectedSet = new Set(selected);
   const textSlide = slide.kind === "text" ? (slide as TextSlide) : null;
   const coverSlide = slide.kind === "cover" ? (slide as CoverSlide) : null;
+  const closingSlide = slide.kind === "closing" ? slide : null;
+  // The closing slide always stays last: it cannot move or be copied, and no slide moves past it.
+  const beforeClosing = deck.slides[index + 1]?.kind === "closing";
   const next = deck.slides[index + 1];
   const canPush = textSlide !== null && shiftSentence(deck, slide.id, "push").moved;
   const canPull = textSlide !== null && shiftSentence(deck, slide.id, "pull").moved;
@@ -492,6 +498,46 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     // The new slide is there to be written: its text opens with the caret at the start.
     setTab("text");
     setFocusRequest({ where: "text", caret: 0 });
+  };
+  const [closingBusy, setClosingBusy] = useState(false);
+  /**
+   * Opens the closing slide, or adds one: a copy of the last closing slide of another carousel with its pictures
+   * uploaded again here, or a new one. The copy takes a moment, and the owner may go on editing meanwhile, so
+   * the slide joins the deck as it is then; when that deck is full or has a closing slide by now, nothing joins.
+   */
+  const addClosing = async () => {
+    const existing = deck.slides.find((item) => item.kind === "closing");
+    if (existing) {
+      setActiveId(existing.id);
+      setView("strip");
+      setTab("text");
+      return;
+    }
+    if (deck.slides.length >= MAX_SLIDES) return setSaid({ text: t.closing.full, slides: deck.slides.length });
+    setClosingBusy(true);
+    try {
+      const made = await makeClosingSlide(store, carousel.id, t.closing.defaultCaption);
+      // Uploads finished after the editor closed stay in the carousel's folder until the carousel is deleted.
+      if (!mounted.current) return;
+      recordUploads(made.uploads);
+      const current = latest.current.deck;
+      const result = appendClosing(current, made.slide);
+      if (result === current) {
+        if (current.slides.length >= MAX_SLIDES) setSaid({ text: t.closing.full, slides: current.slides.length });
+        return;
+      }
+      change(() => result);
+      setActiveId(made.slide.id);
+      setView("strip");
+      setTab("text");
+      setFocusRequest({ where: "text", caret: 0 });
+      if (made.failed) setSaid({ text: t.closing.copyFailed(made.failed), deck: result });
+      else if (made.copied) setSaid({ text: t.closing.copied, deck: result });
+    } catch {
+      if (mounted.current) setSaid({ text: t.closing.uploadFailed, slides: latest.current.deck.slides.length });
+    } finally {
+      if (mounted.current) setClosingBusy(false);
+    }
   };
   /** Says what an edit did, with Undo beside it, until the deck changes again or a few seconds pass. */
   const say = (text: string, result: Deck) => setSaid({ text, deck: result });
@@ -923,6 +969,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
         onMove={(id, to) => change((current) => moveSlideTo(current, id, to))}
         onChangeCount={() => setResplitting({ slides: Math.max(1, deck.slides.filter((item) => item.kind === "text").length) })}
         changeCountDisabled={nothingToSplit}
+        onClosing={() => void addClosing()}
+        closingBusy={closingBusy}
         t={t}
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
@@ -939,10 +987,10 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
               <IconButton label={e.next} disabled={index === deck.slides.length - 1} onClick={() => go(1)}><ChevronRight aria-hidden="true" /></IconButton>
             </div>
             <div className="flex flex-wrap items-center gap-0.5">
-              <IconButton label={e.moveLeft} disabled={index === 0} onClick={() => change((current) => moveSlide(current, slide.id, -1))}><ChevronsLeft aria-hidden="true" /></IconButton>
-              <IconButton label={e.moveRight} disabled={index === deck.slides.length - 1} onClick={() => change((current) => moveSlide(current, slide.id, 1))}><ChevronsRight aria-hidden="true" /></IconButton>
+              <IconButton label={e.moveLeft} disabled={index === 0 || closingSlide !== null} onClick={() => change((current) => moveSlide(current, slide.id, -1))}><ChevronsLeft aria-hidden="true" /></IconButton>
+              <IconButton label={e.moveRight} disabled={index === deck.slides.length - 1 || closingSlide !== null || beforeClosing} onClick={() => change((current) => moveSlide(current, slide.id, 1))}><ChevronsRight aria-hidden="true" /></IconButton>
               <IconButton label={e.addSlide} onClick={() => withNew(insertTextSlide(deck, slide.id))}><Plus aria-hidden="true" /></IconButton>
-              <IconButton label={e.duplicate} onClick={() => withNew(duplicateSlide(deck, slide.id))}><Copy aria-hidden="true" /></IconButton>
+              <IconButton label={e.duplicate} disabled={closingSlide !== null} onClick={() => withNew(duplicateSlide(deck, slide.id))}><Copy aria-hidden="true" /></IconButton>
               {/* The split is made at the caret in the one-slide text field; the outline has a split button on every row. */}
               {textSlide && <IconButton label={e.splitHere} disabled={tab !== "text" || outline} onClick={splitAtCaret}><Scissors aria-hidden="true" /></IconButton>}
               {textSlide && <IconButton label={e.mergeNext} disabled={next?.kind !== "text"} onClick={joinNext}><Merge aria-hidden="true" /></IconButton>}
@@ -965,7 +1013,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
               } as CSSProperties}
               onClick={() => { if (tab === "text") focusText(); }}
             >
-              <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
+              <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} slotLabels={{ book: t.closing.slotBook, audiobook: t.closing.slotAudiobook }} />
             </div>
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
@@ -1037,7 +1085,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                 <>
                   {warnings.length > 0 && (
                     <ul className="space-y-1 text-sm" aria-live="polite">
-                      {warnings.map((warning, position) => <li key={position} className={warning.kind === "overflow" ? "text-destructive" : "text-foreground-muted"}>{warningText(warning, e)}</li>)}
+                      {warnings.map((warning, position) => <li key={position} className={warningLevel(warning) === "error" ? "text-destructive" : "text-foreground-muted"}>{warningText(warning, e)}</li>)}
                     </ul>
                   )}
                   {textSlide && canMeasure && warnings.some((warning) => warning.kind === "overflow" || warning.kind === "shrunk") && (
@@ -1088,6 +1136,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                         <p id={`${fieldId}-quote-help`} className="text-xs text-foreground-muted">{e.quoteHelp}</p>
                       </div>
                     </>
+                  ) : closingSlide ? (
+                    <ClosingFields slide={closingSlide} deck={deck} fieldId={fieldId} store={store} carouselId={carousel.id} renderer={renderer} onChange={changeSlide} onUploaded={recordUploads} t={t} />
                   ) : null}
                 </>
               )}
@@ -1118,6 +1168,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                 </div>
               )}
 
+              {tab === "look" && closingSlide && <p className="border-t border-border pt-4 text-xs text-foreground-muted">{t.closing.lookHelp}</p>}
               {tab === "look" && coverSlide && (
                 <div className="space-y-4 border-t border-border pt-4">
                   <h3 className="text-sm font-semibold text-foreground">{t.style.coverLook}</h3>
