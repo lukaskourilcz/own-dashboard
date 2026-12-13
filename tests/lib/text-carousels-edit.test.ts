@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   addToLibrary,
@@ -574,6 +576,16 @@ describe("pasting into a slide", () => {
     const upTo = [...list.slice(from, at).map((slide) => slide.body), list[at].body.slice(0, caret.offset)].join(" ");
     return { upTo, after: [list[at].body.slice(caret.offset), ...list.slice(at + 1).map((slide) => slide.body)].join(" ") };
   };
+  /** The paragraphs of text slides in order, a slide that continues a paragraph read as one with the slide before it. */
+  const paragraphsOf = (slides: Array<Pick<TextSlide, "body" | "continues">>) => {
+    const paragraphs: string[] = [];
+    for (const slide of slides) {
+      const lines = slide.body.split("\n").map((line) => line.trim()).filter(Boolean);
+      if (slide.continues && paragraphs.length && lines.length) paragraphs[paragraphs.length - 1] += ` ${lines.shift()}`;
+      paragraphs.push(...lines);
+    }
+    return paragraphs.map((line) => line.replace(/\s+/g, " "));
+  };
 
   it("keeps a short paste on the slide and puts the caret after it", () => {
     const deck = story();
@@ -837,6 +849,52 @@ describe("pasting into a slide", () => {
     // About three seconds alone; the whole suite runs many files at once.
   }, 30_000);
 
+  it("keeps a paragraph one paragraph when several paragraphs are pasted into it", () => {
+    const hike = fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels/hike-story.txt"), "utf8").trim();
+    const pasted = " Cestou jsme potkali starou paní s košíkem hub. Povídala nám o lese a o tom, kde rostou hřiby.\n\nPotom jsme šli dál po pěšině podél potoka. Voda byla studená a čistá a u břehu stál starý mlýn s rozbitým kolem. Mlynář tam už dávno nebydlí, ale někdo se o zahradu pořád stará. Na plotě viselo prádlo a z komína se kouřilo. Chvíli jsme stáli a dívali se, jak se kolo pomalu otáčí. Pak jsme přešli lávku a vydali se dál do kopce, kde cesta mizela mezi smrky a kde už bylo slyšet vodopád.";
+    /** The paragraphs the paste should leave: the old ones with the pasted text put in at the caret. */
+    const spliced = (list: TextSlide[], id: string, at: number) => paragraphsOf(list.map((item) => (item.id === id ? { ...item, body: `${item.body.slice(0, at)}${pasted}${item.body.slice(at)}` } : item)));
+    const deck = createDeck({ text: hike, title: "Noční vlak", subtitle: "", size: 44, format: "1:1" }, metricsMeasureFor).deck;
+    const list = texts(deck);
+    // The first slide whose last paragraph runs on to the next slide, and that next slide.
+    const follower = list.find((item) => item.continues) as TextSlide;
+    const slide = list[list.indexOf(follower) - 1];
+    // Past the middle of the slide, so less than half of its paragraph is kept after the pasted text.
+    const at = slide.body.indexOf(" se Tomáš.");
+    expect(at).toBeGreaterThan(slide.body.length / 2);
+    const result = paste(deck, slide.id, at, at, pasted);
+    expect(result.added).toBeGreaterThan(0);
+    // Before, the next slide lost its flag here: the end of the paragraph it continues read as a new paragraph.
+    expect(texts(result.deck).find((item) => item.id === follower.id)?.continues).toBe(true);
+    expect(paragraphsOf(texts(result.deck))).toEqual(spliced(list, slide.id, at));
+    // The same at every fourth space of every slide, in the three formats.
+    const sweep = { pastes: 0, flowed: 0, spliced: 0, flagLost: 0 };
+    for (const format of FORMATS) {
+      const made = createDeck({ text: hike, title: "Noční vlak", subtitle: "", size: 44, format }, metricsMeasureFor).deck;
+      const before = texts(made);
+      for (const item of before) {
+        let spaces = 0;
+        for (let offset = 1; offset < item.body.length - 1; offset += 1) {
+          if (item.body[offset] !== " ") continue;
+          spaces += 1;
+          if (spaces % 4 !== 1) continue;
+          const after = paste(made, item.id, offset, offset, pasted);
+          sweep.pastes += 1;
+          if (after.added > 0) sweep.flowed += 1;
+          if (JSON.stringify(paragraphsOf(texts(after.deck))) === JSON.stringify(spliced(before, item.id, offset))) sweep.spliced += 1;
+          const now = new Map(texts(after.deck).map((kept) => [kept.id, kept.continues === true]));
+          if (before.some((kept) => kept.continues && !now.get(kept.id))) sweep.flagLost += 1;
+        }
+      }
+    }
+    // Measured: 376 pastes, every one flowed on and left the old paragraphs with the pasted text put in. Before, 72
+    // of them took the flag from a slide that had it.
+    expect(sweep.pastes).toBeGreaterThan(300);
+    expect(sweep.flowed).toBeGreaterThan(300);
+    expect(sweep).toMatchObject({ spliced: sweep.pastes, flagLost: 0 });
+    // About a second alone; the whole suite runs many files at once.
+  }, 30_000);
+
   it("drops the flags that a paste makes untrue and keeps the others", () => {
     const deck = make(paragraph(1, 30));
     expect(flags(deck).slice(0, 3)).toEqual([false, true, true]);
@@ -850,5 +908,45 @@ describe("pasting into a slide", () => {
     // A new paragraph pasted at the start of a continuing slide: it no longer starts inside a paragraph.
     const atStart = paste(deck, second.id, 0, 0, "Nový odstavec o lese.\n");
     expect(flags(atStart.deck).slice(0, 3)).toEqual([false, false, true]);
+  });
+
+  it("reads a paste at the very start or the very end of a slide by the paragraph it leaves there", () => {
+    const deck = make(paragraph(1, 30));
+    expect(flags(deck).slice(0, 3)).toEqual([false, true, true]);
+    const [, second, third] = texts(deck);
+    const two = "První nový odstavec o lese.\nDruhý nový odstavec o řece a o mlýně, který stojí pod kopcem u staré lávky.";
+    /** The flags of the pasted slide and of the slide after it, after a paste over `start` to `end` of a body. */
+    const flagsAfter = (from: Deck, start: number, end: number, text: string) => {
+      const list = texts(paste(from, second.id, start, end, text).deck);
+      return [second.id, third.id].map((id) => list.find((item) => item.id === id)?.continues === true);
+    };
+    const length = second.body.length;
+    // Paragraphs pasted after the first word and before the last one: the slide still starts with its old paragraph
+    // and the next slide still continues the end of it. Before, the first paste took the slide's flag and the second
+    // the next slide's.
+    const firstSpace = second.body.indexOf(" ");
+    const lastSpace = second.body.lastIndexOf(" ");
+    expect(flagsAfter(deck, firstSpace, firstSpace, ` ${two} `)).toEqual([true, true]);
+    expect(flagsAfter(deck, lastSpace, lastSpace, ` ${two} `)).toEqual([true, true]);
+    // The same paragraphs in place of everything between the first word and the last. Before, both flags were lost.
+    expect(flagsAfter(deck, firstSpace, lastSpace, ` ${two} `)).toEqual([true, true]);
+    // At the very start they take the slide's flag, at the very end the next slide's, in place of the whole text both.
+    expect(flagsAfter(deck, 0, 0, `${two}\n`)).toEqual([false, true]);
+    expect(flagsAfter(deck, length, length, `\n${two}`)).toEqual([true, false]);
+    expect(flagsAfter(deck, 0, length, two)).toEqual([false, false]);
+    // Words added to the paragraph at either end leave it the paragraph it was.
+    expect(flagsAfter(deck, 0, 0, "Opravdu ")).toEqual([true, true]);
+    expect(flagsAfter(deck, length, length, " A pak už nic.")).toEqual([true, true]);
+    // Marks alone are no text kept. A paragraph pasted right inside the marks the body opens or ends with is a
+    // paragraph pasted at that edge, and words pasted there are words added to the old paragraph.
+    const marked = second.body.replace(/^(\S+ \S+)/u, "**$1**").replace(/(pod lesem\.)$/u, "**$1**");
+    const bold: Deck = { ...deck, slides: deck.slides.map((item) => (item.id === second.id ? { ...item, body: marked } : item)) };
+    expect(flags(bold).slice(0, 3)).toEqual([false, true, true]);
+    expect(marked).toMatch(/^\*\*Vlak \d+\*\* .* \*\*pod lesem\.\*\*$/u);
+    const inside = marked.length - 2;
+    expect(flagsAfter(bold, 2, 2, "Nový odstavec o lese.\n")).toEqual([false, true]);
+    expect(flagsAfter(bold, inside, inside, "\nNový odstavec o lese.")).toEqual([true, false]);
+    expect(flagsAfter(bold, 2, 2, "Opravdu ")).toEqual([true, true]);
+    expect(flagsAfter(bold, inside, inside, " opravdu")).toEqual([true, true]);
   });
 });

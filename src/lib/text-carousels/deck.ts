@@ -676,14 +676,17 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
     fitted = count > 0 ? attempt(count) : null;
   }
   if (!fitted) return nothing(true);
-  // The flags follow whole paragraphs, not the parts of them the split left on each slide: a paste into the middle
-  // of a paragraph that runs over slides leaves it one paragraph.
-  const first = continuing({ ...slide, body: fitted.bodies[0] }, slide.continues === true && sameParagraph(firstLine(slide.body), fitted.first));
+  // The flags follow from where the paste went. Text kept in front of it means the slide still starts with its old
+  // paragraph, and text kept after it means the next slide still continues this one, however many paragraphs were
+  // pasted between. Only a paste at the very start or the very end of the text is compared with the old paragraph:
+  // words added to it keep the flag, a paragraph put in its place drops it. Marks alone are no text kept: a paste
+  // right inside the marks a body opens or ends with is a paste at that edge.
+  const first = continuing({ ...slide, body: fitted.bodies[0] }, slide.continues === true && (counted(before) > 0 || sameParagraph(firstLine(slide.body), fitted.first)));
   const added = fitted.bodies.slice(1).map((body, at) => slideLike(slide, body, fitted.continues[at + 1]));
   const slides = [...deck.slides];
   slides.splice(index, 1, first, ...added);
   const follower = slides[index + fitted.bodies.length];
-  if (follower?.kind === "text" && follower.continues && !sameParagraph(lastLine(slide.body), fitted.last)) slides[index + fitted.bodies.length] = continuing(follower, false);
+  if (follower?.kind === "text" && follower.continues && counted(after) === 0 && !sameParagraph(lastLine(slide.body), fitted.last)) slides[index + fitted.bodies.length] = continuing(follower, false);
   return {
     deck: { ...deck, slides },
     added: added.length,
