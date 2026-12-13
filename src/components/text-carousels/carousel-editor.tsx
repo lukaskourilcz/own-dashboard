@@ -592,7 +592,12 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           onChange={(event) => setTitle(event.target.value)}
           className="h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-border focus-visible:border-border sm:max-w-sm md:h-8"
         />
-        <span role="status" aria-live="polite" className={cn("mr-auto text-xs", saveState === "failed" ? "text-destructive" : "text-foreground-muted")}>{status}</span>
+        {/* Autosave runs all the time, so its status is shown but not read out; only a save that failed is announced. */}
+        {saveState === "failed" ? (
+          <span role="alert" className="mr-auto text-xs text-destructive">{status}</span>
+        ) : (
+          <span role="status" aria-live="off" className="mr-auto text-xs text-foreground-muted">{status}</span>
+        )}
         {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => void flush()}>{e.retrySave}</Button>}
         {issueMarks.size > 0 && (
           <Tooltip content={e.issuesHelp}>
