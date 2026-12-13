@@ -298,7 +298,7 @@ export function LetterComposer({
               </div>
             )}
             {note && (
-              <div className="rounded-md border border-border bg-surface-inset px-3 py-2">
+              <div className="border-l-2 border-border-strong pl-3">
                 <p className="text-xs font-medium text-foreground-muted">{t.offerNote}</p>
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">{note}</p>
               </div>
@@ -391,7 +391,8 @@ export function LetterComposer({
           </Card>
         </div>
 
-        <Card className="min-w-0 space-y-3 px-4 py-4 sm:px-[18px]">
+        {/* On wide screens the letter stays in view while paragraphs are picked further down. */}
+        <Card className="min-w-0 space-y-3 px-4 py-4 sm:px-[18px] lg:sticky lg:top-4 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto">
           <h3 className="text-sm font-semibold">{t.stepLetter}</h3>
           <div ref={letterRef} className="space-y-3">
             {paragraphs.length === 0 && <p className="text-sm text-foreground-muted">{t.letterEmpty}</p>}
