@@ -23,7 +23,7 @@ import {
 import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, wrapOpenMarks } from "./inline";
 import { normalizeStoryText } from "./normalize";
-import { joinAt, joinBodies, paginateStory, splitOverflow } from "./paginate";
+import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow } from "./paginate";
 import { leadingTitle } from "./tidy";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
@@ -433,6 +433,54 @@ export function mergeUp(deck: Deck, id: string): { deck: Deck; id: string | null
 /** A new text slide with the look of another one, as a split makes it. */
 function slideLike(slide: TextSlide, body: string, continues: boolean): TextSlide {
   return continuing({ ...emptyTextSlide(body), style: slide.style ? { ...slide.style } : undefined, size: slide.size, band: slide.band }, continues);
+}
+
+/** Whether a text slide holds its text at its size without shrinking. */
+function holds(deck: Deck, slide: Slide, measureFor: MeasureFor): boolean {
+  return slide.kind !== "text" || !splitOverflow(slide.body, slide.size ?? deck.bodySize, measureFor, bodyRoom(slide, deck, measureFor), textStyle(deck, slide)).tail;
+}
+
+/**
+ * Moves one sentence between a text slide and the text slide after it. "push" sends this slide's last sentence to
+ * the start of the next slide, or to a new slide when no text slide follows. "pull" brings the next slide's first
+ * sentence to the end of this one, and takes the next slide away when that was all it held. Formatting open at
+ * the cut is closed on one slide and opened again on the other, and a paragraph cut by the move stays one
+ * paragraph. `moved` is false and the deck unchanged when there is nothing to move: this slide holds a single
+ * sentence (push), no text slide follows (pull), the carousel is full, or a body would pass 2,000 characters.
+ * With `measureFor`, `fits` tells whether the slide that took the sentence still holds its text at its size.
+ */
+export function shiftSentence(deck: Deck, id: string, direction: "push" | "pull", measureFor?: MeasureFor): { deck: Deck; moved: boolean; fits: boolean } {
+  const index = deck.slides.findIndex((slide) => slide.id === id);
+  const slide = deck.slides[index];
+  const next = deck.slides[index + 1];
+  const none = { deck, moved: false, fits: true };
+  if (!slide || slide.kind !== "text") return none;
+  const done = (result: Deck, taker: number) => ({ deck: result, moved: true, fits: !measureFor || holds(result, result.slides[taker], measureFor) });
+  const slides = [...deck.slides];
+  if (direction === "push") {
+    const { head, tail, continues } = cutBody(slide.body, -1);
+    if (!head || !tail) return none;
+    slides[index] = { ...slide, body: head };
+    if (next?.kind === "text") {
+      const body = joinBodies(tail, next.body, next.continues === true);
+      if (body.length > MAX_BODY_CHARS) return none;
+      slides[index + 1] = continuing({ ...next, body }, continues);
+    } else if (slides.length < MAX_SLIDES) slides.splice(index + 1, 0, slideLike(slide, tail, continues));
+    else return none;
+    return done({ ...deck, slides }, index + 1);
+  }
+  if (next?.kind !== "text") return none;
+  const { head, tail, continues } = cutBody(next.body, 1);
+  if (!head) return none;
+  if (!tail) {
+    const merged = mergeAt(deck, index);
+    return merged ? done(merged.deck, index) : none;
+  }
+  const body = joinBodies(slide.body, head, next.continues === true);
+  if (body.length > MAX_BODY_CHARS) return none;
+  slides[index] = { ...slide, body };
+  slides[index + 1] = continuing({ ...next, body: tail }, continues);
+  return done({ ...deck, slides }, index);
 }
 
 export type Match = { slideId: string; field: "title" | "subtitle" | "body" | "quote"; count: number };

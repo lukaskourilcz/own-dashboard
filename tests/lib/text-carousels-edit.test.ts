@@ -19,6 +19,7 @@ import {
   removeFromLibrary,
   removeSlides,
   replaceInDeck,
+  shiftSentence,
   splitSlideAt,
   styleSlides,
   updateSlide,
@@ -26,7 +27,7 @@ import {
 import { plainText } from "@/lib/text-carousels/inline";
 import { bodyHeight, bodyRoom, setBody } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DeckSchema, MAX_BODY_CHARS, MAX_LIBRARY, MAX_SLIDES, slidePhoto, textStyle, uploadPaths, type Deck, type Format, type Photo, type TextSlide } from "@/lib/text-carousels/model";
+import { DeckSchema, FORMATS, MAX_BODY_CHARS, MAX_LIBRARY, MAX_SLIDES, slidePhoto, textStyle, uploadPaths, type Deck, type Format, type Photo, type TextSlide } from "@/lib/text-carousels/model";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const CAROUSEL = "0b7c2a43-5f0e-4b55-9d5a-2f4f8e0f1c11";
@@ -215,6 +216,7 @@ const paragraph = (from: number, count: number) => Array.from({ length: count },
 const LONG = [paragraph(1, 14), paragraph(15, 9), paragraph(24, 17)].join("\n\n");
 const make = (text: string, format: Format = "4:5") => createDeck({ text, title: "Vlak", subtitle: "", format }, metricsMeasureFor).deck;
 const bodies = (deck: Deck) => texts(deck).map((slide) => slide.body);
+const flags = (deck: Deck) => texts(deck).map((slide) => slide.continues === true);
 /** The whole text of a deck on one line, a slide that continues a paragraph read as one with the slide before. */
 const wholeText = (deck: Deck) => bodies(deck).join(" ").replace(/\s+/g, " ");
 const heightOf = (deck: Deck, slide: TextSlide) => {
@@ -362,5 +364,99 @@ describe("moving overflow onward", () => {
     expect(result.deck.slides).toHaveLength(MAX_SLIDES);
     expect(wholeText(result.deck)).toBe(wholeText(early));
     expect(holdsAll(result.deck)).toBe(true);
+  });
+});
+
+describe("moving a sentence to the next slide and back", () => {
+  const two = () => make("První věta o vlaku. Druhá věta o lese. Třetí věta o sněhu.\n---\nČtvrtá věta o nádraží. Pátá věta o moři.");
+
+  it("pushes the last sentence on and pulls it back", () => {
+    const deck = two();
+    const [a] = texts(deck);
+    const pushed = shiftSentence(deck, a.id, "push");
+    expect(pushed).toMatchObject({ moved: true, fits: true });
+    expect(bodies(pushed.deck)).toEqual(["První věta o vlaku. Druhá věta o lese.", "Třetí věta o sněhu.\nČtvrtá věta o nádraží. Pátá věta o moři."]);
+    expect(flags(pushed.deck)).toEqual([false, true]);
+    const pulled = shiftSentence(pushed.deck, a.id, "pull");
+    expect(pulled.moved).toBe(true);
+    expect(bodies(pulled.deck)).toEqual(bodies(deck));
+    expect(flags(pulled.deck)).toEqual([false, false]);
+  });
+
+  it("pulls a whole paragraph as a paragraph and a cut one as its continuation", () => {
+    const deck = two();
+    const [a] = texts(deck);
+    const pulled = shiftSentence(deck, a.id, "pull");
+    expect(bodies(pulled.deck)).toEqual(["První věta o vlaku. Druhá věta o lese. Třetí věta o sněhu.\nČtvrtá věta o nádraží.", "Pátá věta o moři."]);
+    expect(flags(pulled.deck)).toEqual([false, true]);
+    // The next slide now continues the paragraph, so its sentence joins it after a space, and the slide goes.
+    const again = shiftSentence(pulled.deck, a.id, "pull");
+    expect(bodies(again.deck)).toEqual(["První věta o vlaku. Druhá věta o lese. Třetí věta o sněhu.\nČtvrtá věta o nádraží. Pátá věta o moři."]);
+    expect(again.deck.slides).toHaveLength(2);
+    expect(shiftSentence(again.deck, a.id, "pull")).toEqual({ deck: again.deck, moved: false, fits: true });
+  });
+
+  it("adds a slide with the same look when the last slide pushes a sentence", () => {
+    const deck = two();
+    const [, b] = texts(deck);
+    const styled = updateSlide(deck, b.id, { style: { align: "left" as const }, size: 30, band: "top" as const });
+    const pushed = shiftSentence(styled, b.id, "push");
+    expect(bodies(pushed.deck)).toEqual([bodies(deck)[0], "Čtvrtá věta o nádraží.", "Pátá věta o moři."]);
+    expect(texts(pushed.deck)[2]).toMatchObject({ style: { align: "left" }, size: 30, band: "top", continues: true });
+    expect(pushed.deck.slides).toHaveLength(4);
+    // A slide with one sentence keeps it.
+    const single = texts(pushed.deck)[2];
+    expect(shiftSentence(pushed.deck, single.id, "push")).toEqual({ deck: pushed.deck, moved: false, fits: true });
+    expect(shiftSentence(pushed.deck, single.id, "pull")).toEqual({ deck: pushed.deck, moved: false, fits: true });
+    expect(shiftSentence(deck, deck.slides[0].id, "push").moved).toBe(false);
+  });
+
+  it("closes formatting on the one slide and opens it again on the other", () => {
+    const body = "Ráno bylo **chladno. Potom vyšlo slunce** a bylo teplo.";
+    const deck = make(body);
+    const [slide] = texts(deck);
+    const pushed = shiftSentence(deck, slide.id, "push");
+    expect(bodies(pushed.deck)).toEqual(["Ráno bylo **chladno.**", "**Potom vyšlo slunce** a bylo teplo."]);
+    expect(bodies(shiftSentence(pushed.deck, slide.id, "pull").deck)).toEqual([body]);
+  });
+
+  it("gives every slide of a story its sentence back", () => {
+    const counts = { slides: 0, pushes: 0, same: 0 };
+    const longer = [paragraph(1, 23), paragraph(24, 31), paragraph(55, 12), paragraph(67, 40)].join("\n\n");
+    for (const format of FORMATS) {
+      for (const deck of [make(LONG, format), make(longer, format)]) {
+        for (const slide of texts(deck).slice(0, -1)) {
+          counts.slides += 1;
+          const pushed = shiftSentence(deck, slide.id, "push");
+          if (!pushed.moved) continue;
+          counts.pushes += 1;
+          expect(wholeText(pushed.deck)).toBe(wholeText(deck));
+          const back = shiftSentence(pushed.deck, slide.id, "pull");
+          if (JSON.stringify(bodies(back.deck)) === JSON.stringify(bodies(deck)) && JSON.stringify(flags(back.deck)) === JSON.stringify(flags(deck))) counts.same += 1;
+        }
+      }
+    }
+    // 33 slides in six decks: every one gave its last sentence away and got the same text and flags back.
+    expect(counts.slides).toBeGreaterThan(25);
+    expect(counts).toMatchObject({ pushes: counts.slides, same: counts.slides });
+  });
+
+  it("tells when the slide that took the sentence no longer holds its text", () => {
+    const deck = { ...make(LONG), bodySize: 44 };
+    const [first] = texts(deck);
+    let current = deck;
+    let pulls = 0;
+    for (let guard = 0; guard < 40; guard += 1) {
+      const pulled = shiftSentence(current, first.id, "pull", metricsMeasureFor);
+      if (!pulled.moved) break;
+      current = pulled.deck;
+      pulls += 1;
+      const slide = texts(current)[0];
+      expect(pulled.fits).toBe(heightOf(current, slide) <= bodyRoom(slide, current, metricsMeasureFor));
+      if (!pulled.fits) break;
+    }
+    expect(pulls).toBeGreaterThan(1);
+    expect(holdsAll(current)).toBe(false);
+    expect(wholeText(current)).toBe(wholeText(deck));
   });
 });
