@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { MotionConfig } from "motion/react";
 import { CalendarPanel } from "@/components/panels/calendar-panel";
 import { ClientsPanel } from "@/components/panels/clients-panel";
@@ -106,6 +107,9 @@ import type {
   Note, Organization, Plan, Project, ProjectCommunication, ProjectCost, ProjectLink, Prompt, PromptLink, ReferenceRow, RepoLink, RepoNote,
   Shortcut, Subscription, SubscriptionAllocation, Todo, Tool, Transaction, WeeklyReview,
 } from "@/lib/types";
+
+// The Design studio draws on canvases and loads its fonts only when the section opens.
+const DesignStudioPanel = dynamic(() => import("@/components/panels/design-studio-panel").then((module) => module.DesignStudioPanel));
 
 type Props = {
   isPreview?: boolean;
@@ -385,6 +389,7 @@ export function DashboardShell(props: Props) {
           {tab === "growth" && <GrowthPlansPanel isPreview={props.isPreview} />}
           {tab === "schedule" && <PublishingCalendarPanel isPreview={props.isPreview} />}
           {tab === "topics" && <DneskaiTopicsPanel projects={projects} projectsStatus={projectsStatus} isPreview={props.isPreview} />}
+          {tab === "design-studio" && <DesignStudioPanel isPreview={props.isPreview} />}
           {tab === "goals" && <PlansPanel plans={plans} setPlans={setPlans} />}
           {tab === "dates" && <ImportantDatesPanel dates={importantDates} setDates={setImportantDates} userId={user.id} projects={activeProjects} organizations={organizations} />}
           {tab === "notes" && <NotesPanel notes={notes} setNotes={setNotes} projects={activeProjects} />}

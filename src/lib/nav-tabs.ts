@@ -8,6 +8,7 @@ export const NAV_TABS = [
   "marketing",
   "schedule",
   "topics",
+  "design-studio",
   "workflows",
   "projects",
   "competition",

@@ -6,7 +6,7 @@ export const WORKFLOW_AREAS = {
   clients: ['opportunities', 'clients', 'career'],
   finance: ['invoices', 'money', 'accounts', 'transactions', 'subscriptions', 'categories'],
   knowledge: ['notes', 'prompts', 'tools', 'links', 'ig-tips', 'ig-collection'],
-  marketing: ['marketing', 'schedule', 'topics', 'growth'],
+  marketing: ['marketing', 'schedule', 'topics', 'growth', 'design-studio'],
   settings: ['settings'],
 } as const satisfies Record<string, readonly NavTab[]>;
 
