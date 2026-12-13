@@ -416,9 +416,14 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     await press(button(e.resplitConfirm, dialog()!));
     expect(thumbs()).toBe(6);
     expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
+    // Five slides at 36 px again, with the text they had at the start.
+    const first = await lastSaved();
+    expect(first.bodySize).toBe(36);
+    expect(bodies(first)).toEqual(bodies(carousel.deck));
 
-    // Undo brings back the two slides at 30 px, and with them the size the owner asked for.
-    await press(button(e.undo, notice()));
+    // Undo brings back the two slides at 30 px, and with them the size the owner asked for. The button in the
+    // header is used: the one beside the message goes away with it after a few seconds.
+    await press(button(`${e.undo} (Cmd/Ctrl + Z)`, editor()));
     expect(thumbs()).toBe(3);
     expect(await lastSaved()).toMatchObject({ bodySize: 30, askedSize: 36 });
     await press(opener);
