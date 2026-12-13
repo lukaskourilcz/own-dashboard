@@ -1,5 +1,5 @@
 import { cssFamily, facesFor, type FontFamily } from "./fonts";
-import { fontCss, layoutSlide, memoMeasureFor, type Box, type DrawOp, type DrawShadow, type MeasureFor, type SlideLayout, type SlidePosition, type SlideWarning } from "./layout";
+import { fontCss, layoutSlide, memoMeasureFor, type Box, type DrawOp, type DrawShadow, type MeasureFor, type PhotoBoxOp, type SlideLayout, type SlidePosition, type SlideWarning } from "./layout";
 import { coverStyle, pictureKey, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
 /**
@@ -263,9 +263,10 @@ function drawGradient(context: CanvasRenderingContext2D, op: GradientOp) {
   const stops = op.stops.filter((stop) => /^#[0-9a-f]{6}$/i.test(stop.color) && Number.isFinite(stop.offset) && Number.isFinite(stop.alpha));
   if (!stops.length) return;
   const shape = op.geometry;
+  // A negative radius throws in a browser, so radii are kept at 0 or more.
   const gradient = shape.kind === "linear"
     ? context.createLinearGradient(shape.x0, shape.y0, shape.x1, shape.y1)
-    : context.createRadialGradient(shape.x0, shape.y0, shape.r0, shape.x1, shape.y1, shape.r1);
+    : context.createRadialGradient(shape.x0, shape.y0, Math.max(0, shape.r0), shape.x1, shape.y1, Math.max(0, shape.r1));
   if (!gradient) return;
   const clamp = (value: number) => Math.min(1, Math.max(0, value));
   for (const stop of stops) gradient.addColorStop(clamp(stop.offset), rgba(stop.color, clamp(stop.alpha)));
@@ -323,6 +324,69 @@ export function logoContrastWarning(layout: SlideLayout, photos: PhotoSource): S
   return null;
 }
 
+/**
+ * The film look over a photo box, all of it blend modes, so Safari draws it the same: a warm cast, lifted blacks,
+ * a little less colour and darker corners. The caller has clipped to the box.
+ */
+function drawFilm(context: CanvasRenderingContext2D, box: Box) {
+  context.save();
+  context.globalCompositeOperation = "multiply";
+  context.fillStyle = "#fff1dc";
+  context.fillRect(box.x, box.y, box.w, box.h);
+  context.globalCompositeOperation = "screen";
+  context.fillStyle = "#1e1a22";
+  context.fillRect(box.x, box.y, box.w, box.h);
+  context.globalCompositeOperation = "saturation";
+  context.globalAlpha = 0.14;
+  context.fillStyle = "#808080";
+  context.fillRect(box.x, box.y, box.w, box.h);
+  context.restore();
+  const x = box.x + box.w / 2;
+  const y = box.y + box.h / 2;
+  const corners = context.createRadialGradient(x, y, 0.35 * Math.min(box.w, box.h), x, y, 0.62 * Math.hypot(box.w, box.h));
+  // A context that cannot make gradients leaves the corners as they are.
+  if (!corners) return;
+  corners.addColorStop(0, "rgba(20, 12, 8, 0)");
+  corners.addColorStop(1, "rgba(20, 12, 8, 0.32)");
+  context.fillStyle = corners;
+  context.fillRect(box.x, box.y, box.w, box.h);
+}
+
+/**
+ * An instant photo's own photo in the frame's window. The window is filled in the placeholder colour first, so it
+ * reads as an undeveloped print while the photo loads. The film look and a faint recess along the window's edge
+ * stay inside it; the 1 px edge line comes last.
+ */
+function drawPhotoBox(context: CanvasRenderingContext2D, op: PhotoBoxOp, photos: PhotoSource, scale: number) {
+  if (!(op.w > 0 && op.h > 0)) return;
+  const box = { x: op.x, y: op.y, w: op.w, h: op.h };
+  context.save();
+  boxPath(context, op.x, op.y, op.w, op.h, 0);
+  context.clip();
+  context.fillStyle = op.placeholder;
+  context.fillRect(op.x, op.y, op.w, op.h);
+  const image = photos.get(photoKey(op.photo));
+  if (image) drawCovered(context, image, op.photo, box, scale);
+  if (op.film) drawFilm(context, box);
+  if (op.recess) {
+    // A ring just outside the window: the ring itself is clipped away and only its shadow falls inside, as the
+    // picture of a real print sits a hair under its frame.
+    const line = Math.max(2, 4 * op.recess.blur);
+    castShadow(context, op.recess, scale);
+    context.strokeStyle = "#000000";
+    context.lineWidth = line;
+    boxPath(context, op.x - line / 2, op.y - line / 2, op.w + line, op.h + line, 0);
+    context.stroke();
+  }
+  context.restore();
+  if (op.edge) {
+    context.strokeStyle = op.edge;
+    context.lineWidth = 1;
+    boxPath(context, op.x + 0.5, op.y + 0.5, op.w - 1, op.h - 1, 0);
+    context.stroke();
+  }
+}
+
 type DrawEnv = { layout: SlideLayout; photos: PhotoSource; scale: number };
 
 /**
@@ -348,9 +412,17 @@ function drawOpBody(context: CanvasRenderingContext2D, op: DrawOp, env: DrawEnv,
       return;
     }
     case "rect":
-      // Shadows are not drawn yet.
       context.globalAlpha = op.alpha;
       context.fillStyle = op.color;
+      for (const shadow of op.shadows ?? []) {
+        // Each shadow is cast by the box's own fill, back to front; the fill below then covers the box itself.
+        // Canvas shadows ignore the turn of a group, so a turned frame's shadow still falls straight down.
+        context.save();
+        castShadow(context, shadow, scale);
+        boxPath(context, op.x, op.y, op.w, op.h, op.radius ?? 0);
+        context.fill();
+        context.restore();
+      }
       if (op.radius && typeof context.roundRect === "function") {
         context.beginPath();
         context.roundRect(op.x, op.y, op.w, op.h, op.radius);
@@ -388,7 +460,11 @@ function drawOpBody(context: CanvasRenderingContext2D, op: DrawOp, env: DrawEnv,
       drawPicture(context, op, photos, scale);
       return;
     case "gradient":
-      // The rounded box is not drawn yet.
+      if (!(op.w > 0 && op.h > 0)) return;
+      if (op.radius) {
+        boxPath(context, op.x, op.y, op.w, op.h, op.radius);
+        context.clip();
+      }
       drawGradient(context, op);
       return;
     case "grain":
@@ -403,12 +479,7 @@ function drawOpBody(context: CanvasRenderingContext2D, op: DrawOp, env: DrawEnv,
       for (const child of op.ops) drawOp(context, child, env, null);
       return;
     case "photoBox":
-      // The box in its placeholder colour, as an undeveloped print. The photo is not drawn yet.
-      if (!(op.w > 0 && op.h > 0)) return;
-      boxPath(context, op.x, op.y, op.w, op.h, 0);
-      context.clip();
-      context.fillStyle = op.placeholder;
-      context.fillRect(op.x, op.y, op.w, op.h);
+      drawPhotoBox(context, op, photos, scale);
       return;
     case "hand":
       // Notes are not drawn yet.
