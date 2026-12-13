@@ -315,6 +315,41 @@ describe("even slides", () => {
   });
 });
 
+describe("slides that continue a paragraph", () => {
+  it("says which bodies start inside a paragraph", () => {
+    const paragraphs = normalizeStoryText(`${STORY}\n\n${BAKERY}`);
+    for (const format of FORMATS) {
+      const { bodies, continues } = paginateStory(paragraphs, { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS[format]) });
+      expect(continues).toHaveLength(bodies.length);
+      bodies.forEach((body, index) => expect(continues[index]).toBe(!paragraphs.some((paragraph) => paragraph.startsWith(body.split("\n")[0]))));
+      expect(continues.filter(Boolean).length).toBeGreaterThan(2);
+    }
+  });
+
+  it("never marks the slide after a forced break, and keeps the list as long as the bodies when the story is cut", () => {
+    const first = BAKERY_SENTENCES.slice(0, 3).join(" ");
+    const height = splitHeight(FORMAT_HEIGHTS["4:5"]);
+    const forced = paginateStory(normalizeStoryText(`${first}\n---\n${BAKERY}`), { size: 36, measureFor, height });
+    expect(forced.continues.slice(0, 3)).toEqual([false, false, true]);
+    const cut = paginateStory(normalizeStoryText(`${BAKERY}\n\n${BAKERY}\n\n${BAKERY}`), { size: 36, measureFor, height, maxSlides: 2 });
+    expect(cut).toMatchObject({ truncated: true, size: 22, continues: [false, true] });
+    expect(cut.bodies).toHaveLength(2);
+    // A sentence taller than a slide: every piece after the first continues it.
+    const pieces = paginateStory([BAKERY.replace(/\. /g, ", ")], { size: 36, measureFor, height });
+    expect(pieces.continues).toEqual([false, ...pieces.bodies.slice(1).map(() => true)]);
+  });
+
+  it("says whether moved overflow starts inside a paragraph", () => {
+    const inside = splitOverflow(BAKERY, 36, measureFor, 500);
+    expect(inside.continues).toBe(true);
+    expect(`${inside.head} ${inside.tail}`).toBe(BAKERY);
+    const [one, two] = [BAKERY_SENTENCES.slice(0, 5).join(" "), BAKERY_SENTENCES.slice(5, 12).join(" ")];
+    const between = splitOverflow(`${one}\n${two}`, 36, measureFor, heightOfBody(one, 36));
+    expect(between).toEqual({ head: one, tail: two, continues: false });
+    expect(splitOverflow(one, 36, measureFor, 2_000)).toEqual({ head: one, tail: "", continues: false });
+  });
+});
+
 describe("speed", () => {
   // Eight copies of the story and the bakery paragraph in turn: 20,000 characters in 32 paragraphs.
   const LONGEST = Array.from({ length: 8 }, (_, index) => (index % 2 ? BAKERY : STORY)).join("\n\n").slice(0, 20_000);

@@ -125,7 +125,14 @@ function bodyOf(units: Unit[], next?: Unit): string {
   return next && !next.startsParagraph && next.open.length ? wrapOpenMarks(body, [], next.open) : body;
 }
 
-export type Pagination = { bodies: string[]; size: number; truncated: boolean };
+/**
+ * The slides of a story. `continues[i]` is true when body `i` starts in the middle of a paragraph that began on the
+ * slide before it, so joining the two again takes a space and not a paragraph break.
+ */
+export type Pagination = { bodies: string[]; size: number; truncated: boolean; continues: boolean[] };
+
+/** Bodies in order, with what the deck needs to know about each. `forced`: a forced break (`---`) starts it. */
+type Plan = { bodies: string[]; continues: boolean[]; forced: boolean[] };
 
 /**
  * What a slide break costs on the scale where a slide left half empty costs 25. A break inside a paragraph is
@@ -320,16 +327,23 @@ function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measur
   return { height: lines * size * style.lineHeight + Math.max(0, paragraphs - 1) * size * BODY.paragraphGap, top, bottom };
 }
 
-function paginateAt(paragraphs: string[], setting: Setting): string[] {
-  return groups(paragraphs).flatMap((group) => paginateGroup(group, setting));
+function paginateAt(paragraphs: string[], setting: Setting): Plan {
+  const plan: Plan = { bodies: [], continues: [], forced: [] };
+  for (const group of groups(paragraphs)) {
+    const part = paginateGroup(group, setting);
+    plan.forced.push(...part.bodies.map((_, index) => index === 0 && plan.bodies.length > 0));
+    plan.bodies.push(...part.bodies);
+    plan.continues.push(...part.continues);
+  }
+  return plan;
 }
 
-function paginateGroup(paragraphs: string[], setting: Setting): string[] {
+function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodies" | "continues"> {
   const { height } = setting;
   const room: Room = { heightOf: (list, next) => measure(list, next, setting).height, limit: height };
   const units = unitsOf(paragraphs).flatMap((unit, index, all) => (room.heightOf([unit], all[index + 1]) <= height ? [unit] : splitTallUnit(unit, all[index + 1], room)));
   const n = units.length;
-  if (!n) return [];
+  if (!n) return { bodies: [], continues: [] };
   // Each candidate slide (units start to end) is measured once.
   const rows: Measured[][] = [];
   const measured = (start: number, end: number) => ((rows[start] ??= [])[end - start - 1] ??= measure(units.slice(start, end), units[end], setting));
@@ -355,7 +369,11 @@ function paginateGroup(paragraphs: string[], setting: Setting): string[] {
   const ends: number[] = [];
   for (let end = n; end > 0; end = from[end]) ends.unshift(end);
   const even = ends.length > 1 ? evenEnds(units, ends.length, measured, height) : null;
-  return (even ?? ends).map((end, index, all) => bodyOf(units.slice(all[index - 1] ?? 0, end), units[end]));
+  const starts = (even ?? ends).map((_, index, all) => all[index - 1] ?? 0);
+  return {
+    bodies: (even ?? ends).map((end, index) => bodyOf(units.slice(starts[index], end), units[end])),
+    continues: starts.map((start) => !units[start].startsParagraph),
+  };
 }
 
 /**
@@ -443,22 +461,23 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
     return (lines * size * style.lineHeight) / height > maxSlides;
   };
   const split = (size: number) => paginateAt(paragraphs, { size, measureFor, height, style, linesOf: cached ? linesAt(size) : null });
-  let smallest: string[] | null = null;
+  let smallest: Plan | null = null;
   for (let size = options.size; size >= BODY_SIZE_MIN; size -= 2) {
     if (cached && tooLong(size)) continue;
-    const bodies = split(size);
-    if (bodies.length <= maxSlides) return { bodies, size, truncated: false };
-    if (size === BODY_SIZE_MIN) smallest = bodies;
+    const plan = split(size);
+    if (plan.bodies.length <= maxSlides) return { bodies: plan.bodies, size, truncated: false, continues: plan.continues };
+    if (size === BODY_SIZE_MIN) smallest = plan;
   }
-  return { bodies: (smallest ?? split(BODY_SIZE_MIN)).slice(0, maxSlides), size: BODY_SIZE_MIN, truncated: true };
+  const plan = smallest ?? split(BODY_SIZE_MIN);
+  return { bodies: plan.bodies.slice(0, maxSlides), size: BODY_SIZE_MIN, truncated: true, continues: plan.continues.slice(0, maxSlides) };
 }
 
 /**
  * Splits one slide's body where it stops fitting: the head is the longest run of whole sentences that fits
  * `height` (or, when a single sentence is too tall, of its words, cut where the Czech rules allow); the tail is
- * what should move to the next slide.
+ * what should move to the next slide. `continues` is true when the tail starts in the middle of a paragraph.
  */
-export function splitOverflow(body: string, size: number, rawMeasureFor: MeasureFor, height: number, style: TextStyle = DEFAULT_TEXT_STYLE): { head: string; tail: string } {
+export function splitOverflow(body: string, size: number, rawMeasureFor: MeasureFor, height: number, style: TextStyle = DEFAULT_TEXT_STYLE): { head: string; tail: string; continues: boolean } {
   const measureFor = memoMeasureFor(rawMeasureFor);
   const paragraphs = body.split("\n").map((line) => line.trim()).filter(Boolean);
   const units = unitsOf(paragraphs);
@@ -467,10 +486,10 @@ export function splitOverflow(body: string, size: number, rawMeasureFor: Measure
   while (count < units.length && heightOf(units.slice(0, count + 1), units[count + 1]) <= height) count += 1;
   if (count === 0 && units.length) {
     const [head, ...rest] = [...fillFirst(units[0], units[1], { heightOf, limit: height }), ...units.slice(1)];
-    return { head: bodyOf([head], rest[0]), tail: tailBody(rest) };
+    return { head: bodyOf([head], rest[0]), tail: tailBody(rest), continues: rest.length > 0 && !rest[0].startsParagraph };
   }
   const tail = units.slice(count);
-  return { head: bodyOf(units.slice(0, count), tail[0]), tail: tailBody(tail) };
+  return { head: bodyOf(units.slice(0, count), tail[0]), tail: tailBody(tail), continues: tail.length > 0 && !tail[0].startsParagraph };
 }
 
 /** The moved part starts a new slide: its first unit opens the marks still open before it, as on any slide. */

@@ -150,6 +150,12 @@ export const TextSlideSchema = z.object({
   size: z.number().int().min(BODY_SIZE_MIN).max(BODY_SIZE_MAX).nullable(),
   band: z.enum(BAND_POSITIONS),
   style: TextStyleSchema.partial().optional(),
+  /**
+   * True when the body starts in the middle of a paragraph that began on the text slide before it. Joining the two
+   * slides again (merge, moving overflow, splitting the text again) then takes a space, not a paragraph break. It
+   * does not change how the slide is drawn. Decks saved before this field have none and behave as before.
+   */
+  continues: z.boolean().optional(),
 });
 export const SlideSchema = z.discriminatedUnion("kind", [CoverSlideSchema, TextSlideSchema]);
 export type CoverSlide = z.infer<typeof CoverSlideSchema>;
