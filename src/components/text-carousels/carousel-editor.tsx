@@ -647,16 +647,15 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
 
   /** The dialog that splits the text again, open on a number of text slides or on automatic (null). */
   const [resplitting, setResplitting] = useState<{ slides: number | null } | null>(null);
-  /** The size the last split made the text smaller from. The next split asks for it again, unless the owner has set another size since. */
-  const [shrunkFrom, setShrunkFrom] = useState<{ asked: number; used: number } | null>(null);
-  const splitSize = shrunkFrom?.used === deck.bodySize ? shrunkFrom.asked : deck.bodySize;
-  /** The deck as a split takes it: at the size the text had before a split made it smaller. */
-  const toSplit = useMemo(() => (splitSize === deck.bodySize ? deck : { ...deck, bodySize: splitSize }), [deck, splitSize]);
+  /**
+   * Splits the text again. A split that made the text smaller leaves the size the owner asked for in the deck
+   * (`askedSize`) and the next split asks for it again. It travels with the deck, so that also works in a carousel
+   * opened again and after Undo.
+   */
   const resplit = (slides: number | null) => {
     setResplitting(null);
     if (!canMeasure) return;
-    const { deck: next, truncated, rest, count: held } = resplitDeck(toSplit, canMeasure, { slides: slides ?? undefined });
-    setShrunkFrom(next.bodySize < splitSize ? { asked: splitSize, used: next.bodySize } : null);
+    const { deck: next, truncated, rest, count: held } = resplitDeck(deck, canMeasure, { slides: slides ?? undefined });
     change(() => next);
     setActiveId(next.slides[0]?.id ?? "");
     setChecked(new Set());
@@ -1207,7 +1206,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
       {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
       <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { editText(id, true); setFinding(false); }} t={t} />
-      <ResplitDialog open={resplitting !== null} onOpenChange={(next) => { if (!next) setResplitting(null); }} deck={toSplit} measureFor={canMeasure} initial={resplitting?.slides ?? null} onConfirm={resplit} t={t} />
+      <ResplitDialog open={resplitting !== null} onOpenChange={(next) => { if (!next) setResplitting(null); }} deck={deck} measureFor={canMeasure} initial={resplitting?.slides ?? null} onConfirm={resplit} t={t} />
     </div>
   );
 }

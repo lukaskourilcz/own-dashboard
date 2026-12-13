@@ -12,7 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { createDeck } from "@/lib/text-carousels/deck";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import type { Carousel, Deck } from "@/lib/text-carousels/model";
+import { parseDeck, type Carousel, type Deck } from "@/lib/text-carousels/model";
 
 /**
  * "Split the text again" in the editor: its dialog with the number of slides, opened from the Carousel tab and
@@ -353,6 +353,56 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
     const back = await lastSaved();
     expect(back.bodySize).toBe(36);
+    expect(bodies(back)).toEqual(bodies(carousel.deck));
+  });
+
+  it("goes back to the asked size in a carousel made with a low number and opened later", async () => {
+    // As the new-carousel dialog makes it with the number 2 and as it is read from storage: two slides at 30 px.
+    const made = createDeck({ text: HIKE_STORY, title: "Noční vlak", subtitle: "", slides: 2 }, metricsMeasureFor).deck;
+    const stored = parseDeck(JSON.parse(JSON.stringify(made))) as Deck;
+    expect(stored).toMatchObject({ bodySize: 30, askedSize: 36 });
+    await openEditor({ ...carouselOf(HIKE_STORY), deck: stored });
+    expect(thumbs()).toBe(3);
+
+    await openFromTab();
+    // The number in the field is the one the split at 36 px gives.
+    expect(count().placeholder).toBe("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(6);
+    expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
+    const back = await lastSaved();
+    expect(back.bodySize).toBe(36);
+    expect("askedSize" in back).toBe(false);
+    expect(bodies(back)).toEqual(bodies(carouselOf(HIKE_STORY).deck));
+  });
+
+  it("goes back to the asked size after Undo and a further split", async () => {
+    const carousel = carouselOf(HIKE_STORY);
+    await openEditor(carousel);
+    const opener = button(e.changeCount, editor());
+    await press(opener);
+    await type("2");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(notice().textContent).toContain(`${e.resplitDone(2)} ${e.resplitSize(30, 36)}`);
+    await press(opener);
+    await type("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(6);
+    expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
+
+    // Undo brings back the two slides at 30 px, and with them the size the owner asked for.
+    await press(button(e.undo, notice()));
+    expect(thumbs()).toBe(3);
+    expect(await lastSaved()).toMatchObject({ bodySize: 30, askedSize: 36 });
+    await press(opener);
+    expect(count().value).toBe("2");
+    await type("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(6);
+    expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
+    const back = await lastSaved();
+    expect(back.bodySize).toBe(36);
+    expect("askedSize" in back).toBe(false);
     expect(bodies(back)).toEqual(bodies(carousel.deck));
   });
 
