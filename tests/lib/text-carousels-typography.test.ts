@@ -255,6 +255,8 @@ describe("titles and pull quotes set in capitals", () => {
     expect(coverTitle("Výlet za 100 Kč pro dva").lines).toEqual(["VÝLET ZA 100 KČ", "PRO DVA"]);
     expect(coverTitle("Jak přežít 7 dní v lese").lines).toEqual(["JAK PŘEŽÍT", "7 DNÍ V LESE"]);
     expect(pullQuote("Posledních 12 kilometrů jsme mlčeli").lines).toEqual(["POSLEDNÍCH 12 KILOMETRŮ", "JSME MLČELI"]);
+    // A title the owner typed in capitals keeps its unit too.
+    expect(coverTitle("VÝLET ZA 100 KČ PRO DVA").lines).toEqual(["VÝLET ZA 100 KČ", "PRO DVA"]);
   });
 
   it("does not take the preposition V after kapitola or rok for a Roman numeral", () => {

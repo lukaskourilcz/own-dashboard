@@ -84,6 +84,14 @@ describe("Czech bonds between words", () => {
     expect(bondAfter("COVID-19", "byl")).toBe("free");
     expect(bondAfter("5–10.", "Pak")).toBe("free");
   });
+  it("knows a unit in text typed in capitals", () => {
+    for (const unit of ["KM", "KČ", "KW", "HZ", "MW", "KWH"]) expect(bondAfter("100", unit), unit).toBe("tie");
+    expect(bondAfter("100", "KČ,")).toBe("tie");
+    // A word in capitals that is no unit is not held: in capitals nothing tells what a number counts.
+    expect(bondAfter("5", "LIDÍ")).toBe("free");
+    expect(bondAfter("100", "KRÁT")).toBe("free");
+  });
+
 
 
   it("keeps a name with its number and a code whole", () => {

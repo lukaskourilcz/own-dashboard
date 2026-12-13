@@ -93,6 +93,9 @@ const UNITS = new Set([
   "ks", "tis.", "mil.", "mld.", "bil.", "km/h", "m/s",
 ]);
 
+/** The same signs as text typed in capitals writes them: KČ, KW, HZ. */
+const UPPER_UNITS = new Set([...UNITS].map((unit) => unit.toLocaleUpperCase("cs")));
+
 /** Nouns that carry a number after them (strana 2, tabulka 3, v roce 1953). */
 const NUMBERED_NOUNS = new Set([
   "strana", "straně", "stranu", "strany", "tabulka", "tabulce", "tabulku", "obrázek", "obrázku", "kapitola", "kapitole", "kapitolu", "díl", "dílu", "díle",
@@ -243,7 +246,7 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
     // 100 Kč, 5 km; a footnote star after the unit does not hide it, nor does what the price is for (299 Kč/měsíc).
     if (UNITS.has(nextNoStop.replace(/\*+$/u, "")) || UNITS.has(nextCore.replace(/\*+$/u, "")) || UNITS.has(nextCore.split("/")[0])) return "tie";
     // A title set in capitals: 5 KM, 100 KČ.
-    if (/^\p{Lu}{2,}$/u.test(nextCore) && UNITS.has(lower(nextCore))) return "tie";
+    if (/^\p{Lu}{2,}$/u.test(nextCore) && UPPER_UNITS.has(nextCore)) return "tie";
     // 500 lidí, 365 dní. A lone year is followed by anything ("v roce 2024 jsme"), so it holds less; so does a
     // range that ends in a year (1990–2000).
     if (counted(nextBare, nextCore)) return YEAR_LIKE.test(first.replace(/^.*[–-]/u, "")) ? "weak" : "strong";
