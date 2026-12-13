@@ -302,10 +302,11 @@ export function DismissedOffersView({
                   target="_blank"
                   rel="noreferrer"
                   aria-label={t.openAd(offer.title, offer.company)}
-                  className="focus-ring inline-flex min-w-0 items-center gap-1 rounded-sm text-sm font-semibold text-foreground hover:underline"
+                  className="focus-ring min-w-0 break-words rounded-sm text-sm font-semibold text-foreground hover:underline"
                 >
-                  <span className="break-words">{offer.title}</span>
-                  <ExternalLink className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden />
+                  {offer.title}
+                  {/* Inline, so the icon follows the last word when the title wraps. */}
+                  <ExternalLink className="ml-1 inline size-3.5 align-[-2px] text-foreground-subtle" aria-hidden />
                 </a>
                 <p className="mt-0.5 break-words text-xs text-foreground-muted">
                   {[offer.company, offer.dismissed_at ? t.dismissedOn(formatOfferDate(offer.dismissed_at, lang)) : null].filter(Boolean).join(" · ")}

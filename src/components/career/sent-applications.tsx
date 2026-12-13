@@ -150,10 +150,11 @@ function SentRow({ app, now, onUpdate }: { app: JobApplication; now: Date; onUpd
               target="_blank"
               rel="noreferrer"
               aria-label={t.openPosting(app.title)}
-              className="focus-ring inline-flex min-w-0 items-center gap-1 rounded-sm text-sm font-semibold text-foreground hover:underline"
+              className="focus-ring min-w-0 break-words rounded-sm text-sm font-semibold text-foreground hover:underline"
             >
-              <span className="break-words">{app.title}</span>
-              <ExternalLink className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden />
+              {app.title}
+              {/* Inline, so the icon follows the last word when the title wraps. */}
+              <ExternalLink className="ml-1 inline size-3.5 align-[-2px] text-foreground-subtle" aria-hidden />
             </a>
           ) : (
             <p className="break-words text-sm font-semibold">{app.title}</p>

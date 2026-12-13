@@ -14,6 +14,7 @@ import { formatOfferDate, formatScorePercent, offerNote, offerScore } from "@/li
 import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
 import type { EntityStatus } from "@/lib/queries/entities";
 import type { JobApplication, SavedJobPosition, Updater } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 /** Rows shown before "Show all". */
 export const OFFER_PAGE = 10;
@@ -132,7 +133,6 @@ function OfferRow({
   const t = devJobs[lang];
   const score = offerScore(offer);
   const note = offerNote(offer.notes);
-  const percent = score === null ? null : formatScorePercent(score, lang);
   const driveLetter = offer.cover_letter_url && isGoogleLetterUrl(offer.cover_letter_url) ? offer.cover_letter_url : null;
   const meta = [offer.company, offer.location, t.saved(formatOfferDate(offer.saved_at, lang))].filter(Boolean).join(" · ");
   return (
@@ -140,32 +140,31 @@ function OfferRow({
       <div className="flex min-w-0 flex-1 gap-3">
         <CompanyLogo name={offer.company ?? offer.title} company_website={offer.company_website} logo_url={offer.logo_url} className="mt-0.5" />
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <a
-              data-offer-title
-              href={offer.url}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={t.openAd(offer.title, offer.company)}
-              className="focus-ring inline-flex min-w-0 items-center gap-1 rounded-sm text-sm font-semibold text-foreground hover:underline"
-            >
-              <span className="break-words">{offer.title}</span>
-              <ExternalLink className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden />
-            </a>
-            {offer.readiness === "needs_review" && <StatusBadge value="needs_review" label={t.needsCheck} tone="warning" />}
+          <div className="flex min-w-0 items-start gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <a
+                data-offer-title
+                href={offer.url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t.openAd(offer.title, offer.company)}
+                className="focus-ring min-w-0 break-words rounded-sm text-sm font-semibold text-foreground hover:underline"
+              >
+                {offer.title}
+                {/* Inline, so the icon follows the last word when the title wraps. */}
+                <ExternalLink className="ml-1 inline size-3.5 align-[-2px] text-foreground-subtle" aria-hidden />
+              </a>
+              {offer.readiness === "needs_review" && <StatusBadge value="needs_review" label={t.needsCheck} tone="warning" />}
+            </div>
+            {/* Phones: the chance sits on the title line, so it is read with the title. */}
+            <Chance score={score} className="pt-px sm:hidden" />
           </div>
           <p className="mt-0.5 break-words text-xs text-foreground-muted">{meta}</p>
           {note && <p className="mt-1.5 line-clamp-2 break-words text-xs text-foreground-muted">{note}</p>}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pl-11 sm:shrink-0 sm:flex-col sm:items-end sm:pl-0">
-        <p
-          className={score === null ? "text-xs text-foreground-muted" : "text-sm font-semibold tabular-nums text-foreground"}
-          title={percent === null ? t.noScoreHint : t.chanceHint(percent)}
-        >
-          <span aria-hidden>{percent === null ? t.noScore : t.chance(percent)}</span>
-          <span className="sr-only">{percent === null ? t.noScoreHint : t.chanceHint(percent)}</span>
-        </p>
+        <Chance score={score} className="hidden sm:block" />
         <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
           {driveLetter && (
             <Button asChild variant="ghost" size="sm">
@@ -184,5 +183,25 @@ function OfferRow({
         </div>
       </div>
     </li>
+  );
+}
+
+/** The offer's chance as a percentage with its word, and the full sentence for screen readers and on hover. */
+function Chance({ score, className }: { score: number | null; className?: string }) {
+  const { lang } = useLang();
+  const t = devJobs[lang];
+  const percent = score === null ? null : formatScorePercent(score, lang);
+  return (
+    <p
+      className={cn(
+        "shrink-0 whitespace-nowrap",
+        score === null ? "text-xs text-foreground-muted" : "text-sm font-semibold tabular-nums text-foreground",
+        className,
+      )}
+      title={percent === null ? t.noScoreHint : t.chanceHint(percent)}
+    >
+      <span aria-hidden>{percent === null ? t.noScore : t.chance(percent)}</span>
+      <span className="sr-only">{percent === null ? t.noScoreHint : t.chanceHint(percent)}</span>
+    </p>
   );
 }
