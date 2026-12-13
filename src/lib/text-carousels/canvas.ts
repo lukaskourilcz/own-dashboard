@@ -306,7 +306,8 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
     } else if (op.kind === "gradient") {
       drawGradient(context, op);
     } else if (op.kind === "grain") {
-      // Not drawn yet: the slide shows without grain.
+      // Not drawn, and the layout makes none. Measured on a JPG export at 0.92: noise drawn over a gradient the
+      // canvas has already rounded to whole levels left its steps exactly as wide, so it would only add noise.
     } else {
       context.font = fontCss(op.font);
       context.fillStyle = op.color;
