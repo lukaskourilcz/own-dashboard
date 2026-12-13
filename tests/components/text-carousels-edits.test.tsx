@@ -10,12 +10,12 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { createDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import type { Carousel, Deck } from "@/lib/text-carousels/model";
+import { MAX_BODY_CHARS, type Carousel, type Deck } from "@/lib/text-carousels/model";
 
 /**
- * Edits of the deck as the editor makes them: joining slides and what it says when it cannot. The editor is the
- * real one on a store that keeps saves in memory; only the canvas is stood in for. The stories are neutral
- * synthetic Czech text.
+ * Edits of the deck as the editor makes them: joining slides and what it says when it cannot, and a paste into a
+ * slide's text in the outline. The editor is the real one on a store that keeps saves in memory; only the canvas
+ * is stood in for. The stories are neutral synthetic Czech text.
  */
 vi.mock("@/components/text-carousels/carousel-canvas", () => ({ CarouselCanvas: () => null, useSlideLayout: () => null }));
 
@@ -69,6 +69,24 @@ const press = (node: HTMLElement) => act(async () => { node.click(); });
 const thumbs = () => editor().querySelectorAll(`ol[aria-label="${e.slideList}"] > li`).length;
 const notice = () => editor().querySelector<HTMLElement>('[data-testid="carousel-notice"]')!.textContent;
 const openSlide = (id: string) => press(document.getElementById(`carousel-thumb-${id}`)!);
+/** The outline's text fields in slide order, and the field of one slide by its number in the carousel. */
+const outlineFields = () => [...editor().querySelectorAll<HTMLTextAreaElement>('[data-testid="carousel-outline"] textarea')];
+const outlineField = (number: number) => editor().querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t.outline.field(number)}"]`)!;
+const openOutline = () => press(button(t.outline.views.outline));
+
+/** Sentences about trains, numbered so that a lost one shows. */
+const sentence = (index: number) => `Vlak ${index} projel údolím a zastavil u malé stanice pod lesem.`;
+const paragraph = (from: number, count: number) => Array.from({ length: count }, (_, index) => sentence(from + index)).join(" ");
+
+/** A paste as the browser reports it: the event the field's handler may take, with the caret at `at`. */
+async function pasteAt(field: HTMLTextAreaElement, at: number, text: string) {
+  field.focus();
+  field.setSelectionRange(at, at);
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: (type: string) => (type === "text/plain" ? text : "") } });
+  await act(async () => { field.dispatchEvent(event); });
+  return event;
+}
 
 async function openEditor(deck: Deck, renderer: StudioRenderer = ready) {
   await act(async () => {
@@ -114,5 +132,62 @@ describe("Joining slides in the editor", { timeout: 20_000 }, () => {
     await press(button(e.mergeNext));
     expect(thumbs()).toBe(3);
     expect(notice()).not.toBe(e.mergeBothQuotes);
+  });
+});
+
+describe("Pasting into a slide's text in the outline", { timeout: 20_000 }, () => {
+  /** Three paragraphs of twelve sentences, typed with stray spaces: longer than one field holds. */
+  const LONG = [paragraph(1, 12), paragraph(13, 12), paragraph(25, 12)].join("\n\n\n").replaceAll(" projel ", "   projel ");
+
+  it("cleans a long paste and lets it flow on to new slides, with the caret after it", async () => {
+    const deck = threeParts();
+    await openEditor(deck);
+    await openOutline();
+    const field = outlineField(2);
+    expect(field.maxLength).toBe(MAX_BODY_CHARS);
+    expect(LONG.length).toBeGreaterThan(MAX_BODY_CHARS);
+    const at = "První část".length;
+    const event = await pasteAt(field, at, ` a dlouhý příběh.\n${LONG}\nA potom`);
+    // The editor takes the paste. Left to the browser, the field's maxlength would cut it at 2,000 characters.
+    expect(event.defaultPrevented).toBe(true);
+    const added = thumbs() - 4;
+    expect(added).toBeGreaterThan(1);
+    expect(notice()).toContain(e.pasteAdded(added));
+    const bodies = outlineFields().map((item) => item.value);
+    const mine = bodies.slice(0, added + 1).join("\n");
+    // Every sentence is there, cleaned, and the text that followed the caret follows the pasted text.
+    for (let index = 1; index <= 36; index += 1) expect(mine).toContain(sentence(index));
+    expect(mine).not.toContain("  ");
+    expect(mine.startsWith("První část a dlouhý příběh.\n")).toBe(true);
+    expect(mine.endsWith("A potom o vlaku.")).toBe(true);
+    expect(bodies.slice(added + 1)).toEqual(["Druhá část o lese.", "Třetí část o sněhu."]);
+    expect(bodies.every((body) => body.length <= MAX_BODY_CHARS)).toBe(true);
+    // The caret stands after the pasted text, in the field of the slide that holds its end.
+    const focused = document.activeElement as HTMLTextAreaElement;
+    expect(focused).toBe(outlineField(2 + added));
+    expect(focused.value.slice(focused.selectionStart)).toBe(" o vlaku.");
+  });
+
+  it("leaves a short paste on one line to the browser", async () => {
+    await openEditor(threeParts());
+    await openOutline();
+    const event = await pasteAt(outlineField(2), 5, " krátký a tichý");
+    expect(event.defaultPrevented).toBe(false);
+    expect(thumbs()).toBe(4);
+    expect(outlineFields().map((item) => item.value)).toEqual(["První část o vlaku.", "Druhá část o lese.", "Třetí část o sněhu."]);
+  });
+
+  it("says so when the carousel is full and pastes nothing", async () => {
+    const deck = threeParts();
+    const full = { ...deck, slides: [...deck.slides, ...Array.from({ length: 16 }, (_, index) => ({ ...deck.slides[1], id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, body: paragraph(100 + index * 30, 30) }))] };
+    await openEditor(full);
+    await openOutline();
+    const field = outlineField(5);
+    const before = field.value;
+    const event = await pasteAt(field, 10, LONG);
+    expect(event.defaultPrevented).toBe(true);
+    expect(thumbs()).toBe(20);
+    expect(notice()).toBe(e.pasteNoRoom);
+    expect(outlineField(5).value).toBe(before);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Merge, Scissors, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -44,7 +44,7 @@ function Action({ label, hint, disabled, onClick, children }: { label: string; h
   );
 }
 
-function TextRow({ slide, number, fieldId, active, issue, canSplit, canMergeUp, canRemove, onActivate, onChangeBody, onSplit, onMergeUp, onRemove, t }: {
+function TextRow({ slide, number, fieldId, active, issue, canSplit, canMergeUp, canRemove, onActivate, onChangeBody, onPasteText, onSplit, onMergeUp, onRemove, t }: {
   slide: TextSlide;
   number: number;
   fieldId: string;
@@ -55,6 +55,8 @@ function TextRow({ slide, number, fieldId, active, issue, canSplit, canMergeUp, 
   canRemove: boolean;
   onActivate: () => void;
   onChangeBody: (body: string) => void;
+  /** A paste the editor may place itself. True when it took the paste. */
+  onPasteText?: (text: string, start: number, end: number) => boolean;
   onSplit: (caret: number) => void;
   onMergeUp: () => void;
   onRemove: () => void;
@@ -84,6 +86,13 @@ function TextRow({ slide, number, fieldId, active, issue, canSplit, canMergeUp, 
     // With the cursor at either end the field takes the focus, so the owner sees where to place it.
     if (element && !split(element.selectionStart)) element.focus();
   };
+  // Left to the browser, a paste longer than the field is cut at the field's limit and is neither cleaned nor split.
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!onPasteText) return;
+    const text = event.clipboardData.getData("text/plain");
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    if (text && onPasteText(text, selectionStart, selectionEnd)) event.preventDefault();
+  };
 
   return (
     <li aria-current={active ? "true" : undefined} className="group/row flex gap-2">
@@ -101,6 +110,7 @@ function TextRow({ slide, number, fieldId, active, issue, canSplit, canMergeUp, 
           onChange={(event) => onChangeBody(event.target.value)}
           onFocus={onActivate}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           className="min-h-11 overflow-hidden text-base md:min-h-0 md:text-[13px] md:leading-5"
         />
         <div className="flex flex-wrap items-center gap-x-2">
@@ -121,25 +131,32 @@ function TextRow({ slide, number, fieldId, active, issue, canSplit, canMergeUp, 
   );
 }
 
-/** Where the cursor goes once the carousel has changed: into the slide a split made, or into a neighbour of a slide that is gone. */
+/** Where the cursor goes once the carousel has changed: into the slide a split made, into a neighbour of a slide that is gone, or right after a pasted text. */
 type FocusRequest =
   | { kind: "new"; after: string; known: ReadonlySet<string> }
-  | { kind: "neighbour"; id: string | null; gone: string; caret: number | null };
+  | { kind: "neighbour"; id: string | null; gone: string; caret: number | null }
+  | { kind: "caret"; id: string; caret: number };
 
 /**
  * Every slide's text in one scrolling column, to write and cut a story without opening slides one by one. The
  * cover is a read-only row with its title; each text slide is a field that grows with its text, with its issue
  * and length under it and buttons to split it at the cursor, join it with the slide above or delete it.
  * Formatting marks stay as typed. After a split the cursor moves into the new slide, after a join into the
- * joined one, after a delete into a neighbour.
+ * joined one, after a delete into a neighbour. A long paste, or one with line breaks, is handed to the editor,
+ * which cleans it and lets it flow on to new slides as in the single slide's field.
  */
-export function OutlineEditor({ deck, activeId, issues, onActivate, onChangeBody, onSplit, onMergeUp, onRemove, t }: {
+export function OutlineEditor({ deck, activeId, issues, onActivate, onChangeBody, onPasteText, onSplit, onMergeUp, onRemove, t }: {
   deck: Deck;
   activeId: string;
   /** The worst issue of each slide, as `issuesBySlide` returns them. */
   issues: ReadonlyMap<string, SlideIssue>;
   onActivate: (id: string) => void;
   onChangeBody: (id: string, body: string) => void;
+  /**
+   * A paste into a slide's text in place of the selection `start` to `end`. False: left to the browser. True: taken,
+   * nothing changed. Otherwise the place right after the pasted text, which may be on a slide the paste added.
+   */
+  onPasteText?: (id: string, text: string, start: number, end: number) => boolean | { slideId: string; offset: number };
   /** Splits the slide at this offset of its text. */
   onSplit: (id: string, caret: number) => void;
   /** Joins the slide with the text slide right above it. */
@@ -184,6 +201,9 @@ export function OutlineEditor({ deck, activeId, issues, onActivate, onChangeBody
       if (!next || next.kind !== "text" || request.known.has(next.id)) return;
       target = next.id;
       caret = 0;
+    } else if (request.kind === "caret") {
+      target = request.id;
+      caret = request.caret;
     } else {
       if (slides.some((slide) => slide.id === request.gone)) return;
       target = request.id;
@@ -236,6 +256,11 @@ export function OutlineEditor({ deck, activeId, issues, onActivate, onChangeBody
               canRemove={slides.length > 1}
               onActivate={() => { if (!active) onActivate(slide.id); }}
               onChangeBody={(body) => onChangeBody(slide.id, body)}
+              onPasteText={onPasteText && ((text, start, end) => {
+                const taken = onPasteText(slide.id, text, start, end);
+                if (typeof taken === "object") focusNext.current = { kind: "caret", id: taken.slideId, caret: taken.offset };
+                return taken !== false;
+              })}
               onSplit={(caret) => {
                 focusNext.current = { kind: "new", after: slide.id, known: new Set(slides.map((item) => item.id)) };
                 onSplit(slide.id, caret);
