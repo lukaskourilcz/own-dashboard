@@ -78,11 +78,6 @@ const FIT_TONE: Record<JobMatch["level"], string> = {
 // A listing counts as a "strong fit" (for the quick filter) at this score.
 const STRONG_FIT_MIN = 50;
 
-/** A board match as a saved offer's score: a whole number from 0 to 100, or null. */
-function boardScore(score: number | null | undefined): number | null {
-  return typeof score === "number" && Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score))) : null;
-}
-
 type Props = {
   /** True after the job boards data loaded in this page session. */
   activated: boolean;
@@ -596,8 +591,8 @@ function OpenPositionsView({
             source: listing.source,
             location: listing.location,
             description: listing.description,
-            // The board's technology match becomes the offer's chance in Dev jobs.
-            match_score: boardScore(matchById.get(listing.id)?.score),
+            // No match_score: the board's technology match is a stack overlap, not a chance of getting the role,
+            // so the offer shows No score until the owner or an agent sets one.
             updated_at: new Date().toISOString(),
           },
           { onConflict: "user_id,url" },
