@@ -1,0 +1,250 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CarouselEditor } from "@/components/text-carousels/carousel-editor";
+import type { CarouselStore } from "@/components/text-carousels/use-carousel-store";
+import type { StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
+import { ConfirmationProvider } from "@/components/ui/confirmation-dialog";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { createDeck } from "@/lib/text-carousels/deck";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
+import type { Carousel, Deck } from "@/lib/text-carousels/model";
+
+/**
+ * "Split the text again" in the editor: its dialog with the number of slides, opened from the Carousel tab and
+ * from the slide strip. The editor is the real one on a store that keeps saves in memory; only the canvas is
+ * stood in for. The story is neutral synthetic Czech text.
+ */
+vi.mock("@/components/text-carousels/carousel-canvas", () => ({ CarouselCanvas: () => null, useSlideLayout: () => null }));
+
+const t = textCarousels.en;
+const e = t.editor;
+const c = t.count;
+const SENTENCE = "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího.";
+/** Four paragraphs of five sentences: four slides at 36 px on its own, two only at 34 px. */
+const EVEN_STORY = Array.from({ length: 4 }, () => Array.from({ length: 5 }, () => SENTENCE).join(" ")).join("\n\n");
+
+const carouselOf = (text: string): Carousel => ({
+  id: "5d2f8a41-7c36-4e9b-a1d0-3b6c9e7f2a48",
+  title: "Noční vlak",
+  updatedAt: "2026-12-13T09:00:00.000Z",
+  deck: createDeck({ text, title: "Noční vlak", subtitle: "" }, metricsMeasureFor).deck,
+});
+
+const renderer: StudioRenderer = {
+  status: "ready",
+  measureFor: metricsMeasureFor,
+  photos: new Map(),
+  failedPhotos: new Set(),
+  version: 0,
+  ensure: async () => undefined,
+  fontsReady: () => true,
+  ensureFonts: async () => undefined,
+};
+
+let root: Root;
+let host: HTMLDivElement;
+let saved: Deck[];
+
+const store: CarouselStore = {
+  preview: true,
+  pending: false,
+  error: false,
+  refetch: () => undefined,
+  carousels: [],
+  unreadable: 0,
+  create: async () => { throw new Error("not used"); },
+  save: async (_id, _title, deck) => {
+    saved.push(deck);
+    return `2026-12-13T09:00:${String(saved.length).padStart(2, "0")}.000Z`;
+  },
+  unsaved: () => null,
+  reload: async () => undefined,
+  remove: async () => undefined,
+  upload: async () => { throw new Error("not used"); },
+  download: async () => { throw new Error("not used"); },
+  discardUploads: async () => undefined,
+  search: async () => { throw new Error("not used"); },
+};
+
+const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+const editor = () => host.querySelector<HTMLElement>('[data-testid="carousel-editor"]')!;
+const dialog = () => document.querySelector<HTMLElement>('[data-testid="carousel-resplit-dialog"]');
+const button = (label: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find((item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label)!;
+const press = (node: HTMLElement) => act(async () => { node.click(); });
+const thumbs = () => editor().querySelectorAll(`ol[aria-label="${e.slideList}"] > li`).length;
+const notice = () => editor().querySelector<HTMLElement>('[data-testid="carousel-notice"]')!;
+const count = () => dialog()!.querySelector<HTMLInputElement>(`input[aria-label="${c.label}"]`)!;
+const bodies = (deck: Deck) => deck.slides.flatMap((slide) => (slide.kind === "text" ? [slide.body] : []));
+
+async function type(value: string) {
+  const input = count();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function openEditor(carousel: Carousel) {
+  await act(async () => {
+    root.render(
+      <TooltipProvider>
+        <ConfirmationProvider>
+          <CarouselEditor carousel={carousel} store={store} renderer={renderer} onBack={() => undefined} onReload={() => undefined} />
+        </ConfirmationProvider>
+      </TooltipProvider>,
+    );
+  });
+  await wait(20);
+}
+
+/** The dialog as the button on the Carousel tab opens it. */
+async function openFromTab() {
+  await press([...editor().querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === e.tabs.carousel)!);
+  await press(button(e.resplit, editor()));
+}
+
+/** What the editor saved last, once its save delay has passed. */
+async function lastSaved() {
+  await wait(950);
+  return saved[saved.length - 1];
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  document.documentElement.lang = "en";
+  vi.stubGlobal("localStorage", new Storage());
+  vi.stubGlobal("sessionStorage", new Storage());
+  saved = [];
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+// These tests wait out the editor's save delay; on a busy machine that passes the default five seconds.
+describe("Split the text again", { timeout: 20_000 }, () => {
+  it("asks in its own dialog, on automatic when opened from the Carousel tab", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    await openEditor(carousel);
+    expect(thumbs()).toBe(5);
+    expect(dialog()).toBeNull();
+
+    await openFromTab();
+    // The words of the question are the ones it always had.
+    expect(dialog()!.textContent).toContain(e.resplitTitle);
+    expect(dialog()!.textContent).toContain(e.resplitBody);
+    expect(button(t.cancel, dialog()!)).toBeDefined();
+    expect(button(e.resplitConfirm, dialog()!)).toBeDefined();
+    expect(button(c.auto, dialog()!).getAttribute("aria-pressed")).toBe("true");
+    expect(count().value).toBe("");
+    // The field shows what the automatic split gives.
+    expect(count().placeholder).toBe("4");
+    expect(dialog()!.textContent).toContain(c.helpAuto);
+
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(dialog()).toBeNull();
+    expect(thumbs()).toBe(5);
+    expect(notice().textContent).toContain(e.resplitDone(4));
+    expect(bodies(await lastSaved())).toEqual(bodies(carousel.deck));
+  });
+
+  it("splits into the number chosen, and Undo brings the slides back", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    await openEditor(carousel);
+    await openFromTab();
+    // The buttons count on from the automatic four.
+    await press(button(c.more, dialog()!));
+    await press(button(c.more, dialog()!));
+    expect(count().value).toBe("6");
+    expect(button(c.auto, dialog()!).getAttribute("aria-pressed")).toBe("false");
+    expect(dialog()!.textContent).toContain(c.helpChosen);
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(dialog()).toBeNull();
+    // The cover and six text slides.
+    expect(thumbs()).toBe(7);
+    expect(notice().textContent).toContain(e.resplitDone(6));
+    const six = await lastSaved();
+    expect(bodies(six)).toHaveLength(6);
+    expect(six.bodySize).toBe(36);
+    expect(six.slides[0]).toEqual(carousel.deck.slides[0]);
+
+    // Undo beside the message brings the four slides back as they were.
+    await press(button(e.undo, notice()));
+    expect(thumbs()).toBe(5);
+    expect(await lastSaved()).toEqual(carousel.deck);
+
+    // A typed number works as the buttons do.
+    await openFromTab();
+    await type("2");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(3);
+    const two = await lastSaved();
+    expect(bodies(two)).toHaveLength(2);
+    // Two slides hold the story only at 34 px.
+    expect(two.bodySize).toBe(34);
+  });
+
+  it("changes nothing when the dialog is cancelled or closed", async () => {
+    await openEditor(carouselOf(EVEN_STORY));
+    await press([...editor().querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === e.tabs.carousel)!);
+    const opener = button(e.resplit, editor());
+    opener.focus();
+    await press(opener);
+    await type("2");
+    await press(button(t.cancel, dialog()!));
+    await wait(50);
+    expect(dialog()).toBeNull();
+    expect(thumbs()).toBe(5);
+    expect(notice().textContent).toBe("");
+    // Focus is back on the button that opened the dialog.
+    expect(document.activeElement).toBe(opener);
+
+    // A dialog opened again is on automatic, not on the number typed before.
+    await press(opener);
+    expect(count().value).toBe("");
+    expect(button(c.auto, dialog()!).getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await wait(50);
+    expect(dialog()).toBeNull();
+    expect(thumbs()).toBe(5);
+    await wait(950);
+    expect(saved).toEqual([]);
+  });
+
+  it("says so when the text needs more slides than the number", async () => {
+    await openEditor(carouselOf(EVEN_STORY));
+    await openFromTab();
+    await type("1");
+    await press(button(e.resplitConfirm, dialog()!));
+    // One slide holds 2,000 characters at most, so the story takes two.
+    expect(thumbs()).toBe(3);
+    expect(notice().textContent).toContain(e.resplitMore(2, 1));
+    expect(button(e.undo, notice())).toBeDefined();
+  });
+
+  it("says so when the text has too few sentences for the number", async () => {
+    await openEditor(carouselOf(`${SENTENCE} ${SENTENCE}`));
+    expect(thumbs()).toBe(2);
+    await openFromTab();
+    expect(count().placeholder).toBe("1");
+    await type("6");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(3);
+    expect(notice().textContent).toContain(e.resplitFewer(2, 6));
+  });
+
+  it("offers as many text slides as the carousel has room for beside its cover", async () => {
+    await openEditor(carouselOf(EVEN_STORY));
+    await openFromTab();
+    await type("40");
+    expect(count().value).toBe("19");
+    expect(button(c.more, dialog()!).disabled).toBe(true);
+  });
+});
