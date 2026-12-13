@@ -120,6 +120,12 @@ function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
 type Said = { text: string } & ({ deck: Deck } | { slides: number });
 const SAID_MS = 6_000;
 
+/**
+ * Where focus goes once the editor has drawn the change that asked for it: into the open slide's text (with the
+ * caret at a character, if given) or onto a slide's thumbnail. `late` waits for a closing dialog to leave the page.
+ */
+type FocusRequest = ({ where: "text"; caret?: number } | { where: "thumb"; id: string }) & { late?: boolean };
+
 const GUIDES_KEY = "ods.text-carousels.guides";
 
 /** The grid over the preview is on unless the owner turned it off; the choice is remembered in this browser. */
@@ -241,6 +247,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [finding, setFinding] = useState(false);
   const [fontError, setFontError] = useState(false);
   const [captionCopied, setCaptionCopied] = useState<"ok" | "failed" | null>(null);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const body = useRef<FormattedFieldHandle>(null);
   const root = useRef<HTMLDivElement>(null);
 
@@ -388,6 +395,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     }
     change(() => result.deck);
     setActiveId(result.id);
+    // The new slide is there to be written: its text opens with the caret at the start.
+    setTab("text");
+    setFocusRequest({ where: "text", caret: 0 });
   };
   /** Says what an edit did, with Undo beside it, until the deck changes again or a few seconds pass. */
   const say = (text: string, result: Deck) => setSaid({ text, deck: result });
@@ -395,14 +405,21 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     for (const photo of photos) if (photo.kind === "upload") uploads.current.add(photo.path);
   };
   /** Undo and Redo show the slide the step changed, so the editor never points at a slide that is gone. */
-  const stepHistory = (target: Deck | null, step: () => void) => {
-    if (!target) return;
-    setActiveId(slideAfterHistoryStep(deck, target, slide.id));
+  const stepHistory = (target: Deck | null, step: () => void): string | null => {
+    if (!target) return null;
+    const shown = slideAfterHistoryStep(deck, target, slide.id);
+    setActiveId(shown);
     setSaid(null);
     step();
+    return shown;
   };
   const undo = () => stepHistory(history.undoDeck, history.undo);
   const redo = () => stepHistory(history.redoDeck, history.redo);
+  /** Undo from the line about the last action. The button goes away with the line, so focus moves to the slide the step opened. */
+  const undoSaid = () => {
+    const shown = undo();
+    if (shown) setFocusRequest({ where: "thumb", id: shown });
+  };
   const go = (step: number) => {
     const next = deck.slides[Math.min(deck.slides.length - 1, Math.max(0, index + step))];
     if (next) setActiveId(next.id);
@@ -421,13 +438,20 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setActiveId(id);
     setView("strip");
   };
+  /**
+   * Opens a slide with the caret in its text: from "slides to fix", from Find and from the check before a
+   * download. A dialog that closes at the same moment is still on the page then, so focus waits for it to go.
+   */
+  const editText = (id: string, afterDialog = false) => {
+    openSlide(id);
+    setTab("text");
+    setFocusRequest({ where: "text", late: afterDialog });
+  };
   /** The next slide after this one that has something to fix, wrapping round to the start. */
   const openNextIssue = () => {
     const order = [...deck.slides.slice(index + 1), ...deck.slides.slice(0, index + 1)];
     const target = order.find((item) => issueMarks.has(item.id));
-    if (!target) return;
-    openSlide(target.id);
-    setTab("text");
+    if (target) editText(target.id);
   };
   const openExport = (scope: ExportScope) => setExportScope(scope);
 
@@ -455,6 +479,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setChecked(new Set());
     setActiveId(open.id);
     say(e.slideDeleted(deck.slides.length - result.slides.length), result);
+    // The bar with the Delete button goes away with the ticks; focus moves to the open slide instead of the page.
+    setFocusRequest({ where: "thumb", id: open.id, late: true });
   };
   const setHidden = (ids: string[], hidden: boolean) => change((current) => ({ ...current, slides: current.slides.map((item) => (ids.includes(item.id) ? { ...item, hidden } : item)) }));
 
@@ -483,6 +509,25 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     const timeout = setTimeout(() => setSaid(null), SAID_MS);
     return () => clearTimeout(timeout);
   }, [said, finding]);
+
+  /** Focuses the open slide's text: the slide text, or the title on a cover. */
+  const focusText = useCallback((caret?: number) => {
+    if (body.current) return body.current.focus(caret);
+    const title = document.getElementById(`${fieldId}-title`);
+    if (!(title instanceof HTMLInputElement)) return;
+    title.focus();
+    if (caret !== undefined) title.setSelectionRange(caret, caret);
+  }, [fieldId]);
+  useEffect(() => {
+    if (!focusRequest) return;
+    const apply = () => {
+      if (focusRequest.where === "thumb") document.getElementById(`carousel-thumb-${focusRequest.id}`)?.focus();
+      else focusText(focusRequest.caret);
+    };
+    if (!focusRequest.late) return apply();
+    const timeout = setTimeout(apply, 0);
+    return () => clearTimeout(timeout);
+  }, [focusRequest, focusText]);
 
   const toggleGuides = () => {
     const next = !guides;
@@ -657,8 +702,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={() => removeOne(slide.id)}><Trash2 aria-hidden="true" /></IconButton>
             </div>
           </div>
-          {/* As wide as the column, but never taller than the window, so the whole slide stays in view. */}
-          <div className="mx-auto w-full" style={{ maxWidth: `max(16rem, calc((100dvh - 15rem) * ${SLIDE_WIDTH} / ${slideHeight(deck)}))` }}>
+          {/* As wide as the column, but never taller than the window, so the whole slide stays in view. A click on
+              the picture puts the caret into its text; the keyboard reaches the field with Tab. */}
+          <div className="mx-auto w-full" style={{ maxWidth: `max(16rem, calc((100dvh - 15rem) * ${SLIDE_WIDTH} / ${slideHeight(deck)}))` }} onClick={() => { if (tab === "text") focusText(); }}>
             <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
@@ -852,7 +898,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           {line && (
             <>
               <span>{line.text}</span>
-              {"deck" in line && <Button variant="ghost" size="sm" className="-mr-2 shrink-0" onClick={undo}><Undo2 aria-hidden="true" />{e.undo}</Button>}
+              {"deck" in line && <Button variant="ghost" size="sm" className="-mr-2 shrink-0" onClick={undoSaid}><Undo2 aria-hidden="true" />{e.undo}</Button>}
             </>
           )}
         </div>
@@ -883,13 +929,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           selected={selectedSet}
           renderer={renderer}
           initialScope={exportScope}
-          onJump={(id) => { openSlide(id); setTab("text"); setExportScope(null); }}
+          onJump={(id) => { editText(id, true); setExportScope(null); }}
           t={t}
         />
       )}
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
       {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
-      <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { setActiveId(id); setTab("text"); setFinding(false); }} t={t} />
+      <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { editText(id, true); setFinding(false); }} t={t} />
     </div>
   );
 }
