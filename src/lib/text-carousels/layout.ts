@@ -1,3 +1,4 @@
+import { darkestOf, isLight } from "./color";
 import { BODY_WEIGHTS, cssFamily, HEAVY_WEIGHTS, TITLE_WEIGHTS, type BodyFont, type FontFamily } from "./fonts";
 import { plainText, type InlineStyle } from "./inline";
 import {
@@ -485,26 +486,11 @@ const CLOSING_VEIL = 0.8;
 /** Where the empty cover boxes go: a 2:3 book and a square audiobook 0.8 as tall, side by side. */
 const CLOSING_SLOTS = { width: 864, gap: 48, place: 0.45, audioScale: 0.8, bookRatio: 2 / 3, radius: 12 };
 
-/** WCAG relative luminance of a #rrggbb colour, from 0 for black to 1 for white. */
-function luminanceOf(hex: string): number {
-  const channel = (index: number) => {
-    const value = Number.parseInt(hex.slice(1 + 2 * index, 3 + 2 * index), 16) / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
-}
-
-/** Whether near-black text reads better on this colour than white does. */
-function isLight(hex: string): boolean {
-  const own = luminanceOf(hex) + 0.05;
-  return own / (luminanceOf("#111111") + 0.05) >= 1.05 / own;
-}
-
 /** The ground colour the closing slide's background starts from. */
 function closingGround(slide: ClosingSlide, deck: Deck): string {
   const band = textStyle(deck).bandColor;
   if (slide.background.kind !== "generated" || !slide.background.palette.length) return band;
-  return slide.background.palette.reduce((darkest, color) => (luminanceOf(color) < luminanceOf(darkest) ? color : darkest));
+  return darkestOf(slide.background.palette);
 }
 
 /**
