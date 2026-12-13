@@ -260,7 +260,7 @@ const en = {
     closingWarnings: {
       coversMissing: "Add the book cover, the audiobook cover or both.",
       coverMissing: { book: "There is no book cover, so only the audiobook is shown.", audiobook: "There is no audiobook cover, so only the book is shown." },
-      tooLong: { heading: "The heading does not fit on two lines. Shorten it.", caption: "The line under the covers does not fit on two lines. Shorten it.", logos: "The logos do not fit on three rows. Remove some." },
+      tooLong: { heading: "The heading does not fit on two lines. Shorten it.", caption: "The line under the covers does not fit on two lines. Shorten it.", logos: "The logos do not fit on three rows. Remove some.", footer: "The line under the logos does not fit on two lines. Shorten it." },
       soft: { book: (height: number) => `The book cover is small and may look blurry. Upload one at least ${height} px tall.`, audiobook: (height: number) => `The audiobook cover is small and may look blurry. Upload one at least ${height} px tall.` },
     },
   },
@@ -856,7 +856,7 @@ const cs: typeof en = {
     closingWarnings: {
       coversMissing: "Přidej obálku knihy, audioknihy nebo obě.",
       coverMissing: { book: "Chybí obálka knihy, takže je vidět jen audiokniha.", audiobook: "Chybí obálka audioknihy, takže je vidět jen kniha." },
-      tooLong: { heading: "Nadpis se nevejde na dva řádky. Zkrať ho.", caption: "Text pod obálkami se nevejde na dva řádky. Zkrať ho.", logos: "Loga se nevejdou do tří řádků. Některá odeber." },
+      tooLong: { heading: "Nadpis se nevejde na dva řádky. Zkrať ho.", caption: "Text pod obálkami se nevejde na dva řádky. Zkrať ho.", logos: "Loga se nevejdou do tří řádků. Některá odeber.", footer: "Text pod logy se nevejde na dva řádky. Zkrať ho." },
       soft: { book: (height: number) => `Obálka knihy je malá a může být rozmazaná. Nahraj ji aspoň ${height} px vysokou.`, audiobook: (height: number) => `Obálka audioknihy je malá a může být rozmazaná. Nahraj ji aspoň ${height} px vysokou.` },
     },
   },
