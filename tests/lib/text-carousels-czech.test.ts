@@ -258,6 +258,7 @@ describe("reading pasted lines", () => {
     expect(classifyLine("2. třetí bod")).toEqual({ kind: "item", text: "2. třetí bod" });
     expect(classifyLine("> citovaný řádek")).toEqual({ kind: "text", text: "citovaný řádek" });
     expect(classifyLine("> > - bod v citaci")).toEqual({ kind: "item", text: "• bod v citaci" });
+    expect(classifyLine(">90 % účastníků")).toEqual({ kind: "text", text: ">90 % účastníků" });
     expect(classifyLine("```ts")).toEqual({ kind: "skip" });
     expect(classifyLine("Obyčejná věta.")).toEqual({ kind: "text", text: "Obyčejná věta." });
     // A slide of the story that only starts with the word is text.

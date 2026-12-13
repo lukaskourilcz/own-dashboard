@@ -28,7 +28,8 @@ const SENTENCE_END = /[.!?…]["'“”»)\]*_~=]*$/u;
 /** An emoji closes a line of a caption the way a full stop does. */
 const EMOJI_END = /\p{Extended_Pictographic}\ufe0f?$/u;
 const BREAK_LINE = /^-{3,}$/;
-const QUOTE_MARKS = /^(?:>\s?)+/u;
+/** The marks of a quotation, as tidy.ts reads them: not a ">" right before a digit. */
+const QUOTE_MARKS = /^(?:>(?!\d)\s?)+/u;
 /** A code fence, the same pattern as in tidy.ts. It tells a fence from the rule under the head of a table. */
 const FENCE = /^(?:`{3,}[^`]*|~{3,}[^~]*)$/u;
 const STAR_BULLET = /^\*\s/u;

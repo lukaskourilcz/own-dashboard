@@ -748,6 +748,9 @@ describe("reading what a line is", () => {
 
   it("drops the marks of a quotation, a table and a code block and keeps their lines", () => {
     expect(normalizeStoryText(MARKED.quote)).toEqual(["Dobrý chléb potřebuje hlavně čas", "a trpělivost.", "• první bod", "• druhý bod"]);
+    // A ">" right before a digit is "more than" and stays. With a space after it, or before a word, it quotes.
+    expect(normalizeStoryText(">90 % účastníků došlo až na vrchol.")).toEqual([">90 % účastníků došlo až na vrchol."]);
+    expect(normalizeStoryText("> 90 % účastníků došlo až na vrchol.\n>Citát bez mezery.\n>> Citát v citátu.")).toEqual(["90 % účastníků došlo až na vrchol.", "Citát bez mezery.", "Citát v citátu."]);
     expect(normalizeStoryText(MARKED.table)).toEqual(["Surovina – Množství", "mouka – 500 g", "voda – 350 ml"]);
     expect(normalizeStoryText(MARKED.code)).toEqual(["Spusťte tento příkaz:", "npm install", "npm run dev", "A je hotovo."]);
     // The lines of a code block stay apart even when every line break is joined.

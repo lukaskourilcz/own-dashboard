@@ -353,7 +353,8 @@ const DEGREES = /^[-+]\s\d+(?:[.,]\d+)?\s?°/u;
 const MONTHS = "ledna|února|března|dubna|května|června|července|srpna|září|října|listopadu|prosince";
 /** "1. text", "2) text". A date is no list number: "13. 12. 2026 jsme odjeli", "5. května jsme se vrátili". */
 const NUMBERED = new RegExp(String.raw`^(\d{1,2})[.)]\s+(?!\d{1,2}\.(?:\s|$))(?!(?:${MONTHS})(?!\p{L}))(.+)$`, "u");
-const BLOCKQUOTE = /^(?:>\s?)+(.*)$/u;
+/** The marks of a quotation. A ">" right before a digit is "more than": ">90 %". */
+const BLOCKQUOTE = /^(?:>(?!\d)\s?)+(.*)$/u;
 const TABLE_ROW = /^\|(.+)\|$/u;
 const TABLE_RULE = /^:?-+:?$/u;
 
