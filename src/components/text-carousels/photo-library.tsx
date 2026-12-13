@@ -60,10 +60,17 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
   const [chosenKey, setChosenKey] = useState<string | null>(null);
   const chosen = deck.library.find((photo) => photoKey(photo) === chosenKey) ?? deck.library.find((photo) => samePhoto(photo, current)) ?? deck.library[0] ?? null;
   const { ensure } = renderer;
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     void ensure(deck.library);
   }, [deck.library, ensure]);
+
+  /** Loads a photo that failed again, now, without waiting until it is due for another try. */
+  const retryPhoto = (photo: Photo) => {
+    setRetrying(true);
+    void (renderer.retry ?? ensure)([photo]).finally(() => setRetrying(false));
+  };
 
   const add = (photos: Photo[]) => {
     onUploaded(photos);
@@ -146,7 +153,12 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
           labels={{ inherit: l.inherit, own: l.own, none: l.none }}
           onChange={(next) => onChange((value) => (next === "inherit" ? inheritPhoto(value, [slide.id]) : next === "none" ? clearPhoto(value, [slide.id]) : value))}
         />
-        {current && renderer.failedPhotos.has(photoKey(current)) && <p role="alert" className="text-xs text-destructive">{t.photo.loadFailed}</p>}
+        {current && renderer.failedPhotos.has(photoKey(current)) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p role="alert" className="text-xs text-destructive">{t.photo.loadFailed}</p>
+            <Button variant="outline" size="sm" disabled={retrying} onClick={() => retryPhoto(current)}>{t.photo.tryAgain}</Button>
+          </div>
+        )}
         {current && (
           <fieldset className="space-y-3">
             <legend className="text-xs font-medium text-foreground-muted">{l.adjust}</legend>
