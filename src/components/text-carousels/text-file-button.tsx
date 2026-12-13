@@ -36,6 +36,8 @@ export async function readTextFile(file: Blob, max: number): Promise<TextFile> {
     return { problem: "notText" };
   }
   if (text.includes(String.fromCharCode(0))) return { problem: "notText" };
+  // Windows and old Mac line ends become one character, as in a paste, so they do not count twice toward `max`.
+  text = text.replace(/\r\n?/g, "\n");
   if (!text.trim()) return { problem: "empty" };
   let kept = text.slice(0, max);
   // The first half of a pair that makes one character (an emoji) is no character on its own.

@@ -303,6 +303,21 @@ describe("Load the text again", { timeout: 20_000 }, () => {
     expect(shown.textContent).not.toContain(r.file.notText);
   });
 
+  it("reads a file with Windows line ends whole, as a paste of the same text", async () => {
+    await openEditor(carouselOf(STORY));
+    await press(button(r.open, editor()));
+    const shown = dialog()!;
+    // 258 lines of 76 characters: 19,865 characters with one character per line end, under the field's limit.
+    const lines = Array.from({ length: 258 }, () => "Vlak zastavil na malé stanici a pes štěkal na každého cestujícího u lavičky.");
+    await pick(shown, new File([lines.join("\r\n")], "vlak.txt", { type: "text/plain" }));
+    expect(story(shown).value).toBe(lines.join("\n"));
+    expect(story(shown).value).toHaveLength(19_865);
+    expect(shown.textContent).not.toContain(r.file.cut(MAX_SOURCE_CHARS));
+    // A lone carriage return, as old Mac files end their lines, is a line end too.
+    await pick(shown, new File(["Chata pod lesem\rRáno padal sníh."], "chata.txt", { type: "text/plain" }));
+    expect(story(shown).value).toBe("Chata pod lesem\nRáno padal sníh.");
+  });
+
   it("shows no title fields for a carousel without a cover and gives it none", async () => {
     const carousel = carouselOf(STORY, false);
     await openEditor(carousel);
