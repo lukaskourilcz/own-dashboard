@@ -45,7 +45,7 @@ describe("handwriting", () => {
     expect(fnv("a")).toBe(0xe40c292c);
     expect(fnv("foobar")).toBe(0xbf9cf968);
     // An "é" written as one character and as e with an accent are different text.
-    expect(fnv("é")).not.toBe(fnv("é"));
+    expect(fnv("\u00E9")).not.toBe(fnv("e\u0301"));
   });
 
   it("draws the same numbers from the same seed, each from 0 up to 1", () => {
