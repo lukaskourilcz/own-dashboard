@@ -172,6 +172,12 @@ export const DeckSchema = z.object({
   accent: z.enum(ACCENTS),
   style: DeckStyleSchema.default(DEFAULT_DECK_STYLE),
   bodySize: z.number().int().min(BODY_SIZE_MIN).max(BODY_SIZE_MAX),
+  /**
+   * The text size the owner asked for, kept only while a split has set the text smaller than that: for a low
+   * number of slides, or for a story too long for the slide limit. The next split asks for it again, and a size
+   * set by hand takes it away. Decks saved before this field have none and split at `bodySize`, as before.
+   */
+  askedSize: z.number().int().min(BODY_SIZE_MIN).max(BODY_SIZE_MAX).optional(),
   /** The text as pasted, kept so the slides can be split again. */
   source: z.string().max(MAX_SOURCE_CHARS),
   /** The post's caption, written next to the slides and saved with the downloads. */

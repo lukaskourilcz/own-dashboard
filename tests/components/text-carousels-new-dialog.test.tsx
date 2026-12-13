@@ -6,9 +6,9 @@ import { NewCarouselDialog, parseChoices } from "@/components/text-carousels/new
 import type { CarouselStore } from "@/components/text-carousels/use-carousel-store";
 import type { StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { createDeck } from "@/lib/text-carousels/deck";
+import { createDeck, resplitDeck } from "@/lib/text-carousels/deck";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import type { Carousel, Deck } from "@/lib/text-carousels/model";
+import { parseDeck, type Carousel, type Deck } from "@/lib/text-carousels/model";
 
 /**
  * The new-carousel dialog with a store that keeps carousels in memory and the measurer the unit tests use. The
@@ -155,6 +155,8 @@ describe("New carousel dialog", () => {
     await submit();
     await wait(400);
     expect(created[0].deck.bodySize).toBe(expected.deck.bodySize);
+    // The carousel keeps the size that was asked for, for the next split.
+    expect(created[0].deck.askedSize).toBe(36);
     expect(notices).toEqual([[t.shrunk(expected.deck.bodySize, 36)]]);
     expect(closed).toEqual([false]);
   });
@@ -253,6 +255,8 @@ describe("New carousel dialog", () => {
     await type(field<HTMLTextAreaElement>(t.text), STORY);
     await submit();
     expect(created[0].deck).toMatchObject({ format: "1:1", bodySize: 32 });
+    // The text has the size asked for, so the carousel holds no other.
+    expect("askedSize" in created[0].deck).toBe(false);
 
     // A dialog opened in a later visit starts from the stored choices.
     act(() => root.unmount());
@@ -430,6 +434,13 @@ describe("New carousel dialog: number of slides", () => {
     expect(textSlides(created[0].deck)).toBe(2);
     expect(created[0].deck.bodySize).toBe(34);
     expect(notices).toEqual([[t.shrunk(34, 36)]]);
+    // The carousel keeps the 36 px that were asked for. Stored and read again, a split on its own goes back to them.
+    expect(created[0].deck.askedSize).toBe(36);
+    const stored = parseDeck(JSON.parse(JSON.stringify(created[0].deck))) as Deck;
+    const again = resplitDeck(stored, metricsMeasureFor).deck;
+    expect(textSlides(again)).toBe(4);
+    expect(again.bodySize).toBe(36);
+    expect("askedSize" in again).toBe(false);
   });
 
   it("keeps the number between 1 and 19 and takes an emptied field for automatic", async () => {

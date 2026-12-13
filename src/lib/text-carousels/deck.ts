@@ -24,7 +24,7 @@ import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, wrapOpenMarks } from "./inline";
 import { normalizeStoryText, SLIDE_BREAK, storyShape, type LineBreaks } from "./normalize";
 import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow, type SlideCount } from "./paginate";
-import { leadingTitle } from "./tidy";
+import { cleanLines, leadingTitle } from "./tidy";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
 
@@ -97,11 +97,31 @@ export type NewDeckResult = {
 };
 
 /**
+ * The line under a detected title as it was pasted, with its end mark and its formatting: the last filled line
+ * before `rest`. The subtitle `leadingTitle` reports is that line made plain for the cover.
+ */
+function pastedSubtitle(text: string, rest: string): string | undefined {
+  const pasted = cleanLines(text).join("\n");
+  return pasted.slice(0, pasted.length - rest.length).split("\n").filter(Boolean).pop();
+}
+
+/**
+ * The deck with the text size the owner asked for. `askedSize` stays only while the text is set smaller than that;
+ * a deck whose text has the asked size holds none, as the decks saved before the field.
+ */
+function withAsked(deck: Deck, asked: number): Deck {
+  const { askedSize: _was, ...rest } = deck;
+  void _was;
+  return rest.bodySize < asked ? { ...rest, askedSize: asked } : rest;
+}
+
+/**
  * A new carousel from a pasted story. With no title given, a short first line set apart from the text (or written
  * as a heading) becomes the cover title and is reported as `detectedTitle`; `deck.bodySize` is below the asked
- * size when the story needed smaller text to fit the slide limit. A story too long even for the smallest text
- * fills the slides further before any of it is cut off; what is cut off comes back in `rest`, as paragraphs.
- * With `slides` the story is spread over that many text slides and `count` says whether it could be.
+ * size when the story needed smaller text to fit the slide limit or the number of slides, and `deck.askedSize`
+ * then keeps the asked size for the next split. A story too long even for the smallest text fills the slides
+ * further before any of it is cut off; what is cut off comes back in `rest`, as paragraphs. With `slides` the
+ * story is spread over that many text slides and `count` says whether it could be.
  */
 export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResult {
   const size = input.size ?? BODY_SIZE_DEFAULT;
@@ -110,16 +130,18 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResul
   const typed = input.title.trim();
   const typedSubtitle = input.subtitle.trim();
   const lead = typed ? null : leadingTitle(input.text);
-  // A second short line under the title goes to the cover; with a subtitle typed by hand it stays in the story.
+  // A second short line under the title goes to the cover; with a subtitle typed by hand it stays in the story,
+  // as it was pasted and not as the plain text the cover would show.
   const detectedSubtitle = lead?.subtitle && !typedSubtitle ? lead.subtitle : null;
-  const story = !lead ? input.text : lead.subtitle && typedSubtitle ? `${lead.subtitle}\n\n${lead.rest}` : lead.rest;
+  const kept = lead?.subtitle && typedSubtitle ? (pastedSubtitle(input.text, lead.rest) ?? lead.subtitle) : null;
+  const story = !lead ? input.text : kept ? `${kept}\n\n${lead.rest}` : lead.rest;
   const shape = storyShape(story, { lineBreaks: input.lineBreaks });
   const height = slideHeight({ format });
   const { bodies, size: used, truncated, continues, rest, count } = paginateStory(shape.paragraphs, { size, measureFor, height: splitHeight(height), maxHeight: contentMax(height), style, slides: input.slides });
   const slides: Slide[] = [coverSlide(lead ? lead.title : typed, typedSubtitle || detectedSubtitle || ""), ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))];
   const photo = input.photo ?? null;
   return {
-    deck: { version: 1, format, photo, library: photo ? [photo] : [], accent: input.accent ?? "amber", style, bodySize: used, source: input.text.slice(0, 20_000), caption: "", slides },
+    deck: withAsked({ version: 1, format, photo, library: photo ? [photo] : [], accent: input.accent ?? "amber", style, bodySize: used, source: input.text.slice(0, 20_000), caption: "", slides }, size),
     truncated,
     detectedTitle: lead ? lead.title : null,
     detectedSubtitle,
@@ -130,14 +152,43 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResul
   };
 }
 
+/**
+ * The text size a new split asks for: the one an earlier split made the text smaller from, else the size the text
+ * has. A field at or below the size the text has was left behind by a size change and is not asked for.
+ */
+export function askedSizeOf(deck: Deck): number {
+  return Math.max(deck.bodySize, deck.askedSize ?? 0);
+}
+
+/** Sets the carousel's text size by hand. That size is then the one the owner asked for, so `askedSize` goes. */
+export function resizeText(deck: Deck, bodySize: number): Deck {
+  return withAsked({ ...deck, bodySize }, bodySize);
+}
+
 /** A heading as a pasted story holds it: one line that is bold from its first character to its last. */
 const HEADING_LINE = /^\*\*(?:[^*]|\*(?!\*))+\*\*$/u;
 
 /**
- * Joins the text of every text slide and splits it again at the deck's size and style. A paragraph that runs over
- * several slides is one paragraph again before the split. Forced breaks (`---`) survive as slide boundaries; pull
- * quotes and the slides' own photos, sizes and styles are dropped. Text that no longer fits comes back in `rest`.
- * With `slides` the text is spread over that many text slides and `count` says whether it could be.
+ * Whether a slide holds text a new split keeps: a line that is neither blank nor a forced break (`---`). A text
+ * slide without one (empty, only break lines, only a pull quote) is gone after the split.
+ */
+export function hasTextToSplit(slide: Slide): boolean {
+  return slide.kind === "text" && slide.body.split("\n").some((line) => line.trim() !== "" && line.trim() !== SLIDE_BREAK);
+}
+
+/**
+ * Joins the text of every text slide and splits it again at the deck's style and at the size the owner asked for:
+ * `askedSize` when an earlier split made the text smaller, else the size the text has. The field is set again
+ * when this split comes out smaller too and goes away when the text is at the asked size, so a carousel that was
+ * saved, opened again or brought back by Undo still returns to that size.
+ *
+ * A paragraph that runs over several slides is one paragraph again before the split. Forced breaks (`---`)
+ * survive as slide boundaries; pull quotes and the slides' own photos, sizes and styles are dropped. Text that no
+ * longer fits comes back in `rest`. With `slides` the text is spread over that many text slides and `count` says
+ * whether it could be.
+ *
+ * Covers are kept as they are and stay on their side of the text: a cover that closes the carousel still closes
+ * it. A cover that stood between two text slides goes after the text, since the text is split as one story.
  */
 export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slides?: number } = {}): { deck: Deck; truncated: boolean; rest: string[]; count?: SlideCount } {
   const textSlides = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
@@ -149,8 +200,15 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
   const paragraphs = story.split("\n").map((line) => line.trim()).filter(Boolean);
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
   const height = slideHeight(deck);
-  const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
-  return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))] }, truncated, rest, ...(count ? { count } : {}) };
+  const asked = askedSizeOf(deck);
+  const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: asked, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
+  // The covers in front of the first slide with text to split open the carousel as before; any other cover closes
+  // it. A text slide the split drops is no border: a cover behind it still opens the carousel.
+  const firstText = deck.slides.findIndex(hasTextToSplit);
+  const opening = firstText < 0 ? covers : deck.slides.slice(0, firstText).filter((slide) => slide.kind === "cover");
+  const slides: Slide[] = [...opening, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index])), ...covers.slice(opening.length)];
+  // A carousel with no cover and no text would be left with no slide at all, which no deck may be: it keeps one.
+  return { deck: withAsked({ ...deck, bodySize: size, slides: slides.length ? slides : [emptyTextSlide()] }, asked), truncated, rest, ...(count ? { count } : {}) };
 }
 
 /**

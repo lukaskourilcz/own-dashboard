@@ -46,6 +46,7 @@ import {
   clearPhoto,
   copyFormat,
   duplicateSlide,
+  hasTextToSplit,
   insertTextSlide,
   makeDefaultStyle,
   mergeUp,
@@ -55,6 +56,7 @@ import {
   removeSlide,
   removeSlides,
   pasteIntoSlide,
+  resizeText,
   resplitDeck,
   shiftSentence,
   splitSlideAt,
@@ -648,16 +650,17 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
 
   /** The dialog that splits the text again, open on a number of text slides or on automatic (null). */
   const [resplitting, setResplitting] = useState<{ slides: number | null } | null>(null);
-  /** The size the last split made the text smaller from. The next split asks for it again, unless the owner has set another size since. */
-  const [shrunkFrom, setShrunkFrom] = useState<{ asked: number; used: number } | null>(null);
-  const splitSize = shrunkFrom?.used === deck.bodySize ? shrunkFrom.asked : deck.bodySize;
-  /** The deck as a split takes it: at the size the text had before a split made it smaller. */
-  const toSplit = useMemo(() => (splitSize === deck.bodySize ? deck : { ...deck, bodySize: splitSize }), [deck, splitSize]);
+  /** Nothing to split: the slide font is still loading or no text slide has text a split would keep. Both buttons that open the dialog are off then. */
+  const nothingToSplit = !canMeasure || !deck.slides.some(hasTextToSplit);
+  /**
+   * Splits the text again. A split that made the text smaller leaves the size the owner asked for in the deck
+   * (`askedSize`) and the next split asks for it again. It travels with the deck, so that also works in a carousel
+   * opened again and after Undo.
+   */
   const resplit = (slides: number | null) => {
     setResplitting(null);
     if (!canMeasure) return;
-    const { deck: next, truncated, rest, count: held } = resplitDeck(toSplit, canMeasure, { slides: slides ?? undefined });
-    setShrunkFrom(next.bodySize < splitSize ? { asked: splitSize, used: next.bodySize } : null);
+    const { deck: next, truncated, rest, count: held } = resplitDeck(deck, canMeasure, { slides: slides ?? undefined });
     change(() => next);
     setActiveId(next.slides[0]?.id ?? "");
     setChecked(new Set());
@@ -906,7 +909,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
         onAdd={() => { withNew(insertTextSlide(deck, deck.slides[deck.slides.length - 1].id)); setView("strip"); }}
         onMove={(id, to) => change((current) => moveSlideTo(current, id, to))}
         onChangeCount={() => setResplitting({ slides: Math.max(1, deck.slides.filter((item) => item.kind === "text").length) })}
-        changeCountDisabled={!canMeasure || !deck.slides.some((item) => item.kind === "text" && item.body.trim())}
+        changeCountDisabled={nothingToSplit}
         t={t}
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
@@ -1133,14 +1136,14 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                       <SwitchField label={t.deck.swipe} checked={deck.style.swipe} onChange={(swipe) => changeDeckStyle({ swipe }, "swipe")} />
                     </div>
                     <AccentPicker value={deck.accent} onChange={(accent) => change((current) => ({ ...current, accent }))} t={t} />
-                    <SizeStepper legend={e.bodySize} value={deck.bodySize} onChange={(bodySize) => change((current) => ({ ...current, bodySize }), "deck:bodySize")} t={t} />
+                    <SizeStepper legend={e.bodySize} value={deck.bodySize} onChange={(bodySize) => change((current) => resizeText(current, bodySize), "deck:bodySize")} t={t} />
                   </div>
                   <div className="space-y-3 border-t border-border pt-4">
                     <h3 className="text-sm font-semibold text-foreground">{t.style.deckLook}</h3>
                     <TextStyleControls value={deck.style} onChange={changeDeckStyle} markFallback={ACCENT_LAYERS[deck.accent][0]} t={t} />
                   </div>
                   <div className="flex flex-wrap gap-1.5 border-t border-border pt-4">
-                    <Button variant="outline" size="sm" disabled={!canMeasure} onClick={() => setResplitting({ slides: null })}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
+                    <Button variant="outline" size="sm" disabled={nothingToSplit} onClick={() => setResplitting({ slides: null })}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
                     <Button variant="outline" size="sm" onClick={() => setReplacing(true)}><ClipboardPaste aria-hidden="true" />{t.replaceText.open}</Button>
                   </div>
                 </div>
@@ -1223,7 +1226,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
       {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
       <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { editText(id, true); setFinding(false); }} t={t} />
-      <ResplitDialog open={resplitting !== null} onOpenChange={(next) => { if (!next) setResplitting(null); }} deck={toSplit} measureFor={canMeasure} initial={resplitting?.slides ?? null} onConfirm={resplit} t={t} />
+      <ResplitDialog open={resplitting !== null} onOpenChange={(next) => { if (!next) setResplitting(null); }} deck={deck} measureFor={canMeasure} initial={resplitting?.slides ?? null} onConfirm={resplit} t={t} />
     </div>
   );
 }
