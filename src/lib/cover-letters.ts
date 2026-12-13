@@ -62,25 +62,32 @@ export async function fetchCoverLetterLinks(): Promise<CoverLetterLink[]> {
   return (data ?? []) as CoverLetterLink[];
 }
 
-/** `%`, `_` and `\` match literally in an `ilike` pattern only when escaped. */
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, (char) => `\\${char}`);
-
 /**
  * The letters Mark as applied offers for one offer: the ones written for it, then the ones for the same company
- * (folded the way applications are matched), newest first, at most twenty.
+ * (folded the way applications are matched), newest first, at most twenty. A database filter cannot fold accents
+ * and legal suffixes, so the company match reads only ids and company names, and the texts of the matches after.
  */
 export async function fetchLettersForOffer(offer: Pick<SavedJobPosition, "id" | "company">): Promise<CoverLetter[]> {
   const client = createClient();
-  const company = offer.company?.trim() ?? "";
-  const [linked, same] = await Promise.all([
+  const company = foldName(offer.company);
+  const [linked, names] = await Promise.all([
     client.from("cover_letters").select(COLUMNS).eq("saved_position_id", offer.id).order("updated_at", { ascending: false }).limit(OFFER_LETTER_LIMIT),
     company
-      ? client.from("cover_letters").select(COLUMNS).ilike("company", escapeLike(company)).order("updated_at", { ascending: false }).limit(OFFER_LETTER_LIMIT)
+      ? client.from("cover_letters").select("id,company").order("updated_at", { ascending: false }).limit(COVER_LETTER_READ_LIMIT)
       : Promise.resolve({ data: [], error: null }),
   ]);
   if (linked.error) throw linked.error;
+  if (names.error) throw names.error;
+  const linkedRows = (linked.data ?? []) as CoverLetter[];
+  const known = new Set(linkedRows.map((letter) => letter.id));
+  const ids = ((names.data ?? []) as Pick<CoverLetter, "id" | "company">[])
+    .filter((letter) => !known.has(letter.id) && foldName(letter.company) === company)
+    .map((letter) => letter.id)
+    .slice(0, OFFER_LETTER_LIMIT);
+  if (ids.length === 0) return lettersForOffer(linkedRows, offer);
+  const same = await client.from("cover_letters").select(COLUMNS).in("id", ids);
   if (same.error) throw same.error;
-  return lettersForOffer([...((linked.data ?? []) as CoverLetter[]), ...((same.data ?? []) as CoverLetter[])], offer);
+  return lettersForOffer([...linkedRows, ...((same.data ?? []) as CoverLetter[])], offer);
 }
 
 /** Linked letters first, then the same folded company, newest first, each once. */

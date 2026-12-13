@@ -21,12 +21,27 @@ function builder(call: Call, result: () => { data: unknown; error: unknown }) {
   chain.ilike = (column: string, value: unknown) => { call.filters.push([`ilike:${column}`, value]); return chain; };
   chain.not = (column: string, operator: string, value: unknown) => { call.filters.push([`not:${column}:${operator}`, value]); return chain; };
   chain.is = (column: string, value: unknown) => { call.filters.push([`is:${column}`, value]); return chain; };
+  chain.in = (column: string, value: unknown) => { call.filters.push([`in:${column}`, value]); return chain; };
   chain.order = () => chain;
   chain.limit = () => chain;
   chain.select = () => chain;
   chain.single = () => Promise.resolve(result());
   chain.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve(result()).then(resolve, reject);
   return chain;
+}
+
+/** A read keeps the rows its filters keep, the way PostgREST would. */
+function kept(row: Record<string, unknown>, [column, value]: [string, unknown]): boolean {
+  const [kind, name] = column.includes(":") ? column.split(":") : ["eq", column];
+  if (kind === "ilike") {
+    const source = String(value).replace(/\\(.)|([%_])|([.*+?^${}()|[\]\\])/g, (_, escaped, wild, special) =>
+      escaped ? escaped.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : wild ? (wild === "%" ? ".*" : ".") : `\\${special}`);
+    return new RegExp(`^${source}$`, "is").test(String(row[name] ?? ""));
+  }
+  if (kind === "not") return row[name] !== null && row[name] !== undefined;
+  if (kind === "in") return (value as unknown[]).includes(row[name]);
+  if (kind === "is") return (row[name] ?? null) === value;
+  return row[name] === value;
 }
 
 function outcome(data: unknown) {
@@ -39,7 +54,10 @@ function outcome(data: unknown) {
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     from: (table: string) => ({
-      select: () => builder({ table, payload: "select", filters: [] }, () => ({ data: letterRows, error: null })),
+      select: () => {
+        const call: Call = { table, payload: "select", filters: [] };
+        return builder(call, () => ({ data: letterRows.filter((row) => call.filters.every((filter) => kept(row, filter))), error: null }));
+      },
       update: (payload: Record<string, unknown>) => {
         const call: Call = { table, payload, filters: [] };
         calls.push(call);
@@ -413,6 +431,17 @@ describe("Mark as applied", () => {
     expect(handlers.setApplications).toHaveBeenCalledOnce();
     expect(toastApi.err).toHaveBeenCalledWith("The application is saved, but the letter could not be marked as sent.");
     expect(toastApi.ok).not.toHaveBeenCalled();
+  });
+
+  it("offers a letter whose company is written with a legal suffix or accents", async () => {
+    letterRows = [
+      { ...LIBRARY_LETTER, id: "suffix", title: "Lumen Labs s.r.o. letter", company: "Lumen Labs s.r.o.", saved_position_id: null },
+      { ...LIBRARY_LETTER, id: "accent", title: "Lúmen Labs letter", company: "Lúmen Labs", saved_position_id: null, updated_at: "2026-12-04T10:00:00Z" },
+      { ...LIBRARY_LETTER, id: "other", title: "Other letter", company: "Lumenix", saved_position_id: null },
+    ];
+    open(LUMEN);
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    expect([...dialog()!.querySelectorAll("option")].map((option) => option.value)).toEqual(["letter:suffix", "letter:accent", "drive", "none"]);
   });
 
   it("fills the letter's placeholders from the offer before sending it", async () => {
