@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { drawSlide } from "@/lib/text-carousels/canvas";
+import { drawSlide, eitherPhoto, type PhotoTier } from "@/lib/text-carousels/canvas";
 import { layoutSlide, type SlideLayout, type SlidePosition } from "@/lib/text-carousels/layout";
 import { SLIDE_WIDTH, slideHeight, type Deck, type Slide } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
@@ -83,13 +83,18 @@ function Guides({ height }: { height: number }) {
  * One slide drawn on a canvas at the width of its container (or `width`), sharp on high-density screens. The
  * canvas is an image to assistive technology; `label` carries the slide's text.
  */
-export function CarouselCanvas({ layout, renderer, label, width, className, decorative = false, format = "4:5", gridCrop = false, guides = false }: {
+export function CarouselCanvas({ layout, renderer, label, width, className, decorative = false, format = "4:5", gridCrop = false, guides = false, tier = "full" }: {
   layout: SlideLayout | null;
   renderer: StudioRenderer;
   label: string;
   width?: number;
   className?: string;
   decorative?: boolean;
+  /**
+   * Which size of the photo this canvas draws first: "thumb" for a thumbnail, which a small copy fills as well as
+   * the full photo does. Either way the other size is drawn while the wanted one is not loaded.
+   */
+  tier?: PhotoTier;
   /** The format to keep the box's shape while the layout is not ready yet. */
   format?: Deck["format"];
   /** Shades the parts of the slide the 3:4 profile grid crops away. */
@@ -124,8 +129,9 @@ export function CarouselCanvas({ layout, renderer, label, width, className, deco
     const context = canvas.getContext("2d");
     if (!context) return;
     context.clearRect(0, 0, pixelWidth, pixelHeight);
-    drawSlide(context, layout, renderer.photos, pixelWidth / layout.width);
-  }, [layout, renderer.photos, renderer.version, cssWidth]);
+    const photos = tier === "thumb" && renderer.thumbs ? eitherPhoto(renderer.thumbs, renderer.photos) : eitherPhoto(renderer.photos, renderer.thumbs);
+    drawSlide(context, layout, photos, pixelWidth / layout.width);
+  }, [layout, renderer.photos, renderer.thumbs, renderer.version, cssWidth, tier]);
 
   // The canvas always sits in the same wrapper, so turning the crop on or off never replaces the drawn canvas.
   return (

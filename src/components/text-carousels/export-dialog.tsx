@@ -1,24 +1,29 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, Info, Share2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Download, EyeOff, Info, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { fileStem, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
+import { archiveName, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
 import { layoutSlide, type SlidePosition } from "@/lib/text-carousels/layout";
 import { CAPTION_MAX, SLIDE_WIDTH, slideHeight, slidePhoto, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
+import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked, type SlideScope } from "@/lib/text-carousels/photo-edits";
 import { zipStore } from "@/lib/text-carousels/zip";
+import { cn } from "@/lib/utils";
+import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
 import { Choice } from "./style-controls";
 import { warningText } from "./slide-issues";
 import { slidePositions } from "./slide-strip";
 import type { StudioRenderer } from "./use-studio-renderer";
 
 type Strings = (typeof textCarousels)["en"];
-export type ExportScope = "all" | "selected" | "current";
+export type ExportScope = SlideScope;
 const TYPE_KEY = "ods.text-carousels.export-type";
+/** Width of a slide in the picker, in CSS pixels. */
+const PICK_WIDTH = 56;
 
 export function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -45,21 +50,32 @@ function savedType(): ExportType {
 }
 
 type Issue = { level: "error" | "info"; text: string; slideId?: string };
+type Action = "download" | "share" | "copy";
+/** Why no picture came out; `again` is the action "Try again" repeats. */
+type Failure = { text: string; again: Action | null };
 
-/** What to fix before posting: slides that overflow or are empty, a slide left without a photo, caption limits. */
-function checkDeck(deck: Deck, slides: Slide[], renderer: StudioRenderer, t: Strings): Issue[] {
+/**
+ * What to fix before posting: a photo that did not load, slides that overflow or are empty, a slide left without
+ * a photo, caption limits. A slide carries the number it has in the strip, the pager and Find (hidden slides
+ * counted), so "Slide 4" is the fourth thumbnail.
+ */
+export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady" | "failedPhotos">, t: Strings): Issue[] {
   const issues: Issue[] = [];
   const positions = slidePositions(deck);
+  const numbers = slideNumbers(deck);
   const withPhoto = deck.slides.filter((slide) => !slide.hidden && slidePhoto(deck, slide)).length;
-  if (renderer.measureFor && renderer.fontsReady(deck)) {
-    for (const slide of slides) {
-      const number = (positions.get(slide.id)?.index ?? deck.slides.indexOf(slide)) + 1;
-      const layout = layoutSlide(slide, deck, renderer.measureFor, positions.get(slide.id));
-      for (const warning of layout.warnings) {
-        issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
-      }
-      if (withPhoto > 0 && !slidePhoto(deck, slide)) issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto), slideId: slide.id });
+  // Text is measured only once its faces are in; a missing photo is known without them.
+  const measureFor = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
+  for (const slide of slides) {
+    const number = numbers.get(slide.id) ?? 0;
+    const photo = slidePhoto(deck, slide);
+    if (photo && renderer.failedPhotos.has(photoKey(photo))) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.exporter.photoFailed), slideId: slide.id });
+    if (!measureFor) continue;
+    const layout = layoutSlide(slide, deck, measureFor, positions.get(slide.id));
+    for (const warning of layout.warnings) {
+      issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
     }
+    if (withPhoto > 0 && !photo) issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto), slideId: slide.id });
   }
   if (deck.caption.length > CAPTION_MAX) issues.push({ level: "error", text: t.exporter.captionLong });
   else if (deck.caption.length > THREADS_CAPTION_MAX) issues.push({ level: "info", text: t.exporter.captionThreads });
@@ -67,10 +83,52 @@ function checkDeck(deck: Deck, slides: Slide[], renderer: StudioRenderer, t: Str
   return issues;
 }
 
+/** One slide of the download dialog's picker: a small picture that ticks or unticks the slide. */
+function PickThumb({ slide, deck, renderer, position, number, picked, tabStop, onToggle, onFocus, t }: {
+  slide: Slide;
+  deck: Deck;
+  renderer: StudioRenderer;
+  position: SlidePosition | undefined;
+  /** The slide's number in the strip. */
+  number: number;
+  picked: boolean;
+  /** Whether Tab stops here; the arrow keys reach the other slides. */
+  tabStop: boolean;
+  onToggle: () => void;
+  onFocus: () => void;
+  t: Strings;
+}) {
+  const layout = useSlideLayout(slide, deck, renderer, position);
+  const hidden = Boolean(slide.hidden);
+  return (
+    <button
+      type="button"
+      aria-pressed={picked}
+      aria-label={hidden ? t.exporter.pickHidden(number) : t.exporter.pickSlide(number)}
+      disabled={hidden}
+      tabIndex={tabStop ? 0 : -1}
+      onClick={onToggle}
+      onFocus={onFocus}
+      className={cn("relative block rounded-md border-2 p-0.5 focus-ring disabled:cursor-not-allowed", picked ? "border-primary" : "border-border hover:border-border-strong", hidden && "opacity-50")}
+    >
+      <CarouselCanvas layout={layout} renderer={renderer} label="" width={PICK_WIDTH} format={deck.format} decorative tier="thumb" />
+      <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 flex items-center rounded bg-surface-elevated/90 px-1 text-[10px] font-medium tabular-nums text-foreground">
+        {hidden ? <EyeOff className="size-3" /> : number}
+      </span>
+      {picked && (
+        <span aria-hidden="true" className="pointer-events-none absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <Check className="size-3" strokeWidth={3} />
+        </span>
+      )}
+    </button>
+  );
+}
+
 /**
  * Downloads the whole carousel, the ticked slides or the slide being edited, as PNG or JPG; one slide comes as a
- * picture, several as a ZIP with the files numbered in posting order. Lists what to fix before posting; a slide's
- * line opens that slide. Mounted afresh each time it opens, so it starts from `initialScope`.
+ * picture, several as a ZIP with the files numbered in posting order. The three buttons are quick choices; the
+ * small pictures under them tick single slides. Lists what to fix before posting; a slide's line opens that
+ * slide. Mounted afresh each time it opens, so it starts from `initialScope`.
  */
 export function ExportDialog({ open, onOpenChange, deck, name, activeId, selected, renderer, initialScope, onJump, t }: {
   open: boolean;
@@ -85,27 +143,64 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   t: Strings;
 }) {
   const e = t.exporter;
-  const [scope, setScope] = useState<ExportScope>(initialScope);
+  // The three buttons fill `picked`; ticking a thumbnail by hand leaves no button pressed.
+  const [scope, setScope] = useState<ExportScope | "custom">(initialScope);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(scopeSlideIds(deck, initialScope, activeId, selected)));
+  /** The slide of the picker that Tab stops at: the one focused last. */
+  const [cursor, setCursor] = useState<string | null>(null);
   const [type, setType] = useState<ExportType>(savedType);
   const [withCaption, setWithCaption] = useState(true);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [error, setError] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [copied, setCopied] = useState(false);
+  /** Pictures drawn for sharing and what they were drawn from; they are offered only while that still holds. */
+  const [shareable, setShareable] = useState<{ key: string; files: File[] } | null>(null);
+  const shareButton = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
 
-  const visible = deck.slides.filter((slide) => !slide.hidden);
-  const chosen = useMemo(() => {
-    if (scope === "current") return deck.slides.filter((slide) => slide.id === activeId);
-    if (scope === "selected") return visible.filter((slide) => selected.has(slide.id));
-    return visible;
-  }, [scope, deck.slides, activeId, selected, visible]);
-  const hiddenCount = scope === "current" ? 0 : (scope === "all" ? deck.slides : deck.slides.filter((slide) => selected.has(slide.id))).filter((slide) => slide.hidden).length;
+  // Kept between renders, so the chosen slides and their check are not worked out again on every progress tick.
+  const visible = useMemo(() => deck.slides.filter((slide) => !slide.hidden), [deck.slides]);
+  const chosen = useMemo(() => deck.slides.filter((slide) => picked.has(slide.id)), [deck.slides, picked]);
+  const positions = useMemo(() => slidePositions(deck), [deck]);
+  const hiddenCount = deck.slides.filter((slide) => slide.hidden && (scope === "all" || (scope === "selected" && selected.has(slide.id)))).length;
+  const chooseScope = (next: ExportScope) => {
+    setScope(next);
+    setPicked(new Set(scopeSlideIds(deck, next, activeId, selected)));
+  };
+  const toggle = (slideId: string) => {
+    setScope("custom");
+    setPicked((current) => togglePicked(deck, current, slideId));
+  };
+  // The picker is one stop for Tab, however many slides it holds; the arrow keys, Home and End move inside it.
+  const tabStop = visible.some((slide) => slide.id === cursor) ? cursor : visible[0]?.id;
+  const onPickKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!step && event.key !== "Home" && event.key !== "End") return;
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+    const at = buttons.findIndex((button) => button === document.activeElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const to = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : Math.min(buttons.length - 1, Math.max(0, at + step));
+    buttons[to].focus();
+  };
   const issues = useMemo(() => (open ? checkDeck(deck, chosen, renderer, t) : []), [open, deck, chosen, renderer, t]);
   const blocking = issues.some((issue) => issue.level === "error");
+  // A photo that did not load cannot be downloaded "anyway": the press tries the photo again and stops if it fails.
+  const photoStuck = chosen.some((slide) => {
+    const photo = slidePhoto(deck, slide);
+    return photo !== null && renderer.failedPhotos.has(photoKey(photo));
+  });
   const caption = deck.caption.trim();
   const zipped = chosen.length > 1 || (withCaption && caption.length > 0 && chosen.length > 0 && scope !== "current");
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function" && typeof File !== "undefined" && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] });
   const canCopy = typeof window !== "undefined" && "ClipboardItem" in window && typeof navigator.clipboard?.write === "function";
+  const shareKey = `${type}:${chosen.map((slide) => slide.id).join(",")}`;
+  const readyToShare = shareable?.key === shareKey ? shareable.files : null;
+
+  // The second press of sharing is one key away: the button that hands the pictures over takes the focus.
+  useEffect(() => {
+    if (shareable) shareButton.current?.focus();
+  }, [shareable]);
 
   const chooseType = (next: ExportType) => {
     setType(next);
@@ -116,17 +211,27 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     }
   };
 
-  /** Draws the chosen slides at full size, one at a time, so the progress shows and Stop works between slides. */
-  const render = async (as: ExportType): Promise<Array<{ name: string; blob: Blob }> | null> => {
+  /**
+   * Draws the chosen slides at full size, one at a time, so the progress shows and Stop works between slides.
+   * Stops before drawing when a photo did not load: a slide never comes out with the dark ground in its place.
+   */
+  const render = async (as: ExportType, action: Action): Promise<Array<{ name: string; blob: Blob }> | null> => {
     const measureFor = renderer.measureFor;
     if (!measureFor || !chosen.length) return null;
     cancelled.current = false;
-    setError(false);
+    setFailure(null);
+    setCopied(false);
     setProgress({ done: 0, total: chosen.length });
     try {
       await renderer.ensureFonts(deck);
-      await renderer.ensure(chosen.map((slide) => slidePhoto(deck, slide)));
-      const positions = slidePositions(deck);
+      // The owner asked for the pictures, so a photo that failed a moment ago is tried again at once.
+      await (renderer.retry ?? renderer.ensure)(chosen.map((slide) => slidePhoto(deck, slide)));
+      const missing = slidesMissingPhoto(deck, chosen, renderer.photos);
+      if (missing.length) {
+        const numbers = slideNumbers(deck);
+        setFailure({ text: e.photosMissing(missing.map((slide) => numbers.get(slide.id) ?? 0)), again: action });
+        return null;
+      }
       const files: Array<{ name: string; blob: Blob }> = [];
       for (const slide of chosen) {
         if (cancelled.current) return null;
@@ -139,7 +244,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
       }
       return files;
     } catch {
-      setError(true);
+      setFailure({ text: t.editor.exportFailed, again: null });
       return null;
     } finally {
       setProgress(null);
@@ -147,7 +252,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   };
 
   const download = async () => {
-    const files = await render(type);
+    const files = await render(type, "download");
     if (!files) return;
     if (!zipped) {
       downloadBlob(files[0].blob, files[0].name);
@@ -156,30 +261,55 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     }
     const entries = await Promise.all(files.map(async (file) => ({ name: file.name, data: new Uint8Array(await file.blob.arrayBuffer()) })));
     if (withCaption && caption) entries.push({ name: e.captionFile, data: new TextEncoder().encode(`${deck.caption}\n`) });
-    const suffix = scope === "all" ? "" : scope === "selected" ? `-${chosen.length}` : "";
-    downloadBlob(new Blob([zipStore(entries) as BlobPart], { type: "application/zip" }), `${fileStem(name)}${suffix}.zip`);
+    downloadBlob(new Blob([zipStore(entries) as BlobPart], { type: "application/zip" }), archiveName(name, files.length, holdsEveryVisible(deck, picked)));
     onOpenChange(false);
   };
 
-  const share = async () => {
-    const files = await render(type);
+  /**
+   * Sharing takes two presses. A browser opens its share sheet only straight from a click, and drawing the slides
+   * takes longer than a click lasts: the first press draws the pictures, the second one hands them over.
+   */
+  const prepareShare = async () => {
+    const key = shareKey;
+    const files = await render(type, "share");
     if (!files) return;
-    try {
-      await navigator.share({ files: files.map((file) => new File([file.blob], file.name, { type: type === "jpeg" ? "image/jpeg" : "image/png" })) });
-    } catch (failure) {
-      if (!(failure instanceof DOMException && failure.name === "AbortError")) setError(true);
-    }
+    setShareable({ key, files: files.map((file) => new File([file.blob], file.name, { type: type === "jpeg" ? "image/jpeg" : "image/png" })) });
+  };
+  const share = () => {
+    if (!readyToShare) return;
+    setFailure(null);
+    navigator.share({ files: readyToShare }).catch((reason: unknown) => {
+      // Closing the share sheet without sharing is not a failure.
+      if (!(reason instanceof DOMException && reason.name === "AbortError")) setFailure({ text: t.editor.exportFailed, again: null });
+    });
   };
 
-  const copy = async () => {
-    const files = await render("png");
-    if (!files?.[0]) return;
+  /**
+   * The clipboard item is made inside the click and holds a promise of the picture: Safari refuses a clipboard
+   * write that starts after an await.
+   */
+  const copy = () => {
+    let drawn = false;
+    const picture = render("png", "copy").then((files) => {
+      if (!files?.[0]) throw new Error("no-picture");
+      drawn = true;
+      return files[0].blob;
+    });
+    // A stop or a missing photo is reported by `render` itself.
+    picture.catch(() => undefined);
+    let written: Promise<void>;
     try {
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": files[0].blob })]);
-      setCopied(true);
+      written = navigator.clipboard.write([new ClipboardItem({ "image/png": picture })]);
     } catch {
-      setError(true);
+      // A browser whose clipboard item takes only a finished picture.
+      written = picture.then((blob) => navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]));
     }
+    written.then(() => setCopied(true), () => { if (drawn) setFailure({ text: t.editor.exportFailed, again: null }); });
+  };
+  const run = (action: Action) => {
+    if (action === "download") void download();
+    else if (action === "share") void prepareShare();
+    else copy();
   };
 
   const busy = progress !== null;
@@ -203,10 +333,27 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
                   variant={scope === option ? "default" : "outline"}
                   aria-pressed={scope === option}
                   disabled={option === "selected" && selected.size === 0}
-                  onClick={() => setScope(option)}
+                  onClick={() => chooseScope(option)}
                 >
                   {option === "all" ? e.all(visible.length) : option === "selected" ? e.selected(visible.filter((slide) => selected.has(slide.id)).length) : e.current}
                 </Button>
+              ))}
+            </div>
+            <div role="toolbar" aria-label={e.pick} className="mt-2 flex flex-wrap gap-1.5" onKeyDown={onPickKey}>
+              {deck.slides.map((slide, index) => (
+                <PickThumb
+                  key={slide.id}
+                  slide={slide}
+                  deck={deck}
+                  renderer={renderer}
+                  position={positions.get(slide.id)}
+                  number={index + 1}
+                  picked={picked.has(slide.id)}
+                  tabStop={slide.id === tabStop}
+                  onToggle={() => toggle(slide.id)}
+                  onFocus={() => setCursor(slide.id)}
+                  t={t}
+                />
               ))}
             </div>
             {hiddenCount > 0 && <p className="mt-1 text-xs text-foreground-muted">{e.hiddenSkipped(hiddenCount)}</p>}
@@ -214,7 +361,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
           <Choice legend={e.type} options={["png", "jpeg"] as const} value={type} labels={e.types} onChange={chooseType} />
           {caption && scope !== "current" && (
             <div className="flex items-center gap-2">
-              <Checkbox id="carousel-export-caption" checked={withCaption} onCheckedChange={(value) => setWithCaption(value === true)} />
+              <Checkbox id="carousel-export-caption" className="size-6" checked={withCaption} onCheckedChange={(value) => setWithCaption(value === true)} />
               <Label htmlFor="carousel-export-caption">{e.caption}</Label>
             </div>
           )}
@@ -243,17 +390,27 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
             <p className="text-xs tabular-nums text-foreground-muted" data-testid="carousel-export-summary">{e.summary(chosen.length, type === "jpeg" ? "JPG" : "PNG", `${SLIDE_WIDTH} × ${slideHeight(deck)}`, zipped)}</p>
           )}
           {progress && <p role="status" className="text-sm tabular-nums text-foreground-muted">{e.progress(Math.min(progress.total, progress.done + 1), progress.total)}</p>}
-          {error && <p role="alert" className="text-sm text-destructive">{t.editor.exportFailed}</p>}
+          {failure && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p role="alert" className="text-sm text-destructive">{failure.text}</p>
+              {failure.again && <Button variant="outline" size="sm" onClick={() => run(failure.again!)}>{e.tryAgain}</Button>}
+            </div>
+          )}
           {copied && <p role="status" className="text-sm text-success">{e.copied}</p>}
+          {readyToShare && !busy && <p role="status" className="text-sm text-foreground-muted">{e.shareHelp}</p>}
         </div>
         <DialogFooter className="flex-wrap gap-2">
           {busy ? (
             <Button variant="outline" onClick={() => { cancelled.current = true; }}>{e.cancel}</Button>
           ) : (
             <>
-              {canCopy && chosen.length === 1 && <Button variant="outline" disabled={!renderer.measureFor} onClick={() => void copy()}><ClipboardCopy aria-hidden="true" />{e.copy}</Button>}
-              {canShare && <Button variant="outline" disabled={!renderer.measureFor || !chosen.length} onClick={() => void share()}><Share2 aria-hidden="true" />{e.share}</Button>}
-              <Button disabled={!renderer.measureFor || !chosen.length} onClick={() => void download()}><Download aria-hidden="true" />{blocking ? e.downloadAnyway : e.download}</Button>
+              {canCopy && chosen.length === 1 && <Button variant="outline" disabled={!renderer.measureFor} onClick={copy}><ClipboardCopy aria-hidden="true" />{e.copy}</Button>}
+              {canShare && (readyToShare ? (
+                <Button ref={shareButton} variant="outline" onClick={share}><Share2 aria-hidden="true" />{e.shareReady(readyToShare.length)}</Button>
+              ) : (
+                <Button variant="outline" disabled={!renderer.measureFor || !chosen.length} onClick={() => void prepareShare()}><Share2 aria-hidden="true" />{e.share}</Button>
+              ))}
+              <Button disabled={!renderer.measureFor || !chosen.length} onClick={() => void download()}><Download aria-hidden="true" />{blocking && !photoStuck ? e.downloadAnyway : e.download}</Button>
             </>
           )}
         </DialogFooter>

@@ -8,13 +8,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { prepareUpload } from "@/lib/text-carousels/canvas";
+import { eachLimited, prepareUpload } from "@/lib/text-carousels/canvas";
 import type { Photo } from "@/lib/text-carousels/model";
 import { pexelsPhoto, type PexelsResult } from "@/lib/text-carousels/pexels";
 import { cn } from "@/lib/utils";
 import type { CarouselStore } from "./use-carousel-store";
 
 type SearchState = { query: string; page: number; photos: PexelsResult[]; hasMore: boolean };
+/** Files shrunk and sent side by side. Each is decoded at full size first, so only a few go at a time. */
+const UPLOADS_AT_ONCE = 3;
 
 /**
  * Adds photos to a carousel: uploads of the owner's own pictures (several at once) and Pexels photos. The dialog
@@ -32,27 +34,39 @@ export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, adde
   const { lang } = useLang();
   const t = textCarousels[lang].photo;
   const file = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
+  /** How many of the picked files are through, while an upload runs. */
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const uploading = progress !== null;
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<SearchState | null>(null);
   const [uploaded, setUploaded] = useState(0);
 
+  /**
+   * Uploads the picked files a few at a time. The photos join the carousel together at the end, in the order
+   * they were picked; a file that fails is counted and the others still go through.
+   */
   const upload = async (chosen: FileList | null) => {
     const files = [...(chosen ?? [])];
     if (!files.length) return;
-    setUploading(true);
     setError(null);
-    const photos: Photo[] = [];
+    setProgress({ done: 0, total: files.length });
     try {
-      for (const item of files) photos.push(await store.upload(carouselId, await prepareUpload(item)));
-    } catch {
-      setError(t.uploadFailed);
-    } finally {
+      const sent = await eachLimited(
+        files,
+        UPLOADS_AT_ONCE,
+        async (item) => store.upload(carouselId, await prepareUpload(item)),
+        () => setProgress((current) => current && { ...current, done: current.done + 1 }),
+      );
+      const photos = sent.filter((photo): photo is Photo => photo !== null);
+      const failed = files.length - photos.length;
+      if (failed) setError(files.length === 1 ? t.uploadFailed : t.uploadSomeFailed(failed));
       if (photos.length) onAdd(photos);
       setUploaded((count) => count + photos.length);
-      setUploading(false);
+    } finally {
+      // Whatever happened, the dialog can be closed again.
+      setProgress(null);
       if (file.current) file.current.value = "";
     }
   };
@@ -72,7 +86,8 @@ export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, adde
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // The dialog stays open while files upload: closed, it could leave a file in storage that no carousel uses.
+    <Dialog open={open} onOpenChange={(next) => { if (!uploading) onOpenChange(next); }}>
       <DialogContent className="max-w-3xl" data-testid="carousel-photo-dialog">
         <DialogHeader>
           <DialogTitle>{t.dialogTitle}</DialogTitle>
@@ -82,7 +97,7 @@ export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, adde
           <div>
             <input ref={file} type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => void upload(event.target.files)} />
             <Button variant="outline" onClick={() => file.current?.click()} disabled={uploading}>
-              <ImageUp aria-hidden="true" />{uploading ? t.uploading : t.upload}
+              <ImageUp aria-hidden="true" />{progress ? (progress.total > 1 ? t.uploadingCount(progress.done, progress.total) : t.uploading) : t.upload}
             </Button>
             {uploaded > 0 && <p role="status" className="mt-1 text-xs text-foreground-muted">{t.uploadedCount(uploaded)}</p>}
           </div>
@@ -140,7 +155,7 @@ export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, adde
           )}
         </div>
         <DialogFooter>
-          <Button onClick={() => onOpenChange(false)}>{t.done}</Button>
+          <Button disabled={uploading} onClick={() => onOpenChange(false)}>{t.done}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

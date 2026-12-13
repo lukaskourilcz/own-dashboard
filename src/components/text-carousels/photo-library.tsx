@@ -60,10 +60,18 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
   const [chosenKey, setChosenKey] = useState<string | null>(null);
   const chosen = deck.library.find((photo) => photoKey(photo) === chosenKey) ?? deck.library.find((photo) => samePhoto(photo, current)) ?? deck.library[0] ?? null;
   const { ensure } = renderer;
+  const [retrying, setRetrying] = useState(false);
 
+  // The tiles are small, so small copies do: up to 40 photos at full size would take hundreds of megabytes.
   useEffect(() => {
-    void ensure(deck.library);
+    void ensure(deck.library, "thumb");
   }, [deck.library, ensure]);
+
+  /** Loads a photo that failed again, now, without waiting until it is due for another try. */
+  const retryPhoto = (photo: Photo) => {
+    setRetrying(true);
+    void (renderer.retry ?? ensure)([photo]).finally(() => setRetrying(false));
+  };
 
   const add = (photos: Photo[]) => {
     onUploaded(photos);
@@ -103,7 +111,7 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
                     onClick={() => setChosenKey(key)}
                     className={cn("relative block w-full rounded-md border-2 p-0.5 text-left focus-ring", isChosen ? "border-primary" : "border-transparent hover:border-border-strong")}
                   >
-                    <PhotoThumb image={renderer.photos.get(key)} className={cn(photo.gray && "grayscale")} />
+                    <PhotoThumb image={renderer.thumbs?.get(key) ?? renderer.photos.get(key)} className={cn(photo.gray && "grayscale")} />
                     {samePhoto(deck.photo, photo) && <span className="absolute left-1 top-1 rounded bg-surface-elevated/90 px-1 text-[10px] font-medium text-foreground">{l.main}</span>}
                     <span className="mt-0.5 block truncate text-[11px] tabular-nums text-foreground-muted">{l.usage(count)}</span>
                   </button>
@@ -146,7 +154,12 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
           labels={{ inherit: l.inherit, own: l.own, none: l.none }}
           onChange={(next) => onChange((value) => (next === "inherit" ? inheritPhoto(value, [slide.id]) : next === "none" ? clearPhoto(value, [slide.id]) : value))}
         />
-        {current && renderer.failedPhotos.has(photoKey(current)) && <p role="alert" className="text-xs text-destructive">{t.photo.loadFailed}</p>}
+        {current && renderer.failedPhotos.has(photoKey(current)) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p role="alert" className="text-xs text-destructive">{t.photo.loadFailed}</p>
+            <Button variant="outline" size="sm" disabled={retrying} onClick={() => retryPhoto(current)}>{t.photo.tryAgain}</Button>
+          </div>
+        )}
         {current && (
           <fieldset className="space-y-3">
             <legend className="text-xs font-medium text-foreground-muted">{l.adjust}</legend>

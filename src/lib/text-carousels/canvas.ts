@@ -65,16 +65,42 @@ export function pexelsSized(src: string, width: number): string {
   return `${src}?auto=compress&cs=tinysrgb&w=${width}`;
 }
 
-/** Loads a photo so a canvas can draw it without being tainted: uploads as blobs, Pexels with CORS. */
-export async function loadPhoto(photo: Photo, download: (path: string) => Promise<Blob>): Promise<PhotoImage> {
-  if (photo.kind === "upload") return createImageBitmap(await download(photo.path));
+/**
+ * How large a photo is loaded. "full" is what the preview and the download draw. "thumb" is a small copy for
+ * thumbnails: a 2,000 × 3,000 px photo takes about 24 MB once decoded, a 400 px wide copy under 1 MB.
+ */
+export type PhotoTier = "full" | "thumb";
+/** Width a Pexels photo is asked for at full size, in pixels. An upload is decoded at the size it was stored. */
+export const FULL_WIDTH = 2000;
+/** Width of a small copy, in pixels: twice the widest thumbnail (168 px) with room to spare. */
+export const THUMB_WIDTH = 400;
+
+/**
+ * Loads a photo so a canvas can draw it without being tainted: uploads as blobs, Pexels with CORS. The full size
+ * is loaded the same way whether or not small copies are in use, so a download is drawn from the same pixels.
+ */
+export async function loadPhoto(photo: Photo, download: (path: string) => Promise<Blob>, tier: PhotoTier = "full"): Promise<PhotoImage> {
+  if (photo.kind === "upload") {
+    const blob = await download(photo.path);
+    if (tier === "full") return createImageBitmap(blob);
+    // A browser that cannot shrink while decoding gives the photo at its own size instead.
+    return createImageBitmap(blob, { resizeWidth: THUMB_WIDTH, resizeQuality: "high" }).catch(() => createImageBitmap(blob));
+  }
   const image = new Image();
   image.crossOrigin = "anonymous";
   image.referrerPolicy = "no-referrer";
   image.decoding = "async";
-  image.src = pexelsSized(photo.src, 2000);
+  image.src = pexelsSized(photo.src, tier === "full" ? FULL_WIDTH : THUMB_WIDTH);
   await image.decode();
   return image;
+}
+
+/** Where a canvas finds a decoded photo by its key; a Map of photos is one. */
+export type PhotoSource = { get(key: string): PhotoImage | undefined };
+
+/** Looks in `first`, then in `second`: a canvas draws the other size of a photo while its own is not loaded. */
+export function eitherPhoto(first: PhotoSource, second?: PhotoSource): PhotoSource {
+  return second ? { get: (key) => first.get(key) ?? second.get(key) } : first;
 }
 
 function imageSize(image: PhotoImage): { width: number; height: number } {
@@ -108,7 +134,7 @@ function drawPhoto(context: CanvasRenderingContext2D, image: PhotoImage, photo: 
   }
 }
 
-export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout, photos: ReadonlyMap<string, PhotoImage>, scale = 1) {
+export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout, photos: PhotoSource, scale = 1) {
   context.save();
   context.setTransform(scale, 0, 0, scale, 0, 0);
   context.imageSmoothingEnabled = true;
@@ -164,7 +190,10 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
 
 export type ExportType = "png" | "jpeg";
 
-/** One slide at full size as a picture file, drawn by the same code as the preview. */
+/**
+ * One slide at full size as a picture file, drawn by the same code as the preview. `photos` must be the photos
+ * at full size: a small copy drawn here would come out soft.
+ */
 export function renderSlideBlob(slide: Slide, deck: Deck, measureFor: MeasureFor, photos: ReadonlyMap<string, PhotoImage>, position?: SlidePosition, type: ExportType = "png"): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = SLIDE_WIDTH;
@@ -184,6 +213,34 @@ export function fileStem(title: string): string {
 
 export function slideFileName(title: string, index: number, type: ExportType = "png"): string {
   return `${fileStem(title)}-${String(index + 1).padStart(2, "0")}.${type === "jpeg" ? "jpg" : "png"}`;
+}
+
+/** The ZIP of a download: the title alone for the whole carousel, with the number of pictures for a part of it. */
+export function archiveName(title: string, pictures: number, whole: boolean): string {
+  return `${fileStem(title)}${whole ? "" : `-${pictures}`}.zip`;
+}
+
+/**
+ * Runs a task over every item, at most `limit` at a time. The results keep the order of the items; an item whose
+ * task failed gives null and the others still run. `settled` is called after each item, for a progress count.
+ */
+export async function eachLimited<T, R>(items: ReadonlyArray<T>, limit: number, task: (item: T) => Promise<R>, settled?: () => void): Promise<Array<R | null>> {
+  const results: Array<R | null> = items.map(() => null);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = await task(items[index]);
+      } catch {
+        // Stays null: one item that fails does not stop the others.
+      }
+      settled?.();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+  return results;
 }
 
 /** Shrinks a picture to at most 2,400 px on its longer side and re-encodes it as JPEG before upload. */
