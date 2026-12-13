@@ -114,8 +114,9 @@ function lookOf(sourceDeck: Deck | null, format: Format, size: number) {
 }
 
 /**
- * Pasting a story: the text first, then the cover's title and subtitle, the look and an optional name for the
- * list. Beside the form (under the story on a narrow screen) the split is shown before the carousel exists.
+ * Pasting a story: the number of slides and the text first, then the cover's title and subtitle, the look and an
+ * optional name for the list. Beside the form (under the story on a narrow screen) the split is shown before the
+ * carousel exists.
  */
 export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreated, initialText }: {
   open: boolean;

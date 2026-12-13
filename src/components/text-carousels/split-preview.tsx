@@ -56,8 +56,9 @@ function statusText(state: SplitState, t: Strings): string {
 
 /**
  * How the pasted story splits, shown while it is still in the dialog: the slide count and text size, a warning
- * when the text had to shrink, was cut or could not have the chosen number of slides, and the text of every slide. From the `lg` breakpoint it fills the
- * column beside the form and its list scrolls; below it the list opens with a button.
+ * when the text had to shrink, was cut or could not have the chosen number of slides, and the text of every
+ * slide. From the `lg` breakpoint it fills the column beside the form and its list scrolls; below it the list
+ * opens with a button.
  */
 export function SplitPreview({ state, t, className }: { state: SplitState; t: Strings; className?: string }) {
   const id = useId();
