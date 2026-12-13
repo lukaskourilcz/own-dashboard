@@ -280,6 +280,21 @@ describe("Dev jobs offers not applied for", () => {
     expect(third.querySelectorAll("button")).toHaveLength(3);
   });
 
+  it("returns focus to Mark as applied when the dialog closes without a save", async () => {
+    render(<OfferList offers={[EXAMPLE, LUMEN]} status={READY} onRetry={() => undefined} setSavedPositions={() => undefined} setApplications={() => undefined} />);
+    for (const close of ["Cancel", "Escape"]) {
+      const opener = button(rows()[1], "Mark as applied: AI Product Engineer")!;
+      opener.focus();
+      act(() => opener.click());
+      await until(() => !!dialog());
+      if (close === "Cancel") act(() => button(dialog()!, "Cancel")!.click());
+      else act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await until(() => !dialog());
+      await settle();
+      expect(document.activeElement, close).toBe(opener);
+    }
+  });
+
   it("keeps the offer when dismissing fails", async () => {
     function Harness() {
       const [saved, setSaved] = useState<SavedJobPosition[]>([EXAMPLE]);
@@ -513,6 +528,18 @@ describe("Sent applications", () => {
     act(() => button(container, "Update Web Engineer")!.click());
     await until(() => !!dialog()?.textContent?.includes("Sent "));
     expect(dialog()?.textContent).toContain(`Sent ${formatOfferDate("2026-11-10", "en")}`);
+  });
+
+  it("returns focus to Update when the dialog closes without a delete", async () => {
+    render(<SentApplications applications={sent} setApplications={() => undefined} status={READY} previewEvents={[]} />);
+    const opener = button(container, "Update Web Engineer")!;
+    opener.focus();
+    act(() => opener.click());
+    await until(() => !!dialog());
+    act(() => button(dialog()!, "Cancel")!.click());
+    await until(() => !dialog());
+    await settle();
+    expect(document.activeElement).toBe(opener);
   });
 
   it("says when nothing was sent yet", () => {

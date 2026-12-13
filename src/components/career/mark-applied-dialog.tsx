@@ -75,6 +75,8 @@ export function MarkAppliedDialog({
   const [attempted, setAttempted] = useState(false);
   // A ref, not state: the dialog unmounts in the same render that would show a saved state.
   const saved = useRef(false);
+  // The dialog has no Radix trigger to return focus to, so it remembers the button that opened it.
+  const [opener] = useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
 
   const dateInvalid = !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today;
   const linkInvalid = letter === "drive" && (!link.trim() || !isGoogleLetterUrl(link.trim()));
@@ -148,8 +150,9 @@ export function MarkAppliedDialog({
       <DialogContent
         className="max-w-lg"
         onCloseAutoFocus={(event) => {
+          event.preventDefault();
           // The row is gone after a save; the list moves focus to the next offer instead of the lost button.
-          if (saved.current) event.preventDefault();
+          if (!saved.current && opener?.isConnected) opener.focus();
         }}
       >
         <DialogHeader>

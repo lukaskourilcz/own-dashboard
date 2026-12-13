@@ -45,6 +45,8 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
   const [contactEmail, setContactEmail] = useState(app.contact_email ?? "");
   const [contactFailed, setContactFailed] = useState(false);
   const deleted = useRef(false);
+  // The dialog has no Radix trigger to return focus to, so it remembers the button that opened it.
+  const [opener] = useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
   const today = new Date().toLocaleDateString("en-CA", {timeZone:"Europe/Prague"});
   // One application's history, read when the dialog opens: newest first, at most 100 events.
   const history = useQuery({
@@ -125,9 +127,9 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
   }
   return <Dialog open onOpenChange={open => !open && !busy && onClose()}><DialogContent className="max-w-xl"
     onCloseAutoFocus={event => {
-      if (!deleted.current) return;
       event.preventDefault();
-      onDeleted?.();
+      if (deleted.current) onDeleted?.();
+      else if (opener?.isConnected) opener.focus();
     }}>
     <DialogTitle>{d.progressTitle}</DialogTitle>
     <DialogDescription className="text-sm break-words">{[app.company, app.title].filter(Boolean).join(" · ")}</DialogDescription>
