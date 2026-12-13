@@ -116,6 +116,28 @@ describe("Czech typesetting of a whole story", () => {
     expect(measureText(text, "left").split).toEqual([]);
   });
 
+  it("does not hold the preposition s to the number before it", () => {
+    // Read as seconds, "2019 s" was a tie: with "v roce" and "kamarády" four words made one block and the line
+    // before it was too loose to justify.
+    const sentences = [
+      "Poprvé jsme tu trasu šli na podzim v roce 2019 s kamarády z vysoké školy a tehdy pršelo celý den.",
+      "Na start jsme dorazili až v 6 s batohy plnými jídla a s mapou, kterou nikdo neuměl číst.",
+      "Z chaty jsme vyšli ve 20:15 s čelovkami na hlavě a s termoskou horkého čaje.",
+      "Naposledy jsme tu byli na jaře 2021 s dětmi a tehdy ležel na hřebeni ještě sníh.",
+    ];
+    const first = setBody(`Vyšli jsme brzy. ${sentences[0]}`, 31, metricsMeasureFor, DEFAULT_TEXT_STYLE).paragraphs[0];
+    expect(first[0].justified).toBe(true);
+    // The four sentences behind five openings at nine sizes: 180 paragraphs, 396 lines.
+    const stats = measureText(OPENINGS.flatMap((opening) => sentences.map((sentence) => opening + sentence)).join("\n\n"), "justify");
+    // Before: 16 lines too loose to justify, 30 very loose ones, 84 loose ones and 4 that ended in a preposition.
+    expect(stats.ragged).toBe(0);
+    expect(stats.veryLoose).toBeLessThanOrEqual(16);
+    expect(stats.loose).toBeLessThanOrEqual(68);
+    expect(stats.prepositions).toBe(0);
+    // The price: 6 paragraphs end in a line of one word, 3 before.
+    expect(stats.orphans).toBeLessThanOrEqual(6);
+  });
+
   it("stretches the space of a tie like any other space of a justified line", () => {
     const set = setBody(STORY.split("\n")[0], 36, metricsMeasureFor, { ...DEFAULT_TEXT_STYLE, align: "justify" });
     const line = set.paragraphs[0].find((candidate) => candidate.justified && candidate.words.some((word, index) => index < candidate.words.length - 1 && isOneLetterWord(word.text)));

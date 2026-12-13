@@ -91,6 +91,16 @@ describe("Czech bonds between words", () => {
     expect(bondAfter("5", "LIDÍ")).toBe("free");
     expect(bondAfter("100", "KRÁT")).toBe("free");
   });
+  it("reads s after a number as the preposition unless the number or the punctuation says seconds", () => {
+    // v roce 2019 s kamarády, ve 20:15 s čelovkami, přišlo jich 5 s dětmi
+    for (const number of ["2019", "20:15", "5", "6"]) expect(bondAfter(number, "s"), number).toBe("free");
+    // A decimal number is a measured time, and "s." or "s," closes a clause, which a preposition never does.
+    expect(bondAfter("9,58", "s")).toBe("tie");
+    expect(bondAfter("12", "s.")).toBe("tie");
+    expect(bondAfter("12", "s,")).toBe("tie");
+    expect(bondAfter("12", "ms")).toBe("tie");
+  });
+
 
 
 

@@ -243,8 +243,11 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
       return counted(nextBare, nextCore) ? "strong" : "free";
     }
     if (/[.,:]$/u.test(first)) return "free";
+    // v roce 2019 s kamarády: a bare "s" after a whole number is the preposition far more often than seconds.
+    // A decimal (9,58 s) and a closed clause (12 s.) are seconds.
+    const preposition = nextBare === "s" && !/,\d/u.test(first);
     // 100 Kč, 5 km; a footnote star after the unit does not hide it, nor does what the price is for (299 Kč/měsíc).
-    if (UNITS.has(nextNoStop.replace(/\*+$/u, "")) || UNITS.has(nextCore.replace(/\*+$/u, "")) || UNITS.has(nextCore.split("/")[0])) return "tie";
+    if (!preposition && (UNITS.has(nextNoStop.replace(/\*+$/u, "")) || UNITS.has(nextCore.replace(/\*+$/u, "")) || UNITS.has(nextCore.split("/")[0]))) return "tie";
     // A title set in capitals: 5 KM, 100 KČ.
     if (/^\p{Lu}{2,}$/u.test(nextCore) && UPPER_UNITS.has(nextCore)) return "tie";
     // 500 lidí, 365 dní. A lone year is followed by anything ("v roce 2024 jsme"), so it holds less; so does a
