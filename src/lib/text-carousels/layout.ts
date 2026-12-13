@@ -6,6 +6,7 @@ import {
   BODY_SIZE_MIN,
   coverStyle,
   DEFAULT_TEXT_STYLE,
+  INVISIBLE_CHARACTERS,
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
   slideHeight,
@@ -534,11 +535,12 @@ type LogoRows = { size: number; rows: LogoBox[][]; fits: boolean };
 
 /**
  * A heading or a line in capitals: on one line from `max` down to `one`, else on two lines from `max` down to
- * `min`. Text that still does not fit keeps its first two lines and `fits` is false. Null for no text.
+ * `min`. Text that still does not fit keeps its first two lines and `fits` is false. Null for no text, and for text
+ * of invisible characters only, which would take room and show nothing.
  */
 function fitClosingText(text: string, font: Omit<FontSpec, "size">, sizes: { max: number; one: number; min: number }, lineHeight: number, measureFor: MeasureFor): ClosingText | null {
   const typed = text.trim();
-  if (!typed) return null;
+  if (!typed.replace(INVISIBLE_CHARACTERS, "").trim()) return null;
   const one = fitLines(typed, true, font, sizes.max, sizes.one, CLOSING.step, 1, CLOSING.width, measureFor);
   const fitted = one.fits ? one : fitLines(typed, true, font, sizes.max, sizes.min, CLOSING.step, 2, CLOSING.width, measureFor);
   const lines = fitted.lines.slice(0, 2);

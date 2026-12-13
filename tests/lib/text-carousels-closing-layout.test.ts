@@ -389,6 +389,17 @@ describe("the closing slide's layout in every format and state", () => {
   it("lays out the same slide the same way every time", () => {
     for (const [name, slide] of STATES) expect(lay(slide), name).toEqual(lay(structuredClone(slide)));
   });
+
+  it("treats a heading or a line of invisible characters as empty", () => {
+    // Zero-width space, soft hyphen and word joiner survive trim() but show nothing.
+    for (const blank of ["\u200B", "\u00AD", "\u200B\u2060", " \uFEFF "]) {
+      for (const format of FORMATS) {
+        const label = `${format} ${JSON.stringify(blank)}`;
+        expect(lay(closing({ heading: blank }), format), label).toEqual(lay(closing({ heading: "" }), format));
+        expect(lay(closing({ caption: blank }), format), label).toEqual(lay(closing({ caption: "" }), format));
+      }
+    }
+  });
 });
 
 /** The colour painted at a point by the ground, the gradients and every see-through rect drawn before `until`. */
