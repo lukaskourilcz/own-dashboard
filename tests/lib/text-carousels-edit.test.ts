@@ -592,6 +592,74 @@ describe("pasting into a slide", () => {
     expect(result.caret).toEqual({ slideId: texts(result.deck)[1].id, offset: "Třetí část.".length });
   });
 
+  it("puts the caret right after a paste that brought headings or forced breaks", () => {
+    const deck = make("Začátek příběhu o vlaku. Konec příběhu o lese.");
+    const [slide] = texts(deck);
+    const at = slide.body.indexOf(" Konec");
+    /** The text from the caret to the end of its slide. */
+    const afterCaret = (text: string) => {
+      const result = paste(deck, slide.id, at, at, text);
+      return { added: result.added, after: texts(result.deck).find((item) => item.id === result.caret.slideId)?.body.slice(result.caret.offset) };
+    };
+    // Before, the three dashes of every break were counted as text: the caret stood 3, 3 and 6 characters too far.
+    expect(afterCaret(" Nový odstavec o řece.\n\n# Druhá část")).toEqual({ added: 1, after: " Konec příběhu o lese." });
+    expect(afterCaret(" Nový odstavec o řece.\n---\nDruhá část.")).toEqual({ added: 1, after: " Konec příběhu o lese." });
+    expect(afterCaret(" Nový odstavec o řece.\n---\nDruhá část.\n---\nTřetí část.")).toEqual({ added: 2, after: " Konec příběhu o lese." });
+  });
+
+  it("puts the caret after an emoji, an escaped mark and the closing marks of a paste that flows on", () => {
+    const deck = make("Začátek příběhu o vlaku. Konec příběhu o lese.");
+    const [slide] = texts(deck);
+    const at = slide.body.indexOf(" Konec");
+    const afterCaret = (text: string) => {
+      const result = paste(deck, slide.id, at, at, text);
+      expect(result.added).toBeGreaterThan(0);
+      return texts(result.deck).find((item) => item.id === result.caret.slideId)?.body.slice(result.caret.offset);
+    };
+    // Before, the caret stood between the two halves of the emoji.
+    expect(afterCaret(` ${paragraph(1, 40)} Bylo to krásné ráno \u{1F642}`)).toBe(" Konec příběhu o lese.");
+    // Before, three emoji put it three characters short: "a tic|hé."
+    expect(afterCaret(` ${paragraph(1, 40)} Ráno \u{1F642} bylo \u{1F682} krásné \u{1F332} a tiché.`)).toBe(" Konec příběhu o lese.");
+    // Before, it stood in front of the closing stars, and between a backslash and the star it escapes.
+    expect(afterCaret(` ${paragraph(1, 40)} A pak **přišla zima.**`)).toBe(" Konec příběhu o lese.");
+    expect(afterCaret(` ${paragraph(1, 40)} A pak řekl: „Je nás 5 lidí.“\\*\\*`)).toBe(" Konec příběhu o lese.");
+  });
+
+  it("puts the caret right after pastes of every kind, short and long, at three places of a slide", () => {
+    const deck = make("Začátek příběhu o vlaku. Konec příběhu o lese.");
+    const [slide] = texts(deck);
+    const places = [slide.body.indexOf(" "), slide.body.indexOf(" Konec"), slide.body.lastIndexOf(" ")];
+    const leads = ["", `${paragraph(1, 40)} `, `${paragraph(1, 12)}\n\n`];
+    const ends = [
+      "Nový odstavec o řece.\n\n# Druhá část",
+      "Nový odstavec o řece.\n---\nDruhá část.",
+      "Nový odstavec o řece.\n---\nDruhá část.\n---\nTřetí část.",
+      "Bylo to krásné ráno \u{1F642}",
+      "Ráno \u{1F642} bylo \u{1F682} krásné \u{1F332} a tiché.",
+      "A pak **přišla zima.**",
+      "A pak řekl: „Je nás 5 lidí.“\\*\\*",
+      "Vzali jsme:\n- chleba\n- čaj",
+      "Obyčejná věta na konec.",
+    ];
+    const stats = { pastes: 0, flowed: 0, caretRight: 0 };
+    for (const at of places) {
+      for (const lead of leads) {
+        for (const end of ends) {
+          const result = paste(deck, slide.id, at, at, ` ${lead}${end}`);
+          stats.pastes += 1;
+          if (result.added > 0) stats.flowed += 1;
+          // The caret is right when the text that followed it before the paste follows it now.
+          const { after } = aroundCaret(result.deck, slide.id, result.caret);
+          if (after.startsWith(slide.body.slice(at))) stats.caretRight += 1;
+        }
+      }
+    }
+    // Measured: 81 pastes, 45 of them flowed on, the caret right in every one. Before, it was right in 42: in the
+    // 36 that stayed on the slide and in 6 of the 45 that flowed on.
+    expect(stats).toEqual({ pastes: 81, flowed: 45, caretRight: 81 });
+    // About a second alone; the whole suite runs many files at once.
+  }, 30_000);
+
   it("keeps formatting paired when paragraphs land inside a formatted run", () => {
     const deck = make("Ráno bylo **velmi chladné a jasné** a šli jsme.");
     const [slide] = texts(deck);

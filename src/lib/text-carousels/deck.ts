@@ -553,14 +553,29 @@ function counted(text: string): number {
   return count;
 }
 
-/** The place right after the `count`-th counted character of the bodies read in order. */
-function placeAfter(bodies: string[], count: number): { index: number; offset: number } {
+/**
+ * The place right after the `count`-th counted character of the bodies read in order, and after the marks that
+ * close there. `closing` is the marks the text before the place ended with: they are not counted, and the place is
+ * behind them, not inside the formatted run or between a backslash and the mark it escapes.
+ */
+function placeAfter(bodies: string[], count: number, closing = ""): { index: number; offset: number } {
   let left = count;
   for (let index = 0; index < bodies.length; index += 1) {
     const here = counted(bodies[index]);
     if (left <= here || index === bodies.length - 1) {
+      const body = bodies[index];
       let offset = 0;
-      for (let seen = 0; offset < bodies[index].length && seen < left; offset += 1) if (!NOT_COUNTED.test(bodies[index][offset])) seen += 1;
+      let seen = 0;
+      // By whole characters, as `counted` does: an emoji is two units of the string and one character.
+      for (const char of body) {
+        if (seen >= left) break;
+        offset += char.length;
+        if (!NOT_COUNTED.test(char)) seen += 1;
+      }
+      for (const char of closing) {
+        if (body[offset] !== char) break;
+        offset += 1;
+      }
       return { index, offset };
     }
     left -= here;
@@ -618,7 +633,9 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
       return { bodies: [body], continues: [false], caret: { index: 0, offset: head.length }, ...edges };
     }
     const plan = paginateStory(lines, { size, minSize: size, measureFor, height: Math.min(splitHeight(slideHeight(deck)), room), maxHeight: room, maxSlides: MAX_SLIDES - deck.slides.length + 1, style });
-    return plan.truncated ? null : { bodies: plan.bodies, continues: plan.continues, caret: placeAfter(plan.bodies, counted(head)), ...edges };
+    // A break line is a slide boundary after the split and no text, so the caret is counted without it.
+    const kept = head.split("\n").filter((line) => line.trim() !== SLIDE_BREAK).join("\n");
+    return plan.truncated ? null : { bodies: plan.bodies, continues: plan.continues, caret: placeAfter(plan.bodies, counted(kept), /([*_~=]*)\s*$/u.exec(kept)?.[1] ?? ""), ...edges };
   };
   let count = total;
   let fitted = attempt(total);
