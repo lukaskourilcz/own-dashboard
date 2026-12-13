@@ -14,7 +14,17 @@ import { useCarouselStore } from "@/components/text-carousels/use-carousel-store
 import { useStudioRenderer, type StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
 import { useDateLocale, useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { slideText, type Carousel } from "@/lib/text-carousels/model";
+import { MAX_SOURCE_CHARS, slideText, type Carousel } from "@/lib/text-carousels/model";
+
+const PASTE_MIN_CHARS = 40;
+/** A field that takes pasted text itself. */
+const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+/** Pasted plain text long enough to be a story, cut to the story limit. A word or a link is not a story. */
+export function pastedStory(text: string): string | null {
+  const story = text.trim();
+  return story.length >= PASTE_MIN_CHARS ? story.slice(0, MAX_SOURCE_CHARS) : null;
+}
 
 function CoverThumbnail({ carousel, renderer }: { carousel: Carousel; renderer: StudioRenderer }) {
   const layout = useSlideLayout(carousel.deck.slides[0], carousel.deck, renderer);
@@ -34,6 +44,7 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
   const renderer = useStudioRenderer(store.download);
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [pasted, setPasted] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
   const open = openId ? store.carousels.find((carousel) => carousel.id === openId) ?? null : null;
@@ -42,6 +53,24 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
   useEffect(() => {
     if (!open) void ensure(store.carousels.map((carousel) => carousel.deck.slides[0]?.photo === undefined ? carousel.deck.photo : carousel.deck.slides[0]?.photo));
   }, [open, store.carousels, ensure]);
+
+  // A story pasted on the list, with no field in focus, opens the new-carousel dialog with that story filled in.
+  const listShown = !open && !creating && !store.pending && !store.error;
+  useEffect(() => {
+    if (!listShown) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const inField = (node: EventTarget | null) => node instanceof Element && node.closest(TYPING) !== null;
+      // Text pasted into a field belongs to that field, and a dialog over the list (the delete question) takes no story.
+      if (inField(event.target) || inField(document.activeElement) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const story = pastedStory(event.clipboardData?.getData("text/plain") ?? "");
+      if (!story) return;
+      event.preventDefault();
+      setPasted(story);
+      setCreating(true);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [listShown]);
 
   const remove = async (carousel: Carousel) => {
     const name = carousel.title || t.untitled;
@@ -109,11 +138,17 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
               })}
             </ul>
           )}
+          <p className="hidden text-xs text-foreground-muted md:block">{t.pasteHint}</p>
         </div>
       )}
       <NewCarouselDialog
         open={creating}
-        onOpenChange={setCreating}
+        onOpenChange={(next) => {
+          setCreating(next);
+          // The pasted story is used once: the same text pasted again later fills the dialog again.
+          if (!next) setPasted(undefined);
+        }}
+        initialText={pasted}
         store={store}
         renderer={renderer}
         onCreated={(carousel, notices) => {

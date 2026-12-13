@@ -110,12 +110,14 @@ function lookOf(sourceDeck: Deck | null, format: Format, size: number) {
  * Pasting a story: the text first, then the cover's title and subtitle, the look and an optional name for the
  * list. Beside the form (under the story on a narrow screen) the split is shown before the carousel exists.
  */
-export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreated }: {
+export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreated, initialText }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   store: CarouselStore;
   renderer: StudioRenderer;
   onCreated: (carousel: Carousel, notices: string[]) => void;
+  /** A story pasted before the dialog opened; it fills the story field each time it changes. */
+  initialText?: string;
 }) {
   const { lang } = useLang();
   const strings = textCarousels[lang];
@@ -124,7 +126,12 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText?.slice(0, MAX_SOURCE_CHARS) ?? "");
+  const [filledFrom, setFilledFrom] = useState(initialText);
+  if (initialText !== filledFrom) {
+    setFilledFrom(initialText);
+    if (initialText) setText(initialText.slice(0, MAX_SOURCE_CHARS));
+  }
   const [photoQuery, setPhotoQuery] = useState("");
   const [choices, setChoices] = useState(readChoices);
   const { format, size } = choices;
