@@ -80,7 +80,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: "An editor built for long texts",
         summary:
-          "A strip of slides with ticks, drag to reorder and a grid of all slides; the text of one slide or of all of them in one column. Bold, italic, underline, strike and highlight from the toolbar or the keyboard. A long paste into a slide flows on to new slides, two buttons move a sentence to the next slide or back, Backspace at the start of the text joins two slides, and text a slide cannot hold is passed on through the rest of the carousel. Find and replace, undo and redo, a list of slides to fix and a sheet of shortcuts (press ?). Seven ready-made looks, or your own fonts, colours, band and sizes for one slide, the ticked slides or the whole carousel.",
+          "A strip of slides with ticks, drag to reorder and a grid of all slides; the text of one slide or of all of them in one column. Bold, italic, underline, strike and highlight from the toolbar or the keyboard. A long paste into a slide flows on to new slides, two buttons move a sentence to the next slide or back, Backspace at the start of the text joins two slides, and text a slide cannot hold is passed on through the rest of the carousel. Find and replace, undo and redo, a list of slides to fix and a sheet of shortcuts (press ?). Edits save on their own, and a carousel changed in another window or on another device is never written over without asking. Seven ready-made looks, or your own fonts, colours, band and sizes for one slide, the ticked slides or the whole carousel.",
         media: null,
       },
       {
