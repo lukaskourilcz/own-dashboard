@@ -132,6 +132,10 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Design studio: Replace all no longer cuts a text that would get too long; it leaves that field alone and says how many matches it skipped.",
       "Design studio: two slides that both have a pull quote are not joined, so no quote is lost, and a split with the caret between the two stars of bold no longer leaves stray stars.",
       "Design studio: a line under the title that stays in the story because you typed your own subtitle keeps its end mark and its formatting.",
+      "Design studio: a heading no longer stands alone on a slide; it stays with the text under it.",
+      "Design studio: a long paste with no blank lines splits about ten times faster, and a story with more forced breaks than slides keeps its text size instead of dropping to 22 px.",
+      "Design studio: bold, italic or highlight across a long cut sentence keeps its style, a bold abbreviation or date no longer ends a sentence, and italics closed at a sentence start leave no stray stars.",
+      "Design studio: a link or a row of characters longer than a slide holds is cut into pieces, so the carousel can be saved, and a pasted row of thousands of = or * signs no longer slows the split or leaves backslashes.",
     ],
   },
   {
