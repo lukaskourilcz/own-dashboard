@@ -108,7 +108,7 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
  * removes it. The tick box of the slide being edited is the next Tab stop. A slide is moved with the buttons
  * above the preview.
  */
-export function SlideStrip({ deck, renderer, activeId, selected, issues, view, onView, onActivate, onStep, onRemove, onSelect, onSelectAll, onAdd, onMove, t }: {
+export function SlideStrip({ deck, renderer, activeId, selected, issues, view, onView, onActivate, onStep, onRemove, onSelect, onSelectAll, onAdd, onMove, onChangeCount, changeCountDisabled, t }: {
   deck: Deck;
   renderer: StudioRenderer;
   activeId: string;
@@ -127,6 +127,9 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
   onSelectAll: () => void;
   onAdd: () => void;
   onMove: (id: string, to: number) => void;
+  /** Opens the dialog that splits the text into another number of slides. Left out, the header has no button for it. */
+  onChangeCount?: () => void;
+  changeCountDisabled?: boolean;
   t: Strings;
 }) {
   const e = t.editor;
@@ -191,6 +194,7 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <p className="text-xs font-medium tabular-nums text-foreground">{e.slideCount(deck.slides.length)}</p>
+        {onChangeCount && <Button variant="ghost" size="sm" onClick={onChangeCount} disabled={changeCountDisabled}>{e.changeCount}</Button>}
         <Button variant="ghost" size="sm" onClick={onSelectAll} disabled={selected.size === deck.slides.length}>{e.selectAll}</Button>
         <p id={helpId} title={e.selectionHelp} className="hidden min-w-0 flex-1 truncate text-xs text-foreground-muted lg:block">{e.selectionHelp}</p>
         {/* Empty while nothing is ticked, so adding or deleting a slide does not read out "0 of N selected". */}

@@ -247,4 +247,40 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(count().value).toBe("19");
     expect(button(c.more, dialog()!).disabled).toBe(true);
   });
+
+  it("opens on the current number of text slides from the button in the slide strip", async () => {
+    await openEditor(carouselOf(EVEN_STORY));
+    const opener = button(e.changeCount, editor());
+    // The button sits in the strip's header, beside the slide count.
+    expect(opener.parentElement!.textContent).toContain(e.slideCount(5));
+    opener.focus();
+    await press(opener);
+    expect(dialog()!.textContent).toContain(e.resplitTitle);
+    expect(count().value).toBe("4");
+    expect(button(c.auto, dialog()!).getAttribute("aria-pressed")).toBe("false");
+    expect(dialog()!.textContent).toContain(c.helpChosen);
+
+    await press(button(c.more, dialog()!));
+    expect(count().value).toBe("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    await wait(50);
+    expect(dialog()).toBeNull();
+    expect(thumbs()).toBe(6);
+    expect(notice().textContent).toContain(e.resplitDone(5));
+    expect(document.activeElement).toBe(opener);
+
+    // The next opening starts from the five slides the carousel has now.
+    await press(opener);
+    expect(count().value).toBe("5");
+    await press(button(t.cancel, dialog()!));
+    await wait(50);
+    expect(thumbs()).toBe(6);
+    expect(document.activeElement).toBe(opener);
+
+    // After Undo it starts from four again.
+    await press(button(e.undo, notice()));
+    expect(thumbs()).toBe(5);
+    await press(opener);
+    expect(count().value).toBe("4");
+  });
 });
