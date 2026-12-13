@@ -10,6 +10,11 @@ describe('Design Studio browser assets', () => {
       ['public/design-studio/fonts/manrope-700.ttf', 'templates/marketing/fonts/manrope/manrope-700.ttf'],
       ['public/design-studio/fonts/manrope-800.ttf', 'templates/marketing/fonts/manrope/manrope-800.ttf'],
       ['public/design-studio/fonts/jetbrains-mono-400.ttf', 'templates/marketing/fonts/jetbrains-mono/jetbrains-mono-400.ttf'],
+      // Text carousels draw with the carousel engine's Figtree (SIL OFL 1.1).
+      ['public/design-studio/fonts/figtree-600.ttf', 'templates/carousel-studio/fonts/figtree/figtree-600.ttf'],
+      ['public/design-studio/fonts/figtree-800.ttf', 'templates/carousel-studio/fonts/figtree/figtree-800.ttf'],
+      ['public/design-studio/fonts/figtree-900.ttf', 'templates/carousel-studio/fonts/figtree/figtree-900.ttf'],
+      ['public/design-studio/fonts/Figtree-OFL.txt', 'templates/carousel-studio/fonts/figtree/OFL.txt'],
       ['public/design-studio/devshark/devshark-fin-clean-green.svg', 'templates/marketing/devshark/devshark-fin-clean-green.svg'],
       ['public/design-studio/devshark/devshark-fin-clean-ink.svg', 'templates/marketing/devshark/devshark-fin-clean-ink.svg'],
       ['public/design-studio/devshark/devshark-logo-horizontal-white.svg', 'templates/marketing/devshark/devshark-logo-horizontal-white.svg'],
