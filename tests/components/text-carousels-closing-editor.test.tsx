@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CarouselEditor } from "@/components/text-carousels/carousel-editor";
+import type { PreparedCover } from "@/components/text-carousels/picture-upload";
 import type { CarouselStore } from "@/components/text-carousels/use-carousel-store";
 import type { StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
 import { ConfirmationProvider } from "@/components/ui/confirmation-dialog";
@@ -19,6 +20,11 @@ import { MAX_SLIDES, UPLOAD_PATH, emptyTextSlide, type Carousel, type ClosingSli
  * stood in for. Content and picture paths are made up.
  */
 vi.mock("@/components/text-carousels/carousel-canvas", () => ({ CarouselCanvas: () => null, useSlideLayout: () => null }));
+const mocks = vi.hoisted(() => ({ prepare: vi.fn() }));
+vi.mock("@/components/text-carousels/picture-upload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/text-carousels/picture-upload")>()),
+  preparePicture: (...args: unknown[]) => mocks.prepare(...args),
+}));
 
 const t = textCarousels.en;
 const e = t.editor;
@@ -82,6 +88,39 @@ const thumbs = () => [...editor().querySelectorAll(`ol[aria-label="${e.slideList
 const notice = () => editor().querySelector<HTMLElement>('[data-testid="carousel-notice"]')!;
 const tab = (name: string) => [...editor().querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent === name)!;
 
+/** A cover the fields have prepared: a plain picture with no backdrop to take away. */
+const preparedCover = (): PreparedCover => ({
+  blob: new Blob(["picture"], { type: "image/jpeg" }),
+  width: 1200,
+  height: 1800,
+  alpha: false,
+  sample: { data: new Uint8ClampedArray(8 * 8 * 4).fill(200), width: 8, height: 8 },
+  cut: null,
+  backdropFailed: false,
+});
+
+/** A store whose uploads wait until the test lets them finish. */
+function slowStore() {
+  const store = storeWith([]);
+  const upload = store.upload;
+  const waiting: Array<() => void> = [];
+  store.upload = (carouselId, blob) => new Promise((resolve, reject) => waiting.push(() => void upload(carouselId, blob).then(resolve, reject)));
+  const finish = () => act(async () => { for (const done of waiting.splice(0)) done(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+  return { store, finish, waiting };
+}
+
+/** Picks a file for the book cover on the open closing slide. */
+async function pickBookCover() {
+  mocks.prepare.mockResolvedValue(preparedCover());
+  vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => undefined);
+  const box = editor().querySelector(`[aria-label="${t.closing.book}"]`)!;
+  await press([...box.querySelectorAll("button")].find((item) => item.textContent?.trim() === t.closing.upload)!);
+  const input = editor().querySelector<HTMLInputElement>('[data-testid="closing-cover-file"]')!;
+  Object.defineProperty(input, "files", { value: [new File(["x"], "cover.jpg", { type: "image/jpeg" })], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await wait(20);
+}
+
 async function openEditor(carousel: Carousel, store: CarouselStore) {
   await act(async () => {
     root.render(
@@ -115,6 +154,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 // These tests wait out the editor's save delay; on a busy machine that passes the default five seconds.
@@ -167,6 +207,39 @@ describe("the closing slide in the editor", { timeout: 20_000 }, () => {
     await press(button(`${e.redo} (Cmd/Ctrl + Shift + Z)`)!);
     expect(thumbs()).toHaveLength(4);
     expect((await lastSaved()).slides.at(-1)?.kind).toBe("closing");
+  });
+
+  it("drops a cover upload that ends after Undo took the closing slide away, so Redo still brings it back", async () => {
+    const { store, finish, waiting } = slowStore();
+    await openEditor(here(), store);
+    await press(button(t.closing.add)!);
+    await wait(20);
+    await pickBookCover();
+    expect(waiting).toHaveLength(1);
+    await press(button(`${e.undo} (Cmd/Ctrl + Z)`)!);
+    expect(thumbs()).toHaveLength(3);
+    await finish();
+    // The late cover changes nothing: no new step, and Redo of the add is still there.
+    expect(thumbs()).toHaveLength(3);
+    expect(button(`${e.undo} (Cmd/Ctrl + Z)`)!.disabled).toBe(true);
+    expect(button(`${e.redo} (Cmd/Ctrl + Shift + Z)`)!.disabled).toBe(false);
+    await press(button(`${e.redo} (Cmd/Ctrl + Shift + Z)`)!);
+    expect(thumbs()).toHaveLength(4);
+  });
+
+  it("drops a cover upload that ends after the closing slide was deleted, so one Undo brings it back", async () => {
+    const { store, finish } = slowStore();
+    await openEditor(here(), store);
+    await press(button(t.closing.add)!);
+    await wait(20);
+    await pickBookCover();
+    await press(button(e.remove)!);
+    expect(thumbs()).toHaveLength(3);
+    await finish();
+    expect(thumbs()).toHaveLength(3);
+    await press(button(`${e.undo} (Cmd/Ctrl + Z)`)!);
+    expect(thumbs()).toHaveLength(4);
+    expect((await lastSaved()).slides.at(-1)).toMatchObject({ kind: "closing", book: null });
   });
 
   it("opens the closing slide the carousel has instead of adding a second one", async () => {

@@ -239,9 +239,13 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
  * - the text slide after it keeps its flag while the edited slide's last paragraph is still the old one.
  * A change that sets `continues` itself is taken as given. Moving, adding and removing slides follow
  * `settleContinues`.
+ *
+ * A slide that is no longer in the deck changes nothing and the same deck comes back, so Undo gets no empty step.
+ * That happens when an upload ends after Undo or Delete took its slide away.
  */
 export function updateSlide(deck: Deck, id: string, change: Partial<Slide>): Deck {
   const index = deck.slides.findIndex((slide) => slide.id === id);
+  if (index < 0) return deck;
   const old = deck.slides[index];
   const slides = deck.slides.map((slide) => (slide.id === id ? ({ ...slide, ...change } as Slide) : slide));
   const edited = slides[index];
