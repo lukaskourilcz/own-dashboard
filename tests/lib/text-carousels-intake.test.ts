@@ -772,6 +772,13 @@ describe("reading what a line is", () => {
     }
   });
 
+  it("drops the whole address of a link, brackets in it included", () => {
+    expect(normalizeStoryText("Viz [heslo](https://example.com/wiki/Chata_(stavba)) v encyklopedii.")).toEqual(["Viz heslo v encyklopedii."]);
+    expect(normalizeStoryText("Mapa ![mapa](https://example.com/mapa_(1).png) a dvě hesla: [chata](https://example.com/Chata_(stavba)) a [hřeben](https://example.com/Hreben_(hory)).")).toEqual(["Mapa a dvě hesla: chata a hřeben."]);
+    // A bracket after the link and a bracket after square brackets are the writer's own.
+    expect(normalizeStoryText("Viz [heslo](https://example.com/a) (a poznámka) nebo [v závorce] (a další).")).toEqual(["Viz heslo (a poznámka) nebo [v závorce] (a další)."]);
+  });
+
   it("finds the list inside a wrapped paste", () => {
     expect(storyShape(MARKED.wrappedList)).toEqual({
       paragraphs: [

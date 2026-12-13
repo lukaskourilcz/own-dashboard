@@ -236,6 +236,8 @@ describe("tidying pasted text", () => {
   it("turns Markdown the slides cannot show into text", () => {
     expect(markdownInline("Viz [návod](https://example.com/a) a `kód`.")).toBe("Viz návod a kód.");
     expect(markdownInline("Obrázek ![alt](https://example.com/a.png) zmizí.")).toBe("Obrázek  zmizí.");
+    // An address may hold a pair of brackets.
+    expect(markdownInline("Viz [heslo](https://example.com/wiki/Chata_(stavba)) a ![alt](https://example.com/a_(b).png).")).toBe("Viz heslo a .");
     expect(markdownInline("To je _důležité_ slovo, snake_case zůstává.")).toBe("To je *důležité* slovo, snake_case zůstává.");
     expect(markdownInline("__podtržení__ zůstává")).toBe("__podtržení__ zůstává");
     // An underscore between two signs is the mouth of an emoticon, also when a second one follows.

@@ -68,8 +68,9 @@ export function markdownInline(text: string): string {
 
 function inlineOnce(text: string): string {
   return text
-    .replace(/!\[[^\]]*\]\([^)\s]*\)/gu, "")
-    .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:|\/|#)[^)\s]*\)/gu, "$1")
+    // The address may hold pairs of brackets, as the links of an encyclopedia do: ".../Chata_(stavba)".
+    .replace(/!\[[^\]]*\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)/gu, "")
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:|\/|#)[^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)/gu, "$1")
     .replace(/`+([^`]+)`+/gu, "$1")
     // An underscore behind a backslash is text: it neither opens nor closes the italics. It opens only before a
     // letter, a digit, a quotation mark, a bracket or a star, and closes only after one of them, an emoji or a mark
