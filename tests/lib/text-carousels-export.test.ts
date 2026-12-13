@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkDeck } from "@/components/text-carousels/export-dialog";
 import { PHOTO_RETRY_MS, PhotoCache } from "@/components/text-carousels/use-studio-renderer";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { archiveName, eachLimited, photoKey, type PhotoImage } from "@/lib/text-carousels/canvas";
+import { archiveName, eachLimited, eitherPhoto, loadPhoto, photoKey, THUMB_WIDTH, type PhotoImage, type PhotoTier } from "@/lib/text-carousels/canvas";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { DEFAULT_DECK_STYLE, type Deck, type Photo, type Slide } from "@/lib/text-carousels/model";
 import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked } from "@/lib/text-carousels/photo-edits";
@@ -30,7 +30,8 @@ function deck(change: Partial<Deck> = {}): Deck {
 }
 
 const UPLOAD: Photo = { kind: "upload", path: `${ID(7)}/${ID(8)}/${ID(9)}.jpg`, focus: { x: 0.5, y: 0.5 } };
-const PEXELS: Photo = { kind: "pexels", id: 1234, src: "https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg", page: "https://www.pexels.com/photo/les-1234/", photographer: "", alt: "", focus: { x: 0.5, y: 0.5 } };
+const PEXELS_FILE = "https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg";
+const PEXELS: Photo = { kind: "pexels", id: 1234, src: PEXELS_FILE, page: "https://www.pexels.com/photo/les-1234/", photographer: "", alt: "", focus: { x: 0.5, y: 0.5 } };
 
 const ready = { measureFor: metricsMeasureFor, fontsReady: () => true, failedPhotos: new Set<string>() };
 const visible = (value: Deck) => value.slides.filter((slide) => !slide.hidden);
@@ -144,6 +145,113 @@ describe("PhotoCache", () => {
     await Promise.all([ensure(), ensure()]);
     expect(state).toMatchObject({ loads: 1, changes: 1 });
     expect(cache.images.size).toBe(1);
+  });
+});
+
+describe("photo sizes", () => {
+  /**
+   * A cache whose loader hands back the size it was asked for, so a test sees which size sits where. While `held`
+   * is set, a load waits until the test lets it go.
+   */
+  function setup() {
+    const asked: PhotoTier[] = [];
+    const state = { held: false, release: [] as Array<() => void> };
+    const cache = new PhotoCache(async (_photo, _download, tier) => {
+      asked.push(tier);
+      if (state.held) await new Promise<void>((resolve) => { state.release.push(resolve); });
+      return { tier } as unknown as PhotoImage;
+    });
+    const download = async () => new Blob();
+    return { asked, state, cache, ensure: (tier?: PhotoTier) => cache.ensure([UPLOAD, PEXELS], download, () => undefined, tier) };
+  }
+
+  it("loads at full size unless a small copy is asked for", async () => {
+    const { asked, cache, ensure } = setup();
+    await ensure();
+    expect(asked).toEqual(["full", "full"]);
+    expect(cache.images.size).toBe(2);
+    expect(cache.thumbs.size).toBe(0);
+  });
+
+  it("never puts a small copy among the photos a download draws from", async () => {
+    const { asked, cache, ensure } = setup();
+    await ensure("thumb");
+    expect(asked).toEqual(["thumb", "thumb"]);
+    expect(cache.images.size).toBe(0);
+    expect(cache.thumbs.size).toBe(2);
+    // A download checks the full-size photos, so slides that have only a small copy are still missing theirs.
+    const value = deck({ photo: PEXELS });
+    expect(slidesMissingPhoto(value, value.slides, cache.images)).toHaveLength(5);
+    await ensure();
+    expect(asked).toEqual(["thumb", "thumb", "full", "full"]);
+    expect([...cache.images.values()]).toEqual([{ tier: "full" }, { tier: "full" }]);
+    expect(slidesMissingPhoto(value, value.slides, cache.images)).toEqual([]);
+  });
+
+  it("loads no small copy for a photo that is there or on its way at full size", async () => {
+    const { asked, state, cache, ensure } = setup();
+    state.held = true;
+    const full = ensure();
+    const small = ensure("thumb");
+    expect(state.release).toHaveLength(2);
+    for (const release of state.release) release();
+    await Promise.all([full, small]);
+    await ensure("thumb");
+    expect(asked).toEqual(["full", "full"]);
+    expect(cache.images.size).toBe(2);
+    expect(cache.thumbs.size).toBe(0);
+  });
+
+  it("draws the other size while the wanted one is not loaded", () => {
+    const small = {} as PhotoImage;
+    const large = {} as PhotoImage;
+    const thumbs = new Map([["a", small], ["b", small]]);
+    const photos = new Map([["b", large], ["c", large]]);
+    const preview = eitherPhoto(photos, thumbs);
+    expect([preview.get("a"), preview.get("b"), preview.get("c"), preview.get("d")]).toEqual([small, large, large, undefined]);
+    const thumbnail = eitherPhoto(thumbs, photos);
+    expect([thumbnail.get("a"), thumbnail.get("b"), thumbnail.get("c")]).toEqual([small, small, large]);
+    expect(eitherPhoto(photos)).toBe(photos);
+  });
+
+  describe("loadPhoto", () => {
+    const decoded: Array<{ source: unknown; options: unknown; args: number }> = [];
+    const blob = new Blob(["fotka"]);
+    class FakeImage {
+      src = "";
+      crossOrigin: string | null = null;
+      decode() { return Promise.resolve(); }
+    }
+
+    beforeEach(() => {
+      decoded.length = 0;
+      vi.stubGlobal("Image", FakeImage);
+      vi.stubGlobal("createImageBitmap", (...args: unknown[]) => {
+        decoded.push({ source: args[0], options: args[1], args: args.length });
+        return Promise.resolve({ width: 1, height: 1 });
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("decodes an upload at its own size for the full photo and 400 px wide for a small copy", async () => {
+      await loadPhoto(UPLOAD, async () => blob);
+      await loadPhoto(UPLOAD, async () => blob, "full");
+      // Exactly the call the studio made before small copies existed: the blob and nothing else.
+      expect(decoded).toEqual([{ source: blob, options: undefined, args: 1 }, { source: blob, options: undefined, args: 1 }]);
+      await loadPhoto(UPLOAD, async () => blob, "thumb");
+      expect(decoded[2]).toEqual({ source: blob, options: { resizeWidth: THUMB_WIDTH, resizeQuality: "high" }, args: 2 });
+      expect(THUMB_WIDTH).toBe(400);
+    });
+
+    it("asks Pexels for 2,000 px for the full photo and 400 px for a small copy", async () => {
+      const download = async () => blob;
+      const full = (await loadPhoto(PEXELS, download)) as unknown as FakeImage;
+      expect(full.src).toBe(`${PEXELS_FILE}?auto=compress&cs=tinysrgb&w=2000`);
+      expect(full.crossOrigin).toBe("anonymous");
+      const small = (await loadPhoto(PEXELS, download, "thumb")) as unknown as FakeImage;
+      expect(small.src).toBe(`${PEXELS_FILE}?auto=compress&cs=tinysrgb&w=400`);
+      expect(decoded).toEqual([]);
+    });
   });
 });
 
