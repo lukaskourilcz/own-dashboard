@@ -41,6 +41,13 @@ describe("noteUnits", () => {
     expect(noteUnits(`ok ${thumb}`, "glyph").map((unit) => unit.text)).toEqual(["o", "k", thumb]);
   });
 
+  it("keeps an emoji made of joined emoji and a flag as one unit", () => {
+    const family = String.fromCodePoint(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467);
+    const flag = String.fromCodePoint(0x1f1e8, 0x1f1ff);
+    expect(noteUnits(`${family} doma ${flag}`, "glyph").map((unit) => unit.text)).toEqual([family, "d", "o", "m", "a", flag]);
+    expect(noteUnits(`${family} doma ${flag}`, "word").map((unit) => unit.text)).toEqual([family, "doma", flag]);
+  });
+
   it("gives an NFD note the same units as its NFC form", () => {
     const decomposed = `Na${ACUTE}stupis${CARON}te${CARON} 3`;
     expect(decomposed).not.toBe("Nástupiště 3");
