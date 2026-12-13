@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -13,6 +13,8 @@ import {
   Eye,
   EyeOff,
   Grid3x3,
+  Keyboard,
+  Maximize2,
   Merge,
   Minus,
   Paintbrush,
@@ -62,6 +64,8 @@ import {
   coverStyle,
   FORMATS,
   MAX_BODY_CHARS,
+  SLIDE_WIDTH,
+  slideHeight,
   textStyle,
   THREADS_CAPTION_MAX,
   uploadPaths,
@@ -82,6 +86,8 @@ import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
 import { PhotoLibrary } from "./photo-library";
+import { ProofDialog } from "./proof-dialog";
+import { ShortcutsDialog } from "./shortcuts-dialog";
 import { slideLabel, slidePositions, SlideStrip } from "./slide-strip";
 import { Choice, CoverStyleControls, Legend, SwitchField, TextStyleControls } from "./style-controls";
 import { useDeckHistory } from "./use-deck-history";
@@ -112,6 +118,24 @@ function saveGuides(on: boolean) {
     // A browser that blocks storage just forgets the choice.
   }
 }
+
+type PreviewSize = "s" | "m" | "l";
+const PREVIEW_SIZES: PreviewSize[] = ["s", "m", "l"];
+const PREVIEW_WIDTH: Record<PreviewSize, string> = { s: "22rem", m: "30rem", l: "38rem" };
+const PREVIEW_KEY = "ods.text-carousels.preview-size";
+
+function readPreviewSize(): PreviewSize {
+  try {
+    const stored = window.localStorage.getItem(PREVIEW_KEY);
+    return stored === "s" || stored === "l" ? stored : "m";
+  } catch {
+    return "m";
+  }
+}
+
+/** Keys with their own meaning in the focused control, so one-key shortcuts and slide arrows leave them alone. */
+const TYPING = 'input, textarea, select, [contenteditable="true"], [role="tablist"], [role="slider"], [role="radiogroup"], [role="listbox"]';
+const PRESSABLE = 'button, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"]';
 
 function warningText(warning: SlideWarning, t: Strings["editor"]): string {
   if (warning.kind === "empty") return t.warnings.empty;
@@ -193,6 +217,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [formatNotice, setFormatNotice] = useState(false);
   const [gridCrop, setGridCrop] = useState(false);
   const [guides, setGuides] = useState(readGuides);
+  const [previewSize, setPreviewSize] = useState<PreviewSize>(readPreviewSize);
+  const [proofing, setProofing] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope | null>(null);
   const [finding, setFinding] = useState(false);
   const [fontError, setFontError] = useState(false);
@@ -277,6 +304,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
   const selected = deck.slides.filter((item) => checked.has(item.id)).map((item) => item.id);
   const selectedSet = new Set(selected);
+  const textSlide = slide.kind === "text" ? (slide as TextSlide) : null;
+  const coverSlide = slide.kind === "cover" ? (slide as CoverSlide) : null;
+  const next = deck.slides[index + 1];
 
   const changeSlide = (next: Partial<Slide>, key?: string) => change((current) => updateSlide(current, slide.id, next), key ? `${slide.id}:${key}` : undefined);
   const changeStyle = (next: Partial<TextStyle>, key: string) => change((current) => styleSlides(current, [slide.id], next), `style:${slide.id}:${key}`);
@@ -341,17 +371,56 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setFormatNotice(false);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-    if ((event.target as HTMLElement).id === `${fieldId}-name`) return;
-    const key = event.key.toLowerCase();
-    if (key === "z" && !event.shiftKey) {
-      event.preventDefault();
-      undo();
-    } else if ((key === "z" && event.shiftKey) || key === "y") {
-      event.preventDefault();
-      redo();
+  const toggleGuides = () => {
+    const next = !guides;
+    setGuides(next);
+    saveGuides(next);
+  };
+  const choosePreviewSize = (size: PreviewSize) => {
+    setPreviewSize(size);
+    try {
+      window.localStorage.setItem(PREVIEW_KEY, size);
+    } catch {
+      // A browser that blocks storage just forgets the choice.
     }
+  };
+
+  /** The shortcuts listed in `shortcuts-dialog.tsx`. Keys pressed inside a dialog belong to that dialog. */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest('[role="dialog"]')) return;
+    const mod = event.metaKey || event.ctrlKey;
+    const key = event.key;
+    const letter = key.toLowerCase();
+    const run = (action: () => void) => {
+      event.preventDefault();
+      action();
+    };
+    if (event.altKey && !mod && (key === "ArrowUp" || key === "ArrowDown")) {
+      const step = key === "ArrowUp" ? -1 : 1;
+      run(() => (event.shiftKey ? change((current) => moveSlide(current, slide.id, step)) : go(step)));
+      return;
+    }
+    if (mod && !event.altKey) {
+      // The name field keeps the browser's own undo.
+      if (target.id === `${fieldId}-name` && letter !== "s") return;
+      if (letter === "z" && !event.shiftKey) run(undo);
+      else if ((letter === "z" && event.shiftKey) || letter === "y") run(redo);
+      else if (key === "Enter" && event.shiftKey) run(() => { if (textSlide && next?.kind === "text") change((current) => mergeWithNext(current, slide.id)); });
+      else if (key === "Enter") run(splitAtCaret);
+      else if (letter === "d" && !event.shiftKey) run(() => withNew(duplicateSlide(deck, slide.id)));
+      else if (letter === "f" && !event.shiftKey) run(() => setFinding(true));
+      else if (letter === "s" && !event.shiftKey) run(() => void flush());
+      else if (letter === "e" && event.shiftKey) run(() => openExport(selected.length ? "selected" : "all"));
+      return;
+    }
+    if (event.altKey || target.closest(TYPING)) return;
+    if (key === "ArrowLeft") run(() => go(-1));
+    else if (key === "ArrowRight") run(() => go(1));
+    else if (key === "?") run(() => setShortcutsOpen(true));
+    else if (letter === "g") run(toggleGuides);
+    else if (key === "Escape" && selected.length) run(() => setChecked(new Set()));
+    else if (key === " " && !target.closest(PRESSABLE)) run(() => setProofing(true));
   };
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = TABS.indexOf(tab);
@@ -365,10 +434,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
 
   const status = saveState === "saving" ? e.saving : saveState === "dirty" ? e.unsaved : saveState === "failed" ? e.saveFailed : e.saved;
   const warnings = layout?.warnings ?? [];
-  const textSlide = slide.kind === "text" ? (slide as TextSlide) : null;
-  const coverSlide = slide.kind === "cover" ? (slide as CoverSlide) : null;
   const label = slideLabel(slide, deck, t, positions);
-  const next = deck.slides[index + 1];
   const look = textSlide ? textStyle(deck, textSlide) : null;
   const ownLook = Boolean(textSlide?.style && Object.keys(textSlide.style).length);
   const hashtags = hashtagCount(deck.caption);
@@ -400,6 +466,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           <IconButton label={`${e.undo} (Cmd/Ctrl + Z)`} disabled={!canUndo} onClick={undo}><Undo2 aria-hidden="true" /></IconButton>
           <IconButton label={`${e.redo} (Cmd/Ctrl + Shift + Z)`} disabled={!canRedo} onClick={redo}><Redo2 aria-hidden="true" /></IconButton>
           <IconButton label={e.find} onClick={() => setFinding(true)}><Replace aria-hidden="true" /></IconButton>
+          <IconButton label={e.shortcuts} onClick={() => setShortcutsOpen(true)}><Keyboard aria-hidden="true" /></IconButton>
           <Button size="sm" disabled={!renderer.measureFor} onClick={() => openExport(selected.length ? "selected" : "all")}><Download aria-hidden="true" />{selected.length ? e.downloadSelected(selected.length) : e.downloadAll}</Button>
         </div>
       </div>
@@ -435,7 +502,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,var(--preview-width))_minmax(0,1fr)]" style={{ "--preview-width": PREVIEW_WIDTH[previewSize] } as CSSProperties}>
         <div className="space-y-2 lg:sticky lg:top-14 lg:self-start">
           <div role="toolbar" aria-label={e.slideActions} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <div className="flex items-center gap-0.5">
@@ -455,28 +522,27 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={removeCurrent}><Trash2 aria-hidden="true" /></IconButton>
             </div>
           </div>
-          <div className="mx-auto w-full max-w-[28rem]">
+          {/* As wide as the column, but never taller than the window, so the whole slide stays in view. */}
+          <div className="mx-auto w-full" style={{ maxWidth: `max(16rem, calc((100dvh - 15rem) * ${SLIDE_WIDTH} / ${slideHeight(deck)}))` }}>
             <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
           {limitNotice && <p role="status" className="text-center text-xs text-foreground-muted">{e.full}</p>}
-          <div className="flex flex-wrap items-start justify-center gap-x-5 gap-y-3 border-t border-border pt-3">
-            <div className="flex flex-col items-center gap-1">
-              <Button
-                variant={guides ? "default" : "outline"}
-                size="sm"
-                aria-pressed={guides}
-                aria-describedby={`${fieldId}-guides-help`}
-                onClick={() => {
-                  const next = !guides;
-                  setGuides(next);
-                  saveGuides(next);
-                }}
-              >
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-t border-border pt-2">
+            <Tooltip content={`${e.guidesHelp} (G)`}>
+              <Button variant={guides ? "default" : "outline"} size="sm" aria-pressed={guides} aria-describedby={`${fieldId}-guides-help`} onClick={toggleGuides}>
                 <Grid3x3 aria-hidden="true" />{guides ? e.guidesHide : e.guidesShow}
               </Button>
-              <p id={`${fieldId}-guides-help`} className="max-w-56 text-center text-[11px] text-foreground-muted">{e.guidesHelp}</p>
+            </Tooltip>
+            <p id={`${fieldId}-guides-help`} className="sr-only">{e.guidesHelp}</p>
+            <div role="group" aria-label={e.previewSize} className="hidden items-center gap-0.5 lg:flex">
+              {PREVIEW_SIZES.map((size) => (
+                <Button key={size} variant={previewSize === size ? "default" : "outline"} size="sm" aria-pressed={previewSize === size} aria-label={e.previewSizes[size]} title={e.previewSizes[size]} onClick={() => choosePreviewSize(size)} className="min-w-8 px-2 uppercase">{size}</Button>
+              ))}
             </div>
+            <Tooltip content={`${e.proof} (Space)`}>
+              <Button variant="outline" size="sm" onClick={() => setProofing(true)}><Maximize2 aria-hidden="true" />{e.proofShort}</Button>
+            </Tooltip>
             <SwitchField label={e.gridCrop} help={e.gridCropHelp} checked={gridCrop} onChange={setGridCrop} />
           </div>
         </div>
@@ -652,6 +718,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           t={t}
         />
       )}
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
+      {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
       <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={(update) => change(update)} onJump={(id) => { setActiveId(id); setTab("text"); setFinding(false); }} t={t} />
     </div>
   );
