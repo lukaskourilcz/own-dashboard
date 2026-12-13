@@ -128,7 +128,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: "Credits, font sizes and cover positions on the closing slide",
         summary:
-          "The closing slide has a second line, under the shop logos, and \"Available on all platforms\" now starts there. The line under the covers starts empty and is drawn smaller, made for credits such as \"napsala: Eva Vzorová | čte: Adam Vzor\"; when it takes two lines, the bar stays at the end of the first. The heading and both lines each have a font size from 60 % to 160 %, and a long line still shrinks to fit. A slider in each cover's row moves the book cover or the audiobook cover left or right, as far as the side margins; where they overlap, the audiobook lies on top. Closing slides you made before keep their look.",
+          "The closing slide has a second line, under the shop logos, and \"Available on all platforms\" now starts there. The line under the covers starts empty and is drawn smaller, made for credits such as \"napsala: Eva Vzorová | čte: Adam Vzor\"; when it takes two lines, the bar stays at the end of the first. The heading and both lines each have a font size from 60 % to 160 %, and a long line still shrinks to fit. A slider in each cover's row moves the book cover or the audiobook cover left or right, as far as the side margins; where they overlap, the audiobook lies on top. Closing slides you made before keep their look; a new one copied from them starts with their line under the logos.",
         media: null,
       },
     ],
