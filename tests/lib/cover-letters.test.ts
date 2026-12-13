@@ -99,6 +99,12 @@ describe("templatize", () => {
     expect(templatize("Práce v Clipsteru mě baví.", { company: "Clipster", role: "" }, "cs")).toBe("Práce v Clipsteru mě baví.");
   });
 
+  it("replaces a company named with a common word only where it is written as a name", () => {
+    expect(templatize("I make fast apps and want to join Make.", { company: "Make", role: "" }, "en")).toBe("I make fast apps and want to join {company}.");
+    // A brand written in lower case is still its name.
+    expect(templatize("At iQuest and n8n I built tools.", { company: "iQuest", role: "" }, "en")).toBe("At {company} and n8n I built tools.");
+  });
+
   it("then fills from the target", () => {
     const added = fillPlaceholders(templatize("Dear Atlas Retail team", { company: "Atlas Retail", role: "" }, "en"), { company: "Example Studio", role: "" });
     expect(added).toBe("Dear Example Studio team");
