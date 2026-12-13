@@ -117,11 +117,14 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
 
   return (
     <section data-testid="design-studio-panel" className="space-y-4">
-      <PageHeader
-        title={t.title}
-        description={t.description}
-        action={!open && <Button onClick={() => setCreating(true)} disabled={store.pending || store.error}><Plus aria-hidden="true" />{t.newCarousel}</Button>}
-      />
+      {/* Below lg an open carousel starts at the top of the screen: its own bar names it and leads back to the list. */}
+      <div className={open ? "hidden lg:block" : undefined}>
+        <PageHeader
+          title={t.title}
+          description={t.description}
+          action={!open && <Button onClick={() => setCreating(true)} disabled={store.pending || store.error}><Plus aria-hidden="true" />{t.newCarousel}</Button>}
+        />
+      </div>
       {open ? (
         <CarouselEditor
           key={open.id}
