@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { isOneLetterWord, isPreposition } from "@/lib/text-carousels/czech";
-import { setBody, TEXT_WIDTH, bodyFont } from "@/lib/text-carousels/layout";
+import { createDeck } from "@/lib/text-carousels/deck";
+import { layoutSlide, setBody, TEXT_WIDTH, bodyFont } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DEFAULT_TEXT_STYLE, type Align } from "@/lib/text-carousels/model";
+import { coverStyle, DEFAULT_TEXT_STYLE, type Align, type CoverSlide, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText } from "@/lib/text-carousels/normalize";
-import type { SetLine } from "@/lib/text-carousels/typeset";
+import { tieWords, type SetLine } from "@/lib/text-carousels/typeset";
 
 // Two synthetic texts: a hiking story with speech, and a trip notice full of dates, sums, units and titles.
 const read = (name: string) => fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels", name), "utf8").trim();
@@ -119,4 +120,130 @@ describe("Czech typesetting of a whole story", () => {
     // Nothing is added at the break: put together again, the address is as typed.
     expect(text.replace(/(?<=[/._-]) /g, "")).toContain("https://example.com/velmi/dlouha/adresa/ktera/se/nevejde/na/jeden/radek/slidu");
   });
+});
+
+/** The room a cover title has: the slide less its side padding and the reach of the title shadow. */
+const COVER_WIDTH = 1080 - 2 * 64 - 0.09 * 240;
+const { deck: DECK } = createDeck({ text: "Úvodní věta.", title: "Titul", subtitle: "" }, metricsMeasureFor);
+const upper = (text: string) => text.toLocaleUpperCase("cs");
+
+/** Drawn lines of text (of one colour when given), with plain spaces for the ties, and what the slide warns about. */
+function drawnLines(slide: CoverSlide | TextSlide, color?: string) {
+  const layout = layoutSlide(slide, { ...DECK, slides: slide.kind === "cover" ? [slide, DECK.slides[1]] : [DECK.slides[0], slide] }, metricsMeasureFor);
+  const ops = layout.ops.flatMap((op) => (op.kind === "text" && (color === undefined || op.color === color) ? [op] : []));
+  const measure = metricsMeasureFor(ops[0].font);
+  return { lines: ops.map((op) => op.text.replace(/\u00a0/g, " ")), widths: ops.map((op) => measure(op.text)), size: ops[0].font.size, measure, warnings: layout.warnings };
+}
+
+/** The title of a cover as drawn. Its front layer is the only text in the cover's text colour: no subtitle, no handle. */
+function coverTitle(title: string, extra: Partial<CoverSlide> = {}) {
+  const slide: CoverSlide = { ...(DECK.slides[0] as CoverSlide), title, ...extra };
+  return drawnLines(slide, coverStyle(DECK, slide).textColor);
+}
+
+/** The pull quote of a text slide without body text, as drawn. */
+function pullQuote(quote: string) {
+  return drawnLines({ ...(DECK.slides[1] as TextSlide), body: "", quote });
+}
+
+/** A source of numbers that gives the same run every time. */
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const TITLE_WORDS = [
+  "výlet", "hory", "údolí", "noc", "hřeben", "ticho", "cesta", "chata", "sníh", "stezka", "řeka", "vlak", "les", "ráno", "mlha", "pekárna", "nádraží", "rozhodnutí", "kapradiny",
+  "šli", "spali", "mlčeli", "zůstali", "první", "krátká", "dlouhá", "poslední", "kapitola", "rok", "díl",
+];
+const TITLE_SMALL = ["na", "do", "přes", "bez", "mezi", "nad", "pro", "k", "s", "v", "u", "z", "a", "i", "když", "nebo", "ale", "za"];
+const TITLE_NUMBERS = ["5 km", "500 lidí", "3 dny", "15 let", "100 Kč", "12 kilometrů", "7 dní", "20 %", "2 hodiny", "40 minut", "8 km"];
+
+/** Titles of two to eight neutral words. Two in three hold a number with its unit or with what it counts. */
+function sampleTitles(count: number, seed: number): string[] {
+  const next = seeded(seed);
+  const pick = (list: string[]) => list[Math.floor(next() * list.length)];
+  return Array.from({ length: count }, () => {
+    const length = 2 + Math.floor(next() * 3);
+    const numberAt = next() < 2 / 3 ? Math.floor(next() * length) : -1;
+    const parts = Array.from({ length }, (_, index) => {
+      if (index === numberAt) return pick(TITLE_NUMBERS);
+      return index < length - 1 && next() < 0.3 ? `${pick(TITLE_SMALL)} ${pick(TITLE_WORDS)}` : pick(TITLE_WORDS);
+    });
+    const text = parts.join(" ");
+    return text.charAt(0).toLocaleUpperCase("cs") + text.slice(1);
+  });
+}
+
+/** How many groups of words that belong on one line (joined by no-break spaces) the lines cut in two. */
+function cutGroups(groups: string[], lines: string[]): number {
+  const ends = new Set<number>();
+  let words = 0;
+  for (const line of lines) {
+    words += line.split(" ").length;
+    ends.add(words);
+  }
+  let cut = 0;
+  let at = 0;
+  for (const group of groups) {
+    const size = group.split("\u00a0").length;
+    for (let inner = 1; inner < size; inner += 1) if (ends.has(at + inner)) cut += 1;
+    at += size;
+  }
+  return cut;
+}
+
+describe("titles and pull quotes set in capitals", () => {
+  it("keeps a number with its unit and with what it counts", () => {
+    // The bonds are read from the words as typed: in capitals "100 KČ" and "7 DNÍ" tell the rules nothing.
+    expect(coverTitle("Výlet za 100 Kč pro dva").lines).toEqual(["VÝLET ZA 100 KČ", "PRO DVA"]);
+    expect(coverTitle("Jak přežít 7 dní v lese").lines).toEqual(["JAK PŘEŽÍT", "7 DNÍ V LESE"]);
+    expect(pullQuote("Posledních 12 kilometrů jsme mlčeli").lines).toEqual(["POSLEDNÍCH 12 KILOMETRŮ", "JSME MLČELI"]);
+  });
+
+  it("does not take the preposition V after kapitola or rok for a Roman numeral", () => {
+    // Read from capitals, "KAPITOLA V" was a chapter number and held the next word too: one line of three words.
+    const chapter = coverTitle("Kapitola v nedozírných dálkách", { titleSize: 96 });
+    expect(chapter.lines).toEqual(["KAPITOLA", "V NEDOZÍRNÝCH", "DÁLKÁCH"]);
+    expect(Math.max(...chapter.widths)).toBeLessThanOrEqual(COVER_WIDTH);
+    expect(chapter.warnings).toEqual([]);
+    const year = coverTitle("Nový rok v zasněžených horách", { titleSize: 100 });
+    expect(Math.max(...year.widths)).toBeLessThanOrEqual(COVER_WIDTH);
+    expect(year.warnings).toEqual([]);
+  });
+
+  it("holds the bonds over 600 seeded titles, set as a cover and as a pull quote", () => {
+    const stats = { coverLost: 0, coverTies: 0, coverPairs: 0, coverWarnings: 0, coverWide: 0, quoteLost: 0, quoteTies: 0, quotePairs: 0, quoteWarnings: 0, quoteWide: 0 };
+    for (const title of sampleTitles(600, 20261213)) {
+      const cover = coverTitle(title);
+      if (cover.lines.join(" ") !== upper(title)) stats.coverLost += 1;
+      // A tie parted (5 | km), and a pair that fits a line at this size parted (do | lesa, 3 | dny).
+      if (cutGroups(tieWords(title), cover.lines)) stats.coverTies += 1;
+      if (cutGroups(tieWords(title, (text) => cover.measure(upper(text)), COVER_WIDTH), cover.lines)) stats.coverPairs += 1;
+      if (cover.warnings.length) stats.coverWarnings += 1;
+      else if (Math.max(...cover.widths) > COVER_WIDTH) stats.coverWide += 1;
+      const quote = pullQuote(title);
+      if (quote.lines.join(" ") !== upper(title)) stats.quoteLost += 1;
+      if (cutGroups(tieWords(title), quote.lines)) stats.quoteTies += 1;
+      if (cutGroups(tieWords(title, (text) => quote.measure(upper(text)), TEXT_WIDTH), quote.lines)) stats.quotePairs += 1;
+      if (quote.warnings.length) stats.quoteWarnings += 1;
+      else if (Math.max(...quote.widths) > TEXT_WIDTH) stats.quoteWide += 1;
+    }
+    // Nothing is lost, no tie parts and no line runs past its measure without a warning. Read from capitals,
+    // 8 covers and 3 quotes of these 600 parted a number from its unit.
+    expect([stats.coverLost, stats.quoteLost]).toEqual([0, 0]);
+    expect([stats.coverTies, stats.quoteTies]).toEqual([0, 0]);
+    expect([stats.coverWide, stats.quoteWide]).toEqual([0, 0]);
+    // Pairs that fit a line and still part: 73 covers and 22 quotes before.
+    expect(stats.coverPairs).toBeLessThanOrEqual(19);
+    expect(stats.quotePairs).toBeLessThanOrEqual(1);
+    // Covers that need a third line or a smaller size than the smallest: 81 before, so the bonds cost none.
+    expect(stats.coverWarnings).toBeLessThanOrEqual(81);
+    expect(stats.quoteWarnings).toBe(0);
+  }, 30_000);
 });
