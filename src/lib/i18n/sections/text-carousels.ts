@@ -35,6 +35,11 @@ const en = {
     needText: "Paste the story first.",
     failed: "The carousel could not be created.",
     truncated: "The story was longer than 20 slides hold even in the smallest type; the end was left out. Shorten it or split it into two carousels.",
+    photo: "Background photo",
+    photoPlaceholder: "What to look for on Pexels, e.g. poker, night city",
+    photoHelp: "The first matching Pexels photo goes on every slide. Left empty, a dark texture is used. You can change it any time.",
+    photoPreview: "In the preview the carousel starts without a photo.",
+    noPhoto: "No photo was found, so the slides have none yet. Choose one under Whole carousel.",
   },
 
   editor: {
@@ -162,6 +167,11 @@ const cs: typeof en = {
     needText: "Nejdřív vlož příběh.",
     failed: "Karusel se nepodařilo vytvořit.",
     truncated: "Příběh je delší, než se vejde do 20 slidů i nejmenším písmem, takže konec chybí. Zkrať ho nebo ho rozděl do dvou karuselů.",
+    photo: "Fotka na pozadí",
+    photoPlaceholder: "Co hledat na Pexels, např. poker, noční město",
+    photoHelp: "První nalezená fotka z Pexels bude na všech slidech. Když pole necháš prázdné, použije se tmavá textura. Fotku jde kdykoli změnit.",
+    photoPreview: "V náhledu karusel začíná bez fotky.",
+    noPhoto: "Žádnou fotku se nepodařilo najít, takže slidy zatím fotku nemají. Vyber ji v části Celý karusel.",
   },
 
   editor: {

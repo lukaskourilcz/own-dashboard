@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PEXELS_SRC } from "./model";
+import { PEXELS_SRC, type Photo } from "./model";
 
 /**
  * Pexels photo search for the Design studio. The server asks Pexels with the API key (`PEXELS_API_KEY`) and returns
@@ -28,6 +28,14 @@ export type PexelsResult = {
 };
 
 export type PexelsSearch = { photos: PexelsResult[]; hasMore: boolean };
+
+/** What a new carousel searches for when its owner names no photo: a dark texture keeps white text readable. */
+export const DEFAULT_PHOTO_QUERY = "dark texture";
+
+/** A search result as the photo of a deck or slide, cropped at its centre. */
+export function pexelsPhoto(result: PexelsResult): Photo {
+  return { kind: "pexels", id: result.id, src: result.src, page: result.page, photographer: result.photographer, alt: result.alt, focus: { x: 0.5, y: 0.5 } };
+}
 
 const RawPhoto = z.object({
   id: z.number().int().positive(),

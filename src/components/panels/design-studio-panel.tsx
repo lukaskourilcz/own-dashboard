@@ -116,8 +116,8 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
         onOpenChange={setCreating}
         store={store}
         renderer={renderer}
-        onCreated={(carousel, truncated) => {
-          setNotice(truncated ? t.create.truncated : null);
+        onCreated={(carousel, notices) => {
+          setNotice(notices.length ? notices.join(" ") : null);
           setOpenId(carousel.id);
         }}
       />

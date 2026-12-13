@@ -9,7 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { createDeck } from "@/lib/text-carousels/deck";
-import { MAX_SOURCE_CHARS, type Carousel } from "@/lib/text-carousels/model";
+import { MAX_SOURCE_CHARS, type Carousel, type Photo } from "@/lib/text-carousels/model";
+import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
 import type { CarouselStore } from "./use-carousel-store";
 import type { StudioRenderer } from "./use-studio-renderer";
 
@@ -19,7 +20,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   onOpenChange: (open: boolean) => void;
   store: CarouselStore;
   renderer: StudioRenderer;
-  onCreated: (carousel: Carousel, truncated: boolean) => void;
+  onCreated: (carousel: Carousel, notices: string[]) => void;
 }) {
   const { lang } = useLang();
   const strings = textCarousels[lang];
@@ -29,6 +30,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
   const [text, setText] = useState("");
+  const [photoQuery, setPhotoQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,14 +43,25 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
     setBusy(true);
     setError(null);
     try {
-      const { deck, truncated } = createDeck({ text, title, subtitle }, renderer.measureFor);
+      // Every slide starts with a photo: the first Pexels result for the owner's words or a dark texture.
+      let photo: Photo | null = null;
+      if (!store.preview) {
+        try {
+          const first = (await store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1)).photos[0];
+          if (first) photo = pexelsPhoto(first);
+        } catch {
+          photo = null;
+        }
+      }
+      const { deck, truncated } = createDeck({ text, title, subtitle, photo }, renderer.measureFor);
       const carousel = await store.create((name.trim() || title.trim() || strings.untitled).slice(0, 200), deck);
       setName("");
       setTitle("");
       setSubtitle("");
       setText("");
+      setPhotoQuery("");
       onOpenChange(false);
-      onCreated(carousel, truncated);
+      onCreated(carousel, [...(truncated ? [t.truncated] : []), ...(!photo && !store.preview ? [t.noPhoto] : [])]);
     } catch {
       setError(t.failed);
     } finally {
@@ -84,6 +97,11 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
             <Label htmlFor={`${id}-text`}>{t.text}</Label>
             <Textarea id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-count`} className="min-h-[16rem] resize-y" onChange={(event) => setText(event.target.value)} />
             <p id={`${id}-count`} className="text-right text-xs tabular-nums text-foreground-muted">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-photo`}>{t.photo}</Label>
+            <Input id={`${id}-photo`} value={photoQuery} maxLength={PEXELS_QUERY_MAX} placeholder={t.photoPlaceholder} aria-describedby={`${id}-photo-help`} autoComplete="off" onChange={(event) => setPhotoQuery(event.target.value)} />
+            <p id={`${id}-photo-help`} className="text-xs text-foreground-muted">{store.preview ? t.photoPreview : t.photoHelp}</p>
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${id}-name`}>{t.name}</Label>

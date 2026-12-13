@@ -10,7 +10,7 @@ import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { prepareUpload } from "@/lib/text-carousels/canvas";
 import type { Photo } from "@/lib/text-carousels/model";
-import type { PexelsResult } from "@/lib/text-carousels/pexels";
+import { pexelsPhoto, type PexelsResult } from "@/lib/text-carousels/pexels";
 import type { CarouselStore } from "./use-carousel-store";
 
 type SearchState = { query: string; page: number; photos: PexelsResult[]; hasMore: boolean };
@@ -108,7 +108,7 @@ export function PhotoDialog({ open, onOpenChange, onPick, store, carouselId }: {
                         type="button"
                         className="group block w-full overflow-hidden rounded-md border border-border text-left focus-ring"
                         aria-label={t.pick(photo.photographer || "Pexels")}
-                        onClick={() => pick({ kind: "pexels", id: photo.id, src: photo.src, page: photo.page, photographer: photo.photographer, alt: photo.alt, focus: { x: 0.5, y: 0.5 } })}
+                        onClick={() => pick(pexelsPhoto(photo))}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- Pexels serves its own sizes; next/image would proxy them */}
                         <img src={photo.thumb} alt={photo.alt} loading="lazy" referrerPolicy="no-referrer" className="aspect-[4/5] w-full object-cover transition-opacity group-hover:opacity-90" style={{ backgroundColor: photo.color }} />
