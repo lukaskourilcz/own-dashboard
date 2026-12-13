@@ -183,6 +183,12 @@ for (const lang of ["en", "cs"] as const) {
     await dialog.getByLabel(cs ? "Příběh" : "Story").fill(STORY);
     // The split shows before the carousel exists: two text slides at the default size.
     await expect(dialog.getByTestId("new-carousel-split-status")).toContainText(/^2 .*36 px/);
+    // A chosen number spreads the story over that many slides; Automatic goes back to the studio's own count.
+    await dialog.getByRole("button", { name: cs ? "O slide víc" : "One slide more" }).click();
+    await expect(dialog.getByRole("textbox", { name: cs ? "Počet slidů" : "Number of slides" })).toHaveValue("3");
+    await expect(dialog.getByTestId("new-carousel-split-status")).toContainText(/^3 /);
+    await dialog.getByRole("button", { name: cs ? "Automaticky" : "Automatic" }).click();
+    await expect(dialog.getByTestId("new-carousel-split-status")).toContainText(/^2 .*36 px/);
     await dialog.getByRole("button", { name: cs ? "Rozdělit do slidů" : "Split into slides" }).click();
     await expect(dialog).toBeHidden();
     const created = panel.getByTestId("carousel-editor");
@@ -190,6 +196,17 @@ for (const lang of ["en", "cs"] as const) {
     // The line of dashes forces a slide break: the cover and two text slides.
     await expect(created.getByRole("list", { name: cs ? "Slidy" : "Slides" }).getByRole("listitem")).toHaveCount(3);
     await expect(panel.getByLabel(cs ? "Název karuselu" : "Carousel name")).toHaveValue("Jezero");
+    // The cover's band and subtitle box share one opacity, which follows the carousel until the cover gets its own.
+    await expect(created.getByTestId("cover-band-opacity").getByRole("slider")).toHaveValue("90");
+    // The number of slides can be changed above the strip: one more text slide, and Undo is offered.
+    await created.getByRole("button", { name: cs ? "Změnit počet" : "Change the number" }).click();
+    const resplit = page.getByTestId("carousel-resplit-dialog");
+    await expect(resplit.getByRole("textbox", { name: cs ? "Počet slidů" : "Number of slides" })).toHaveValue("2");
+    await resplit.getByRole("button", { name: cs ? "O slide víc" : "One slide more" }).click();
+    await resplit.getByRole("button", { name: cs ? "Rozdělit znovu" : "Split again" }).click();
+    await expect(resplit).toBeHidden();
+    await expect(created.getByRole("list", { name: cs ? "Slidy" : "Slides" }).getByRole("listitem")).toHaveCount(4);
+    await expect(created.getByTestId("carousel-notice").getByRole("button", { name: cs ? "Zpět" : "Undo" })).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
