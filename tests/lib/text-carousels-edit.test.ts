@@ -20,6 +20,7 @@ import {
   removeFromLibrary,
   removeSlides,
   replaceInDeck,
+  resplitDeck,
   shiftSentence,
   splitSlideAt,
   styleSlides,
@@ -606,6 +607,43 @@ describe("pasting into a slide", () => {
     const none = paste(crowded, slide.id, 10, 10, story);
     expect(none).toEqual({ deck: crowded, added: 0, truncated: true, caret: { slideId: slide.id, offset: 10 } });
   });
+
+  it("keeps a paragraph one paragraph when a paste into its middle flows on to new slides", () => {
+    // Twelve sentences in one paragraph, on two slides at 44 px in a square.
+    const deck = createDeck({ text: paragraph(1, 12), title: "Vlak", subtitle: "", size: 44, format: "1:1" }, metricsMeasureFor).deck;
+    expect(flags(deck)).toEqual([false, true]);
+    const [first, second] = texts(deck);
+    const more = ` A k tomu ještě ${paragraph(200, 6)}`;
+    const inFirst = first.body.lastIndexOf(" Vlak");
+    const a = paste(deck, first.id, inFirst, inFirst, more);
+    expect(a.added).toBe(2);
+    expect(flags(a.deck)).toEqual([false, true, true, true]);
+    const inSecond = second.body.indexOf(" ", 30);
+    const b = paste(deck, second.id, inSecond, inSecond, more);
+    expect(b.added).toBe(2);
+    expect(flags(b.deck)).toEqual([false, true, true, true]);
+    // A new split gives the one paragraph back: one slide starts a paragraph and no body holds a line break.
+    for (const result of [a, b]) {
+      const again = resplitDeck(result.deck, metricsMeasureFor).deck;
+      expect(flags(again).filter((flag) => !flag)).toHaveLength(1);
+      expect(bodies(again).some((body) => body.includes("\n"))).toBe(false);
+      expect(wholeText(again)).toBe(wholeText(result.deck));
+    }
+    // The same at every space of both slides.
+    const sweep = { pastes: 0, flowed: 0, oneParagraph: 0 };
+    for (const slide of [first, second]) {
+      for (let offset = 1; offset < slide.body.length; offset += 1) {
+        if (slide.body[offset] !== " ") continue;
+        const result = paste(deck, slide.id, offset, offset, more);
+        sweep.pastes += 1;
+        if (result.added > 0) sweep.flowed += 1;
+        if (flags(result.deck).filter((flag) => !flag).length === 1) sweep.oneParagraph += 1;
+      }
+    }
+    // Measured: 130 pastes and every one flowed on. Before, 34 of them left the paragraph in two.
+    expect(sweep).toEqual({ pastes: 130, flowed: 130, oneParagraph: 130 });
+    // About three seconds alone; the whole suite runs many files at once.
+  }, 30_000);
 
   it("drops the flags that a paste makes untrue and keeps the others", () => {
     const deck = make(paragraph(1, 30));

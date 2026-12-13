@@ -589,7 +589,7 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
   const style = textStyle(deck, slide);
   const room = bodyRoom(slide, deck, measureFor);
   const total = cutBody(pasted, 0).sentences;
-  const attempt = (count: number): { bodies: string[]; continues: boolean[]; caret: { index: number; offset: number } } | null => {
+  const attempt = (count: number): { bodies: string[]; continues: boolean[]; caret: { index: number; offset: number }; first: string; last: string } | null => {
     const insert = `${lead}${count === total ? pasted : cutBody(pasted, count).head}${trail}`;
     const joined = `${before}${insert}`;
     const firstBreak = joined.indexOf("\n", before.length);
@@ -597,11 +597,13 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
     const head = open.length && firstBreak >= 0 ? `${wrapOpenMarks(joined.slice(0, firstBreak), [], open)}${joined.slice(firstBreak, lastBreak + 1)}${wrapOpenMarks(joined.slice(lastBreak + 1), open, [])}` : joined;
     const body = `${head}${after}`;
     const lines = body.split("\n").map((line) => line.trim()).filter(Boolean);
+    // The first and the last paragraph of the whole text, before the split deals their parts out over the slides.
+    const edges = { first: lines[0] ?? "", last: lines[lines.length - 1] ?? "" };
     if (!lines.includes(SLIDE_BREAK) && body.length <= MAX_BODY_CHARS && !splitOverflow(body, size, measureFor, room, style).tail) {
-      return { bodies: [body], continues: [false], caret: { index: 0, offset: head.length } };
+      return { bodies: [body], continues: [false], caret: { index: 0, offset: head.length }, ...edges };
     }
     const plan = paginateStory(lines, { size, minSize: size, measureFor, height: Math.min(splitHeight(slideHeight(deck)), room), maxHeight: room, maxSlides: MAX_SLIDES - deck.slides.length + 1, style });
-    return plan.truncated ? null : { bodies: plan.bodies, continues: plan.continues, caret: placeAfter(plan.bodies, counted(head)) };
+    return plan.truncated ? null : { bodies: plan.bodies, continues: plan.continues, caret: placeAfter(plan.bodies, counted(head)), ...edges };
   };
   let count = total;
   let fitted = attempt(total);
@@ -618,13 +620,14 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
     fitted = count > 0 ? attempt(count) : null;
   }
   if (!fitted) return nothing(true);
-  const last = fitted.bodies[fitted.bodies.length - 1];
-  const first = continuing({ ...slide, body: fitted.bodies[0] }, slide.continues === true && sameParagraph(firstLine(slide.body), firstLine(fitted.bodies[0])));
+  // The flags follow whole paragraphs, not the parts of them the split left on each slide: a paste into the middle
+  // of a paragraph that runs over slides leaves it one paragraph.
+  const first = continuing({ ...slide, body: fitted.bodies[0] }, slide.continues === true && sameParagraph(firstLine(slide.body), fitted.first));
   const added = fitted.bodies.slice(1).map((body, at) => slideLike(slide, body, fitted.continues[at + 1]));
   const slides = [...deck.slides];
   slides.splice(index, 1, first, ...added);
   const follower = slides[index + fitted.bodies.length];
-  if (follower?.kind === "text" && follower.continues && !sameParagraph(lastLine(slide.body), lastLine(last))) slides[index + fitted.bodies.length] = continuing(follower, false);
+  if (follower?.kind === "text" && follower.continues && !sameParagraph(lastLine(slide.body), fitted.last)) slides[index + fitted.bodies.length] = continuing(follower, false);
   return {
     deck: { ...deck, slides },
     added: added.length,
