@@ -62,12 +62,12 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
             <div className="flex items-center gap-2">
-              <Checkbox id={`${id}-case`} checked={matchCase} onCheckedChange={(value) => setMatchCase(value === true)} />
+              <Checkbox id={`${id}-case`} className="size-6" checked={matchCase} onCheckedChange={(value) => setMatchCase(value === true)} />
               <Label htmlFor={`${id}-case`}>{f.matchCase}</Label>
             </div>
             {selected.size > 0 && (
               <div className="flex items-center gap-2">
-                <Checkbox id={`${id}-selected`} checked={onlySelected} onCheckedChange={(value) => setOnlySelected(value === true)} />
+                <Checkbox id={`${id}-selected`} className="size-6" checked={onlySelected} onCheckedChange={(value) => setOnlySelected(value === true)} />
                 <Label htmlFor={`${id}-selected`}>{f.onlySelected(selected.size)}</Label>
               </div>
             )}
