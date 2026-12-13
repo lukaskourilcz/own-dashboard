@@ -307,7 +307,8 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
       drawGradient(context, op);
     } else if (op.kind === "grain") {
       // Not drawn, and the layout makes none. Measured on a JPG export at 0.92: the glow steps one level in 255 at
-      // a time, too fine to see, and noise over it left the steps as strong, so it would only add noise.
+      // a time. Noise broke up the flat steps but left the rings as strong, about one level, and they are hard to
+      // see at normal contrast, so grain would only add noise.
     } else {
       context.font = fontCss(op.font);
       context.fillStyle = op.color;
