@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { savedJobPositions } from "../src/lib/demo/fixtures";
+import { jobApplications, savedJobPositions } from "../src/lib/demo/fixtures";
 import { gotoPreview } from "./helpers";
 
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]["page"];
@@ -55,12 +55,14 @@ test("Dev jobs marks the best offer as applied with its Drive letter, then updat
   const saved = await serveSavedOffers(page);
   let payload: Record<string, unknown> | undefined;
   let recorded: Record<string, unknown> | null = null;
+  // The stubbed table still holds the fixture applications. One of them covers the Harbour Systems offer, which
+  // must stay out of the offers when Save reads the applications again.
   await page.route("**/rest/v1/job_applications**", route => {
     if (route.request().method() === "DELETE") {
       recorded = null;
       return route.fulfill({ status: 204, body: "" });
     }
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(recorded ? [recorded] : []) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([...(recorded ? [recorded] : []), ...jobApplications]) });
   });
   await page.route("**/rest/v1/rpc/record_job_application", async route => {
     payload = route.request().postDataJSON();
@@ -97,7 +99,8 @@ test("Dev jobs marks the best offer as applied with its Drive letter, then updat
 
   const sent = main.getByTestId("dev-jobs-sent");
   const row = sent.filter({ hasText: "Senior Frontend Engineer" });
-  await expect(sent.first()).toContainText("Senior Frontend Engineer");
+  // Found by name, not position: from midnight to 1 a.m. in Prague it is dated yesterday, below a fixture sent today.
+  await expect(row).toHaveCount(1);
   await row.getByRole("button", { name: "Update Senior Frontend Engineer", exact: true }).click();
   const progress = page.getByRole("dialog", { name: "Update application" });
   await expect(progress.getByRole("link", { name: "Open the letter in Google Drive" })).toHaveAttribute("href", DRIVE_LETTER);
