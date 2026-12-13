@@ -419,9 +419,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   const index = Math.max(0, deck.slides.findIndex((item) => item.id === activeId));
   const slide = deck.slides[index];
   const activePhoto = slidePhoto(deck, slide);
+  // Asked again when a small copy arrives and on an edit: a full photo that failed once would otherwise never be
+  // tried again while its slide stays open, and the preview would stay on the 400 px copy. A photo that is loaded,
+  // loading or failed in the last half minute is skipped, so this does not loop.
+  const photoVersion = renderer.version;
   useEffect(() => {
     void ensure([activePhoto]);
-  }, [activePhoto, ensure]);
+  }, [activePhoto, deck.slides, photoVersion, ensure]);
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
