@@ -37,6 +37,8 @@ placeholder or generated screenshot.
 
 - **Credits, font sizes and cover positions on the closing slide** — The closing slide has a second line, under the shop logos, and "Available on all platforms" now starts there. The line under the covers starts empty and is drawn smaller, made for credits such as "napsala: Eva Vzorová | čte: Adam Vzor"; when it takes two lines, the bar stays at the end of the first. The heading and both lines each have a font size from 60 % to 160 %, and a long line still shrinks to fit. A slider in each cover's row moves the book cover or the audiobook cover left or right, as far as the side margins; where they overlap, the audiobook lies on top. Closing slides you made before keep their look; a new one copied from them starts with their line under the logos.
 
+- **Instant photos and your logo** — The cover can show up to three of your photos above the title, each in a white instant print frame with a note written by hand in blue or black ballpoint or black marker. You can also put your logo on the slides in white, in black, or on Auto, which picks whichever reads better, always on a transparent background. Each slide can show or hide it and give it its own colour on its Look tab. Photos, logo and title never overlap, and anything that had to shrink is flagged before you download.
+
 ### Fixes
 
 - Design studio: cover titles and pull quotes keep a number with its unit and a preposition with its word when they are set in capitals.

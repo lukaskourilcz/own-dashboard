@@ -14,7 +14,7 @@ import { useCarouselStore } from "@/components/text-carousels/use-carousel-store
 import { useStudioRenderer, type StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
 import { useDateLocale, useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { closingPhotos } from "@/lib/text-carousels/closing";
+import { slideImages } from "@/lib/text-carousels/closing";
 import { MAX_SOURCE_CHARS, slideText, type Carousel } from "@/lib/text-carousels/model";
 
 const PASTE_MIN_CHARS = 40;
@@ -85,8 +85,9 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
   const open = openId ? store.carousels.find((carousel) => carousel.id === openId) ?? null : null;
 
   const { ensure } = renderer;
+  // Each list thumbnail draws the carousel's first slide: its photo, its instant photos and the logo where it shows.
   useEffect(() => {
-    if (!open) void ensure(store.carousels.flatMap((carousel) => [carousel.deck.slides[0]?.photo === undefined ? carousel.deck.photo : carousel.deck.slides[0]?.photo, ...(carousel.deck.slides[0] ? closingPhotos(carousel.deck.slides[0]) : [])]), "thumb");
+    if (!open) void ensure(store.carousels.flatMap(({ deck }) => (deck.slides[0] ? slideImages(deck, deck.slides[0]) : [deck.photo])), "thumb");
   }, [open, store.carousels, ensure]);
 
   // A story pasted on the list, with no field in focus, opens the new-carousel dialog with that story filled in.

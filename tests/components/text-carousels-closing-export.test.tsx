@@ -28,7 +28,8 @@ function deckWith(closing: ClosingSlide, change: Partial<Deck> = {}): Deck {
 }
 
 const finished = (): ClosingSlide => ({ ...newClosingSlide(t.closing.defaultCaption), book: BOOK, audiobook: AUDIOBOOK });
-const ready = { measureFor: metricsMeasureFor, fontsReady: () => true, failedPhotos: new Set<string>() };
+/** A renderer with fonts and photos ready; `photos` is there for checks that read what lies under the logo. */
+const ready = { measureFor: metricsMeasureFor, fontsReady: () => true, failedPhotos: new Set<string>(), photos: new Map() };
 const visible = (deck: Deck) => deck.slides.filter((slide) => !slide.hidden);
 
 describe("checkDeck with a closing slide", () => {

@@ -4,6 +4,7 @@ import { layoutSlide, type DrawOp, type SlideLayout } from "@/lib/text-carousels
 import { applyLook, contrast, LOOK_PRESETS } from "@/lib/text-carousels/looks";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { BAND_POSITIONS, coverStyle, DeckSchema, DEFAULT_DECK_STYLE, FORMATS, SLIDE_WIDTH, slideHeight, type CoverSlide, type Deck, type DeckStyle } from "@/lib/text-carousels/model";
+import { named, recordingContext, type Call } from "../helpers/recording-context";
 
 /**
  * The cover's band and subtitle box: one colour and one opacity for both, the carousel's unless the cover has
@@ -239,25 +240,10 @@ describe("the cover's band and subtitle box", () => {
   });
 });
 
-type Call = { name: string; args: unknown[]; alpha: unknown; fill: unknown };
-
-/** A 2D context that draws nothing and writes down every call, with the alpha and the fill colour set at that moment. */
-function recordingContext(): { context: CanvasRenderingContext2D; calls: Call[] } {
-  const calls: Call[] = [];
-  const state: Record<string, unknown> = {};
-  const context = new Proxy(state, {
-    get: (target, name: string) => (name in target ? target[name] : (...args: unknown[]) => { calls.push({ name, args, alpha: target.globalAlpha, fill: target.fillStyle }); }),
-    set: (target, name: string, value: unknown) => {
-      target[name] = value;
-      return true;
-    },
-  });
-  return { context: context as unknown as CanvasRenderingContext2D, calls };
-}
-
 const GROUND: DrawOp = { kind: "photo", photo: null, ground: "#24222f" };
 const layoutOf = (...ops: DrawOp[]): SlideLayout => ({ width: 1080, height: 1350, ops: [GROUND, ...ops], warnings: [] });
-const named = (calls: Call[], ...names: string[]) => calls.filter((call) => names.includes(call.name));
+/** Each call as its name, arguments, opacity and fill colour at that moment. */
+const brief = (call: Call) => ({ name: call.name, args: call.args, alpha: call.state.globalAlpha, fill: call.state.fillStyle });
 
 describe("drawing a shape", () => {
   const band = { x: 0, y: 810, w: 1080, h: 323.2 };
@@ -276,7 +262,7 @@ describe("drawing a shape", () => {
       ["fill"],
     ]);
     const [fill] = named(calls, "fill");
-    expect(fill).toMatchObject({ alpha: 0.6, fill: "#1d1b29" });
+    expect(fill.state).toMatchObject({ globalAlpha: 0.6, fillStyle: "#1d1b29" });
   });
 
   it("starts a new path for each shape and leaves its opacity behind", () => {
@@ -288,9 +274,9 @@ describe("drawing a shape", () => {
     ), new Map());
 
     expect(named(calls, "beginPath")).toHaveLength(2);
-    expect(named(calls, "fill").map((call) => [call.alpha, call.fill])).toEqual([[0.5, "#000000"], [0.94, "#f5efe6"]]);
+    expect(named(calls, "fill").map((call) => [call.state.globalAlpha, call.state.fillStyle])).toEqual([[0.5, "#000000"], [0.94, "#f5efe6"]]);
     // The text after a see-through shape is drawn solid.
-    expect(named(calls, "fillText")).toEqual([{ name: "fillText", args: ["CHATA", 540, 900], alpha: 1, fill: "#ffffff" }]);
+    expect(named(calls, "fillText").map(brief)).toEqual([{ name: "fillText", args: ["CHATA", 540, 900], alpha: 1, fill: "#ffffff" }]);
   });
 
   it("still draws plain and rounded rectangles, text and the arrow as before", () => {
@@ -302,7 +288,7 @@ describe("drawing a shape", () => {
       { kind: "arrow", x: 1002, y: 675, size: 35, color: "#ffffff" },
     ), new Map());
 
-    expect(named(calls, "fillRect").map((call) => [call.args, call.alpha, call.fill])).toEqual([
+    expect(named(calls, "fillRect").map((call) => [call.args, call.state.globalAlpha, call.state.fillStyle])).toEqual([
       [[0, 0, 1080, 1350], 1, "#24222f"],
       [[0, 200, 1080, 400], 0.9, "#1d1b29"],
     ]);
@@ -324,11 +310,11 @@ describe("drawing the cover", () => {
     expect(named(calls, "fillRect").map((call) => call.args)).toEqual([[0, 0, layout.width, layout.height]]);
     expect(named(calls, "beginPath")).toHaveLength(1);
     expect(named(calls, "rect").map((call) => call.args)).toEqual(shape.rects.map((rect) => [rect.x, rect.y, rect.w, rect.h]));
-    expect(named(calls, "fill")).toEqual([{ name: "fill", args: [], alpha: 0.72, fill: "#1d1b29" }]);
+    expect(named(calls, "fill").map(brief)).toEqual([{ name: "fill", args: [], alpha: 0.72, fill: "#1d1b29" }]);
     // The shape is filled before any text is drawn, and the text is solid.
     const order = calls.map((call) => call.name);
     expect(order.indexOf("fill")).toBeLessThan(order.indexOf("fillText"));
-    expect(named(calls, "fillText").every((call) => call.alpha === 1)).toBe(true);
+    expect(named(calls, "fillText").every((call) => call.state.globalAlpha === 1)).toBe(true);
   });
 });
 

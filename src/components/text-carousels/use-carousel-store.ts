@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "re
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { closingDemoCarousel, drawDemoPicture, PREVIEW_OWNER } from "@/lib/demo/text-carousel-closing-demo";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
+import { drawInstantDemoPicture, instantsDemoCarousel } from "@/lib/demo/text-carousel-instants-demo";
 import { qk } from "@/lib/queries/keys";
 import type { Carousel, Deck, Photo } from "@/lib/text-carousels/model";
 import type { PexelsSearch } from "@/lib/text-carousels/pexels";
@@ -75,11 +76,21 @@ function currentVersion(ledger: Ledger, id: string, base: string): string {
   return version;
 }
 
-/** The preview's carousels to start from: `?studioFixture=closing` asks for "Noční vlak" with a closing slide. */
-type Fixture = "closing" | null;
+/**
+ * The preview's carousels to start from: `?studioFixture=closing` asks for "Noční vlak" with a closing slide, and
+ * `?studioFixture=instants` for the same with instant photos on the cover and a logo.
+ */
+type Fixture = "closing" | "instants" | null;
 
 function readFixture(): Fixture {
-  return new URLSearchParams(window.location.search).get("studioFixture") === "closing" ? "closing" : null;
+  const asked = new URLSearchParams(window.location.search).get("studioFixture");
+  return asked === "closing" || asked === "instants" ? asked : null;
+}
+
+function seedOf(fixture: Fixture): Carousel {
+  if (fixture === "closing") return closingDemoCarousel();
+  if (fixture === "instants") return instantsDemoCarousel();
+  return demoCarousel();
 }
 
 /** The address of the page does not change while the panel is open, so there is nothing to listen to. */
@@ -103,7 +114,7 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
   // The flag is read after hydration: the server and the first render in the browser both start from the plain
   // demo carousel, so the page renders the same on both sides, and the list then becomes the one asked for.
   const fixture = useSyncExternalStore(noAddressEvents, readFixture, () => null);
-  const seed = useMemo(() => [fixture === "closing" ? closingDemoCarousel() : demoCarousel()], [fixture]);
+  const seed = useMemo(() => [seedOf(fixture)], [fixture]);
   /** The preview's carousels once the owner has changed any; until then the seed. */
   const [previewList, setPreviewList] = useState<Carousel[] | null>(null);
   const previewFiles = useRef(new Map<string, Blob>());
@@ -169,8 +180,8 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
     if (!isPreview) return downloadPhoto(path);
     const file = previewFiles.current.get(path);
     if (file) return file;
-    // The demo's covers and logo are drawn the first time they are asked for and kept like an upload.
-    const drawn = await drawDemoPicture(path);
+    // The demo's covers, logos and photos are drawn the first time they are asked for and kept like an upload.
+    const drawn = (await drawDemoPicture(path)) ?? (await drawInstantDemoPicture(path));
     if (!drawn) throw new Error("photo-unavailable");
     previewFiles.current.set(path, drawn);
     return drawn;

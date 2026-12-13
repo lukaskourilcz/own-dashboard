@@ -11,14 +11,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { applyPhoto, createDeck } from "@/lib/text-carousels/deck";
+import { newestLogo } from "@/lib/text-carousels/logo";
 import { BODY_SIZE_DEFAULT, BODY_SIZE_MAX, BODY_SIZE_MIN, FORMATS, MAX_SLIDES, MAX_SOURCE_CHARS, type Carousel, type Deck, type Format, type Photo } from "@/lib/text-carousels/model";
 import type { LineBreaks } from "@/lib/text-carousels/normalize";
 import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
+import { copyLogo, type CopiedLogo } from "./logo-actions";
 import type { CarouselStore } from "./use-carousel-store";
 import { SlideCountField } from "./slide-count-field";
 import { previewBodies, SplitPreview, type SplitState } from "./split-preview";
 import { LINE_BREAKS, PREVIEW_DELAY_MS, SINGLE_BREAK, useSettled } from "./story-input";
-import { Choice, Legend } from "./style-controls";
+import { Choice, Legend, SwitchField } from "./style-controls";
 import { TextFileButton } from "./text-file-button";
 import type { StudioRenderer } from "./use-studio-renderer";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -39,10 +41,14 @@ type Strings = (typeof textCarousels)["en"];
 const SIZE_STEP = 2;
 
 const CHOICES_KEY = "ods.text-carousels.new";
-export type NewCarouselChoices = { format: Format; size: number; styleFrom: string };
-const DEFAULT_CHOICES: NewCarouselChoices = { format: "4:5", size: BODY_SIZE_DEFAULT, styleFrom: "" };
+/** `logo`: whether a new carousel copies the logo of the newest carousel that has one. */
+export type NewCarouselChoices = { format: Format; size: number; styleFrom: string; logo: boolean };
+const DEFAULT_CHOICES: NewCarouselChoices = { format: "4:5", size: BODY_SIZE_DEFAULT, styleFrom: "", logo: true };
 
-/** What the browser stored as the last format, size and look; anything unreadable or out of range is the default. */
+/**
+ * What the browser stored as the last format, size, look and logo choice; anything unreadable or out of range is
+ * the default. Choices stored before the logo existed copy it.
+ */
 export function parseChoices(raw: string | null): NewCarouselChoices {
   let stored: unknown;
   try {
@@ -51,11 +57,12 @@ export function parseChoices(raw: string | null): NewCarouselChoices {
     stored = null;
   }
   if (!stored || typeof stored !== "object") return DEFAULT_CHOICES;
-  const { format, size, styleFrom } = stored as Record<string, unknown>;
+  const { format, size, styleFrom, logo } = stored as Record<string, unknown>;
   return {
     format: FORMATS.find((item) => item === format) ?? DEFAULT_CHOICES.format,
     size: typeof size === "number" && Number.isFinite(size) ? Math.min(BODY_SIZE_MAX, Math.max(BODY_SIZE_MIN, Math.round(size / SIZE_STEP) * SIZE_STEP)) : DEFAULT_CHOICES.size,
     styleFrom: typeof styleFrom === "string" && styleFrom.length <= 64 ? styleFrom : "",
+    logo: typeof logo === "boolean" ? logo : DEFAULT_CHOICES.logo,
   };
 }
 
@@ -149,7 +156,11 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const source = store.carousels.find((carousel) => carousel.id === choices.styleFrom) ?? null;
   const sourceDeck = source?.deck ?? null;
   const [busy, setBusy] = useState(false);
+  /** The carousel is made and its logo is being copied into it. */
+  const [copying, setCopying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The switch shows only when there is a logo to copy.
+  const logoSource = newestLogo(store.carousels, "");
   const story = useRef<HTMLTextAreaElement>(null);
   // State is one render late for a second Cmd/Ctrl + Enter pressed right after the first.
   const submitting = useRef(false);
@@ -228,7 +239,29 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       if (sourceDeck) await ensureFonts(sourceDeck);
       const { deck, truncated, rest, detectedTitle: lead, count } = createDeck({ text, title, subtitle, photo: null, lineBreaks, slides: slides ?? undefined, ...lookOf(sourceDeck, format, size) }, measureFor);
       const photo = await search;
-      const carousel = await store.create((name.trim() || title.trim() || lead || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
+      const created = await store.create((name.trim() || title.trim() || lead || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
+      // The carousel exists from here on, so nothing below may end in the dialog's error: it opens either way.
+      let carousel = created;
+      let logoFailed = false;
+      if (choices.logo && newestLogo(store.carousels, created.id)) {
+        setCopying(true);
+        let copied: CopiedLogo | null = null;
+        try {
+          copied = await copyLogo(store, created.id);
+        } catch {
+          logoFailed = true;
+        }
+        if (copied) {
+          const withLogo = { ...created.deck, logo: copied.logo };
+          try {
+            carousel = { ...created, deck: withLogo, updatedAt: await store.save(created.id, created.title, withLogo, created.updatedAt) };
+          } catch {
+            // The store keeps the deck with the logo as a draft, and the editor opens that draft and saves it again.
+            // So the copied file stays: deleting it here would leave the draft pointing at nothing.
+            carousel = { ...created, deck: withLogo };
+          }
+        }
+      }
       setName("");
       setTitle("");
       setSubtitle("");
@@ -244,12 +277,14 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
         ...(truncated ? [t.truncated(rest.join("\n\n").length)] : deck.bodySize < asked ? [t.shrunk(deck.bodySize, asked)] : []),
         ...(truncated || !count ? [] : count.outcome === "more" ? [t.countMore(count.asked, made)] : count.outcome === "fewer" ? [t.countFewer(count.asked, made)] : []),
         ...(!photo && !store.preview ? [t.noPhoto] : []),
+        ...(logoFailed ? [strings.logo.copyFailed] : []),
       ]);
     } catch {
       setError(t.failed);
     } finally {
       submitting.current = false;
       setBusy(false);
+      setCopying(false);
     }
   };
 
@@ -359,12 +394,13 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
                   <Input id={`${id}-name`} className="max-md:text-base" value={name} maxLength={200} placeholder={t.namePlaceholder} onChange={(event) => setName(event.target.value)} />
                 </div>
               </div>
+              {logoSource && <SwitchField label={strings.logo.newDialog} checked={choices.logo} help={strings.logo.newDialogHelp} onChange={(logo) => choose({ logo })} />}
             </div>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{strings.cancel}</Button>
-            <Button type="submit" disabled={busy || !measurer}>{busy ? t.working : t.submit}</Button>
+            <Button type="submit" disabled={busy || !measurer}>{copying ? strings.logo.copying : busy ? t.working : t.submit}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

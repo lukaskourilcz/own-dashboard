@@ -5,16 +5,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DesignStudioPanel, pastedStory } from "@/components/panels/design-studio-panel";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
+import { instantsDemoCarousel } from "@/lib/demo/text-carousel-instants-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { MAX_SOURCE_CHARS } from "@/lib/text-carousels/model";
+import { instantPhotos, MAX_SOURCE_CHARS, type Photo } from "@/lib/text-carousels/model";
 
 /**
  * The Design studio panel on the preview store: a story pasted on the list and the carousel remembered for the
  * browser tab. The editor, the canvas and the fonts are stood in for; they have their own tests.
  */
+const mocks = vi.hoisted(() => ({ ensure: vi.fn<(photos: unknown[], tier?: string) => Promise<undefined>>(async () => undefined) }));
 vi.mock("@/components/text-carousels/use-studio-renderer", async () => {
   const { metricsMeasureFor } = await import("@/lib/text-carousels/metrics");
-  const renderer = { status: "ready", measureFor: metricsMeasureFor, photos: new Map(), failedPhotos: new Set(), version: 0, ensure: async () => undefined, fontsReady: () => true, ensureFonts: async () => undefined };
+  const renderer = { status: "ready", measureFor: metricsMeasureFor, photos: new Map(), failedPhotos: new Set(), version: 0, ensure: mocks.ensure, fontsReady: () => true, ensureFonts: async () => undefined };
   return { useStudioRenderer: () => renderer };
 });
 vi.mock("@/components/text-carousels/carousel-canvas", () => ({ CarouselCanvas: () => null, useSlideLayout: () => null }));
@@ -71,6 +73,23 @@ afterEach(() => {
 });
 
 describe("Design studio panel", () => {
+  it("loads each list thumbnail's cover with its instant photos and the logo", async () => {
+    const before = window.location.href;
+    window.history.replaceState(null, "", "/dev-preview?tab=design-studio&studioFixture=instants");
+    mocks.ensure.mockClear();
+    try {
+      await render();
+      await wait(20);
+      const { deck } = instantsDemoCarousel();
+      const asked = mocks.ensure.mock.calls.filter(([, tier]) => tier === "thumb").flatMap(([photos]) => photos as Array<Photo | null>);
+      const paths = asked.flatMap((photo) => (photo?.kind === "upload" ? [photo.path] : []));
+      for (const photo of instantPhotos(deck.slides[0])) expect(paths).toContain(photo.kind === "upload" ? photo.path : null);
+      expect(paths).toContain(deck.logo!.picture.path);
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
   it("opens the new-carousel dialog with a story pasted on the list and then the carousel made from it", async () => {
     await render();
     expect(list()).not.toBeNull();

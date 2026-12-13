@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { gotoPreview, watchConsole } from "./helpers";
@@ -5,8 +6,8 @@ type AxePage = ConstructorParameters<typeof AxeBuilder>[0]["page"];
 
 /**
  * Design studio (owner request, 13 December 2026) on /dev-preview: the demo carousel, formatting a slide, ticking
- * slides for a photo and a download, undo, and a new carousel split from pasted text. The preview reads and writes
- * nothing.
+ * slides for a photo and a download, undo, and a new carousel split from pasted text; then instant photos on the
+ * cover and a logo on the slides. The preview reads and writes nothing, and every picture is drawn in the page.
  */
 const STORY = [
   "Ráno jsme vyrazili k jezeru ještě za tmy. Cesta vedla lesem a pod nohama křupal zmrzlý sníh. Nikdo nemluvil, protože jsme všichni chtěli slyšet první ptáky.",
@@ -66,6 +67,56 @@ async function coverFile(page: import("@playwright/test").Page, kind: "book" | "
     return [...new Uint8Array(await blob.arrayBuffer())];
   }, kind);
   return { name: `${kind}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from(bytes) };
+}
+
+/**
+ * A made-up wordmark drawn in the page, standing in for the owner's logo: white bold "VZOR" on a plain #202020
+ * ground, which the studio takes away before the logo is used.
+ */
+async function logoFile(page: import("@playwright/test").Page) {
+  const bytes = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 520;
+    canvas.height = 150;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#202020";
+    context.fillRect(0, 0, 520, 150);
+    context.fillStyle = "#ffffff";
+    context.font = "bold 112px sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText("VZOR", 260, 78);
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!), "image/png"));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  });
+  return { name: "vzor.png", mimeType: "image/png", buffer: Buffer.from(bytes) };
+}
+
+/** A part of the slide in slide pixels: the slide is 1080 px wide whatever size the preview shows it at. */
+type SlideBox = { x: number; y: number; w: number; h: number };
+
+/**
+ * The share of `box` on the preview canvas whose pixels are light (R, G and B at least 220), near the frame's paper
+ * (#f1ede4, each channel within 12) or near the logo's black (#111111, each channel within 10). The canvas is as
+ * wide as it shows times the pixel density, not 1080, so the box is scaled by canvas.width / 1080 before it is read.
+ */
+function shareOf(canvas: import("@playwright/test").Locator, box: SlideBox, kind: "light" | "paper" | "black") {
+  return canvas.evaluate((element: HTMLCanvasElement, [area, which]) => {
+    const scale = element.width / 1080;
+    const x = Math.round(area.x * scale);
+    const y = Math.round(area.y * scale);
+    const w = Math.max(1, Math.round(area.w * scale));
+    const h = Math.max(1, Math.round(area.h * scale));
+    const data = element.getContext("2d")!.getImageData(x, y, w, h).data;
+    let hits = 0;
+    for (let index = 0; index < data.length; index += 4) {
+      const [r, g, b] = [data[index], data[index + 1], data[index + 2]];
+      const near = (red: number, green: number, blue: number, by: number) => Math.abs(r - red) <= by && Math.abs(g - green) <= by && Math.abs(b - blue) <= by;
+      const hit = which === "light" ? r >= 220 && g >= 220 && b >= 220 : which === "paper" ? near(0xf1, 0xed, 0xe4, 12) : near(0x11, 0x11, 0x11, 10);
+      if (hit) hits += 1;
+    }
+    return hits / (w * h);
+  }, [box, kind] as const);
 }
 
 for (const lang of ["en", "cs"] as const) {
@@ -365,6 +416,163 @@ for (const lang of ["en", "cs"] as const) {
     await exporter.getByRole("button", { name: cs ? "Stáhnout" : "Download", exact: true }).click();
     expect((await closingFile).suggestedFilename()).toBe("jezero-06.png");
     await expect(exporter).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
+  test(`Design studio puts instant photos and a logo on the slides (${lang})`, async ({ page }) => {
+    const errors = watchConsole(page);
+    await gotoPreview(page, { lang, theme: cs ? "dark" : "light" });
+    await page.goto("/dev-preview?tab=design-studio&studioFixture=instants");
+
+    const panel = page.getByTestId("design-studio-panel");
+    await panel.getByTestId("carousel-list").getByRole("button", { name: cs ? "Otevřít Noční vlak" : "Open Noční vlak" }).click();
+    const editor = panel.getByTestId("carousel-editor");
+    await expect(editor).toBeVisible();
+    const slides = editor.getByRole("list", { name: cs ? "Slidy" : "Slides" }).getByRole("listitem");
+    // The preview of the open slide is the one canvas in the editor that has a name.
+    const preview = editor.locator('canvas[role="img"]');
+    const undo = editor.getByRole("button", { name: cs ? "Zpět (Cmd/Ctrl + Z)" : "Undo (Cmd/Ctrl + Z)" });
+
+    // The fixture's cover holds two instant photos with their notes.
+    const instants = editor.getByTestId("instant-fields");
+    const rows = instants.getByRole("list", { name: cs ? "Instantní fotky" : "Instant photos" }).getByRole("listitem");
+    const note = (index: number) => instants.getByLabel(cs ? `Popisek fotky ${index}` : `Note on photo ${index}`, { exact: true });
+    await expect(rows).toHaveCount(2);
+    await expect(note(1)).toHaveValue("Nástupiště 3");
+    await expect(note(2)).toHaveValue("Cesta domů");
+    // The frames are drawn on the canvas: their paper shows above the title. The grid is an SVG over the canvas.
+    const frames: SlideBox = { x: 72, y: 125, w: 936, h: 665 };
+    await expect.poll(() => shareOf(preview, frames, "paper")).toBeGreaterThan(0.01);
+
+    // Down to one photo, then a second one from a picture drawn in the page, uploaded through the picker.
+    await instants.getByRole("button", { name: cs ? "Odebrat fotku 2 z úvodu" : "Remove photo 2 from the cover" }).click();
+    await expect(rows).toHaveCount(1);
+    const addPhoto = instants.getByRole("button", { name: cs ? "Přidat fotku" : "Add photo", exact: true });
+    await addPhoto.click();
+    await instants.getByRole("button", { name: cs ? "Nahrát nebo najít nové fotky" : "Upload or find new photos" }).click();
+    const photoDialog = page.getByTestId("carousel-photo-dialog");
+    await photoDialog.locator('input[type="file"]').setInputFiles(await photoFile(page));
+    await expect(photoDialog.getByRole("status")).toBeVisible();
+    await photoDialog.getByRole("button", { name: cs ? "Hotovo" : "Done", exact: true }).click();
+    await expect(photoDialog).toBeHidden();
+    await instants.getByRole("button", { name: cs ? "Zavřít" : "Close", exact: true }).click();
+    await expect(rows).toHaveCount(2);
+    await note(2).fill("Les u trati");
+    await expect(note(2)).toHaveValue("Les u trati");
+
+    // The writing switches to the black marker, and the film look goes on and off.
+    const marker = instants.getByRole("button", { name: cs ? "Černá fixa" : "Black marker", exact: true });
+    await marker.click();
+    await expect(marker).toHaveAttribute("aria-pressed", "true");
+    const film = instants.getByRole("switch", { name: cs ? "Filmový vzhled" : "Film look" });
+    await film.click();
+    await expect(film).toBeChecked();
+    await film.click();
+    await expect(film).not.toBeChecked();
+
+    // A third photo from the carousel's own photos, with a note. Undo takes the note back, then the photo.
+    await addPhoto.click();
+    await instants.getByRole("button", { name: cs ? "Vybrat: fotka 3" : "Choose photo 3", exact: true }).click();
+    await instants.getByRole("button", { name: cs ? "Přidat (1)" : "Add (1)", exact: true }).click();
+    await expect(rows).toHaveCount(3);
+    await expect(note(3)).toBeFocused();
+    await note(3).fill("Nádraží");
+    await undo.click();
+    await expect(note(3)).toHaveValue("");
+    await undo.click();
+    await expect(rows).toHaveCount(2);
+
+    // The logo: the fixture's is removed, and a wordmark drawn in the page is added with its dark ground taken away.
+    await editor.getByRole("tab", { name: cs ? "Karusel" : "Carousel" }).click();
+    const logo = editor.getByTestId("logo-fields");
+    await expect(logo.getByRole("img", { name: cs ? "Tvoje logo na tmavém a světlém pozadí" : "Your logo on a dark and a light background" })).toBeVisible();
+    await logo.getByRole("button", { name: cs ? "Odebrat logo" : "Remove logo" }).click();
+    await expect(logo.getByRole("button", { name: cs ? "Přidat logo" : "Add logo" })).toBeVisible();
+    await logo.getByTestId("logo-file").setInputFiles(await logoFile(page));
+    const check = page.getByTestId("logo-check");
+    await expect(check).toBeVisible();
+    await check.getByRole("button", { name: cs ? "Použít logo" : "Use logo", exact: true }).click();
+    await expect(check).toBeHidden();
+    await expect(logo.getByRole("button", { name: cs ? "Odebrat logo" : "Remove logo" })).toBeVisible();
+
+    // White, chosen outright. Auto says what it would pick on this dark cover.
+    await logo.getByRole("button", { name: cs ? "Bílé" : "White", exact: true }).click();
+    await expect(logo.getByRole("button", { name: cs ? "Automaticky (bílé)" : "Auto (white)", exact: true })).toBeVisible();
+    // The cover's logo stands top centre. Its letters are light, and the ground between them stays the slide's own:
+    // a box would make the whole mark light.
+    const top: SlideBox = { x: 300, y: 40, w: 480, h: 60 };
+    // The middle of the mark itself, about 210 × 58 px from y 40: letters fill under half of it.
+    const mark: SlideBox = { x: 440, y: 48, w: 200, h: 40 };
+    await expect.poll(() => shareOf(preview, top, "light")).toBeGreaterThan(0.01);
+    const white = await shareOf(preview, top, "light");
+    expect(await shareOf(preview, mark, "light")).toBeLessThan(0.6);
+    // Black takes the light away and draws the letters dark, still without a box round them. Undo brings white
+    // back in one step.
+    await logo.getByRole("button", { name: cs ? "Černé" : "Black", exact: true }).click();
+    await expect.poll(() => shareOf(preview, top, "light")).toBeLessThan(white / 5);
+    const dark = await shareOf(preview, mark, "black");
+    expect(dark).toBeGreaterThan(0.01);
+    expect(dark).toBeLessThan(0.6);
+    await undo.click();
+    await expect.poll(() => shareOf(preview, top, "light")).toBeGreaterThan(white * 0.8);
+    // With Show off on the cover, nothing light is left there.
+    await logo.getByTestId("logo-cover").getByRole("switch", { name: cs ? "Zobrazit" : "Show" }).click();
+    await expect.poll(() => shareOf(preview, top, "light")).toBeLessThan(0.001);
+    await undo.click();
+    await expect.poll(() => shareOf(preview, top, "light")).toBeGreaterThan(white * 0.8);
+
+    // A text slide shows the logo once its Look tab says so, bottom centre, and can give it its own colour.
+    await slides.nth(1).getByRole("button").first().click();
+    await editor.getByRole("tab", { name: cs ? "Vzhled" : "Look" }).click();
+    const own = editor.getByTestId("slide-logo-fields");
+    await own.getByRole("switch", { name: cs ? "Logo na tomto slidu" : "Logo on this slide" }).click();
+    const height = 1350;
+    const bottom: SlideBox = { x: 400, y: height - 80, w: 280, h: 40 };
+    await expect.poll(() => shareOf(preview, bottom, "light")).toBeGreaterThan(0.01);
+    const textWhite = await shareOf(preview, bottom, "light");
+    await own.getByRole("button", { name: cs ? "Černé" : "Black", exact: true }).click();
+    await expect.poll(() => shareOf(preview, bottom, "light")).toBeLessThan(textWhite / 5);
+
+    // The cover still downloads as a 1080 × 1350 picture.
+    await slides.nth(0).getByRole("button").first().click();
+    await editor.getByRole("button", { name: cs ? "Stáhnout tenhle slide" : "Download this slide" }).click();
+    const exporter = page.getByTestId("carousel-export-dialog");
+    await expect(exporter.getByText(cs ? "Všechny slidy jsou připravené." : "Every slide is ready.")).toBeVisible();
+    const download = page.waitForEvent("download");
+    await exporter.getByRole("button", { name: cs ? "Stáhnout" : "Download", exact: true }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^nocni-vlak-0\d\.png$/);
+    const png = readFileSync((await file.path())!);
+    // A PNG's header gives the width and the height as 32-bit numbers from byte 16.
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, height]);
+    await expect(exporter).toBeHidden();
+
+    // On a phone the page does not scroll sideways and every button of both sections is a 44 px target. A role
+    // of button leaves out the switches, which are 20 px high with a label to press beside them.
+    await page.setViewportSize({ width: 360, height: 740 });
+    await editor.getByRole("tab", { name: "Text", exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    const targets = async (section: import("@playwright/test").Locator) => {
+      for (const button of await section.getByRole("button").all()) {
+        const box = await button.boundingBox();
+        expect(box?.height ?? 0, (await button.getAttribute("aria-label")) ?? (await button.textContent()) ?? "").toBeGreaterThanOrEqual(44);
+      }
+    };
+    await targets(instants);
+    const scan = async (include: string) => {
+      // From the top, as in the test above, so no control sits under the sticky editor header.
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        for (const scroller of document.querySelectorAll(".mac-content-scroll")) scroller.scrollTop = 0;
+      });
+      const result = await new AxeBuilder({ page: page as unknown as AxePage }).include(include).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+      return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(" | ")}`);
+    };
+    expect(await scan('[data-testid="instant-fields"]')).toEqual([]);
+    await editor.getByRole("tab", { name: cs ? "Karusel" : "Carousel" }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await targets(logo);
+    expect(await scan('[data-testid="logo-fields"]')).toEqual([]);
     expect(errors).toEqual([]);
   });
 }

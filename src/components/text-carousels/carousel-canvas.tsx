@@ -12,7 +12,7 @@ import type { StudioRenderer } from "./use-studio-renderer";
  * so editing one slide redraws one.
  */
 export function useSlideLayout(slide: Slide | undefined, deck: Deck, renderer: StudioRenderer, position?: SlidePosition): SlideLayout | null {
-  const { photo, accent, bodySize, style, format } = deck;
+  const { photo, accent, bodySize, style, format, logo } = deck;
   const { measureFor, fontsReady, ensureFonts } = renderer;
   const ready = fontsReady(deck);
   useEffect(() => {
@@ -21,9 +21,9 @@ export function useSlideLayout(slide: Slide | undefined, deck: Deck, renderer: S
   const index = position?.index;
   const total = position?.total;
   return useMemo(
-    () => (measureFor && ready && slide ? layoutSlide(slide, { ...deck, photo, accent, bodySize, style, format }, measureFor, index === undefined || total === undefined ? undefined : { index, total }) : null),
+    () => (measureFor && ready && slide ? layoutSlide(slide, { ...deck, photo, accent, bodySize, style, format, logo }, measureFor, index === undefined || total === undefined ? undefined : { index, total }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the layout reads only these deck fields
-    [slide, photo, accent, bodySize, style, format, measureFor, ready, index, total],
+    [slide, photo, accent, bodySize, style, format, logo, measureFor, ready, index, total],
   );
 }
 

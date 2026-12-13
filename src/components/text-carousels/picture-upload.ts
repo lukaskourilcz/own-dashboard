@@ -1,11 +1,13 @@
 import { detectBackdrop, ONE_PIECE, removeBackdrop } from "@/lib/text-carousels/backdrop";
+import { detectFlatBackdrop, knockOutBackdrop, markInk, trimClear } from "@/lib/text-carousels/logo-mark";
 import type { Pixels } from "@/lib/text-carousels/palette";
 
 /**
  * Prepares a cover or a logo file for the closing slide before it is uploaded. Unlike a photo, a picture is never
  * cropped and keeps its see-through parts: it is stored as PNG when it has any, otherwise as JPEG. A cover that
- * stands on a plain backdrop also comes cut out, so the owner can choose. The helpers at the top are pure and
- * tested; the rest needs a browser.
+ * stands on a plain backdrop also comes cut out, so the owner can choose. The owner's own logo (`prepareLogo`) is
+ * always a PNG, cropped to what shows, and loses a flat background with logo-mark.ts. The helpers at the top are
+ * pure and tested; the rest needs a browser.
  */
 
 /** The longer side of a stored cover, and of a stored logo, in pixels. */
@@ -39,6 +41,20 @@ export type PreparedCover = PreparedPicture & {
    * check offers the picture as it is first. A photographed book stays in one piece.
    */
   cutInPieces?: boolean;
+};
+
+/**
+ * What happened to a logo's background: the file had see-through parts already ("clear"), its plain background was
+ * taken away ("removed"), or none was found and the logo keeps it ("kept").
+ */
+export type LogoStatus = "clear" | "removed" | "kept";
+
+export type PreparedLogo = {
+  /** The file as stored when the owner keeps it. `mono` is true for a mark in one colour. */
+  original: PreparedPicture & { mono: boolean };
+  /** The mark without its background; null when the file was clear already or no plain background was found. */
+  cut: (PreparedPicture & { mono: boolean }) | null;
+  status: LogoStatus;
 };
 
 /** The size a picture is stored at: its longer side at most `maxSide`. A bitmap is never made larger. */
@@ -191,6 +207,37 @@ export async function preparePicture(file: Blob, maxSide: number, options: { svg
   const cut = removeBackdrop(pixels, backdrop);
   if (!cut) return { ...original, cut: null, backdropFailed: true };
   return { ...original, cut: { blob: await encode(cut, true), width: cut.width, height: cut.height, alpha: true, sample: samplePixels(cut) }, backdropFailed: false, cutInPieces: cut.whole < ONE_PIECE };
+}
+
+/** A logo's pixels as a stored PNG, whatever its see-through parts, with what the editor needs to know of it. */
+async function logoPicture(pixels: { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number }, alpha: boolean): Promise<PreparedPicture & { mono: boolean }> {
+  // Always PNG: a logo stored as JPEG would ring around its letters.
+  const blob = await encode(pixels, true);
+  return { blob, width: pixels.width, height: pixels.height, alpha, sample: samplePixels(pixels), mono: markInk(pixels).mono };
+}
+
+/**
+ * A logo file as it is uploaded: PNG, at most LOGO_SIDE on its longer side; an SVG is allowed and drawn at that
+ * size. A file with see-through parts is "clear": it is only cropped to what shows. A file on a flat background of
+ * any colour comes with a cut-out copy too, the background taken away also inside its letters ("removed"), for the
+ * owner to check. Any other file keeps its background ("kept"), and its colour cannot be changed. `mono` tells a
+ * mark in one colour. A file that cannot be read as a picture fails with NOT_IMAGE.
+ */
+export async function prepareLogo(file: Blob): Promise<PreparedLogo> {
+  const { context, width, height } = isSvg(file) ? await drawSvg(file, LOGO_SIDE) : await drawBitmap(file, LOGO_SIDE);
+  const pixels = { data: context.getImageData(0, 0, width, height).data, width, height };
+  // A JPEG has no see-through pixels; reading them is skipped.
+  const alpha = file.type !== "image/jpeg" && hasAlpha(pixels.data);
+  if (alpha) {
+    // A file with nothing that shows is kept whole: there is nothing to crop it to.
+    const trimmed = trimClear(pixels) ?? pixels;
+    return { original: await logoPicture(trimmed, true), cut: null, status: "clear" };
+  }
+  const original = await logoPicture(pixels, false);
+  const backdrop = detectFlatBackdrop(pixels);
+  const cut = backdrop ? knockOutBackdrop(pixels, backdrop) : null;
+  if (!cut) return { original, cut: null, status: "kept" };
+  return { original, cut: await logoPicture(cut, true), status: "removed" };
 }
 
 /** A small copy of a picture that is already loaded, for the palette; null where no canvas can be made. */
