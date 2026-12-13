@@ -8,14 +8,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { archiveName, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
+import { closingPictures, pictureKey, shownPhoto, slideImages, slidesMissingPicture } from "@/lib/text-carousels/closing";
 import { layoutSlide, type SlidePosition } from "@/lib/text-carousels/layout";
-import { CAPTION_MAX, SLIDE_WIDTH, slideHeight, slidePhoto, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
+import { CAPTION_MAX, SLIDE_WIDTH, slideHeight, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
 import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked, type SlideScope } from "@/lib/text-carousels/photo-edits";
 import { zipStore } from "@/lib/text-carousels/zip";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
 import { Choice } from "./style-controls";
-import { warningText } from "./slide-issues";
+import { warningLevel, warningText } from "./slide-issues";
 import { slidePositions } from "./slide-strip";
 import type { StudioRenderer } from "./use-studio-renderer";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -55,28 +56,37 @@ type Action = "download" | "share" | "copy";
 /** Why no picture came out; `again` is the action "Try again" repeats. */
 type Failure = { text: string; again: Action | null };
 
+/** Whether a slide draws something that did not load: its photo, or a cover or logo of a closing slide. */
+function failedPicture(deck: Deck, slide: Slide, failed: ReadonlySet<string>): { photo: boolean; picture: boolean } {
+  const photo = shownPhoto(deck, slide);
+  return { photo: photo !== null && failed.has(photoKey(photo)), picture: closingPictures(slide).some((picture) => failed.has(pictureKey(picture))) };
+}
+
 /**
- * What to fix before posting: a photo that did not load, slides that overflow or are empty, a slide left without
- * a photo, caption limits. A slide carries the number it has in the strip, the pager and Find (hidden slides
- * counted), so "Slide 4" is the fourth thumbnail.
+ * What to fix before posting: a photo, cover or logo that did not load, slides that overflow or are empty, a
+ * closing slide without covers, a slide left without a photo, caption limits. A slide carries the number it has
+ * in the strip, the pager and Find (hidden slides counted), so "Slide 4" is the fourth thumbnail.
  */
 export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady" | "failedPhotos">, t: Strings): Issue[] {
   const issues: Issue[] = [];
   const positions = slidePositions(deck);
   const numbers = slideNumbers(deck);
-  const withPhoto = deck.slides.filter((slide) => !slide.hidden && slidePhoto(deck, slide)).length;
+  // The closing slide's background is its own choice, so it neither counts as a slide with a photo nor is told it has none.
+  const withPhoto = deck.slides.filter((slide) => !slide.hidden && slide.kind !== "closing" && shownPhoto(deck, slide)).length;
   // Text is measured only once its faces are in; a missing photo is known without them.
   const measureFor = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
   for (const slide of slides) {
     const number = numbers.get(slide.id) ?? 0;
-    const photo = slidePhoto(deck, slide);
-    if (photo && renderer.failedPhotos.has(photoKey(photo))) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.exporter.photoFailed), slideId: slide.id });
+    const photo = shownPhoto(deck, slide);
+    const failed = failedPicture(deck, slide, renderer.failedPhotos);
+    if (failed.photo) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.exporter.photoFailed), slideId: slide.id });
+    if (failed.picture) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.closing.pictureFailed), slideId: slide.id });
     if (!measureFor) continue;
     const layout = layoutSlide(slide, deck, measureFor, positions.get(slide.id));
     for (const warning of layout.warnings) {
-      issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
+      issues.push({ level: warningLevel(warning), text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
     }
-    if (withPhoto > 0 && !photo) issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto), slideId: slide.id });
+    if (withPhoto > 0 && !photo && slide.kind !== "closing") issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto), slideId: slide.id });
   }
   if (deck.caption.length > CAPTION_MAX) issues.push({ level: "error", text: t.exporter.captionLong });
   else if (deck.caption.length > THREADS_CAPTION_MAX) issues.push({ level: "info", text: t.exporter.captionThreads });
@@ -193,10 +203,11 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   };
   const issues = useMemo(() => (open ? checkDeck(deck, chosen, renderer, t) : []), [open, deck, chosen, renderer, t]);
   const blocking = issues.some((issue) => issue.level === "error");
-  // A photo that did not load cannot be downloaded "anyway": the press tries the photo again and stops if it fails.
+  // A photo, cover or logo that did not load cannot be downloaded "anyway": the press tries it again and stops
+  // if it fails.
   const photoStuck = chosen.some((slide) => {
-    const photo = slidePhoto(deck, slide);
-    return photo !== null && renderer.failedPhotos.has(photoKey(photo));
+    const failed = failedPicture(deck, slide, renderer.failedPhotos);
+    return failed.photo || failed.picture;
   });
   const caption = deck.caption.trim();
   const zipped = chosen.length > 1 || (withCaption && caption.length > 0 && chosen.length > 0 && scope !== "current");
@@ -221,7 +232,8 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
 
   /**
    * Draws the chosen slides at full size, one at a time, so the progress shows and Stop works between slides.
-   * Stops before drawing when a photo did not load: a slide never comes out with the dark ground in its place.
+   * Stops before drawing when a photo, cover or logo did not load: a slide never comes out with the dark ground
+   * or an empty box in its place.
    */
   const render = async (as: ExportType, action: Action): Promise<Array<{ name: string; blob: Blob }> | null> => {
     const measureFor = renderer.measureFor;
@@ -232,7 +244,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     setProgress({ done: 0, total: chosen.length });
     try {
       // The owner asked for the pictures, so a photo that failed a moment ago is tried again at once.
-      const loaded = renderer.ensureFonts(deck).then(() => (renderer.retry ?? renderer.ensure)(chosen.map((slide) => slidePhoto(deck, slide))));
+      const loaded = renderer.ensureFonts(deck).then(() => (renderer.retry ?? renderer.ensure)(chosen.flatMap((slide) => slideImages(deck, slide))));
       // A photo that never arrives must not hold the dialog: Stop ends the wait.
       const stopped = new Promise<void>((resolve) => { stopWaiting.current = resolve; });
       await Promise.race([loaded, stopped]);
@@ -241,10 +253,16 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
         loaded.catch(() => undefined);
         return null;
       }
-      const missing = slidesMissingPhoto(deck, chosen, renderer.photos);
+      // A closing slide with a generated or plain background does not draw its photo, so that photo is not waited for.
+      const missing = slidesMissingPhoto(deck, chosen.filter((slide) => shownPhoto(deck, slide)), renderer.photos);
+      const numbers = slideNumbers(deck);
       if (missing.length) {
-        const numbers = slideNumbers(deck);
         setFailure({ text: e.photosMissing(missing.map((slide) => numbers.get(slide.id) ?? 0)), again: action });
+        return null;
+      }
+      const missingPictures = slidesMissingPicture(chosen, renderer.photos);
+      if (missingPictures.length) {
+        setFailure({ text: t.closing.picturesMissing(missingPictures.map((slide) => numbers.get(slide.id) ?? 0)), again: action });
         return null;
       }
       const files: Array<{ name: string; blob: Blob }> = [];
