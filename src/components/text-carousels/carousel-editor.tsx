@@ -664,7 +664,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     // `--stuck-header` is how much of the window's top the header covers while the page scrolls: nothing on a
     // phone, where the header scrolls away, and its height from md up, where it sticks. The picture on a narrow
     // window and the thumbnails keep clear of it.
-    <div ref={root} className="space-y-4 [--stuck-header:0px] md:[--stuck-header:var(--editor-header)]" data-testid="carousel-editor" style={{ "--editor-header": `${headerHeight}px` } as CSSProperties}>
+    <div ref={root} className={cn("space-y-4 [--stuck-header:0px] md:[--stuck-header:var(--editor-header)]", selected.length > 0 && "pb-16")} data-testid="carousel-editor" style={{ "--editor-header": `${headerHeight}px` } as CSSProperties}>
       <div ref={header} className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
         <IconButton label={e.back} onClick={onBack}><ArrowLeft aria-hidden="true" /></IconButton>
         <Input
