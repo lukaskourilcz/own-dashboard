@@ -637,3 +637,23 @@ describe("reading random text a second time", () => {
     expect(changed).toEqual([]);
   });
 });
+
+describe("a paste with every kind of dirt in it", () => {
+  it("comes out in Czech typography with no word changed", () => {
+    const paragraphs = normalizeStoryText(shape("dirty"));
+    expect(paragraphs.filter((_, index) => index !== 6)).toEqual([
+      "Šli jsme – jako každý rok – na houby. A našli jsme jich hodně, opravdu hodně!",
+      "Babička řekla: „To je ale úroda…“ a dodala: 'no teda'.",
+      "Odsazený odstavec s tabulátorem a s měkkýmdělením uvnitř slova.",
+      "Text s pevnou mezerou, s úzkou mezerou, s tenkou mezerou, s nulovoumezerou, s číslicovou mezerou a s BOM znakem i s wordjoinerem.",
+      "Rok 1990–2000, cesta Praha–Brno, slovo česko-německý, bude-li čas, pomlčka – dlouhá a dvojitá – taky, a 5 – 3 = 2.",
+      "Tři tečky… i tři tečky… a ještě čtyři… a mezera před… výpustkou.",
+      "Apostrof v rock’n’roll a don’t, palce 5\" a stopy 6', uvozovky „dole“ a »francouzské«.",
+      "Datum 13. 12. 2026, čas 18.30, cena 100,-Kč a 20% sleva, 5 km, tel.: +420 123 456 789.",
+    ]);
+    // The emoji line keeps its joiners and its variation selector.
+    expect(Array.from(paragraphs[6]).map((char) => char.codePointAt(0))).toEqual(expect.arrayContaining([0x200d, 0xfe0f, 0x1f3fd]));
+    expect(normalizeStoryText(shape("spaces-before-punct"))).toEqual(["Šli jsme ven, ale pršelo. Tak jsme se vrátili! A co teď? Nic."]);
+    expect(normalizeStoryText(shape("english-closing-quote"))[0].startsWith("„Ahoj,“ řekl Petr.")).toBe(true);
+  });
+});

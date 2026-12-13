@@ -135,8 +135,91 @@ describe("tidying pasted text", () => {
   });
 
   it("spaces dates and writes the multiplication sign", () => {
-    expect(tidyParagraph("Dne 13.12.2026 to bylo 3x lepší, rozlišení 1920x1080.")).toBe("Dne 13. 12. 2026 to bylo 3× lepší, rozlišení 1920×1080.");
+    // Dimensions take the sign between spaces, "three times" takes it attached.
+    expect(tidyParagraph("Dne 13.12.2026 to bylo 3x lepší, rozlišení 1920x1080.")).toBe("Dne 13. 12. 2026 to bylo 3× lepší, rozlišení 1920 × 1080.");
+    expect(tidyParagraph("Pokoj 3x4 m, fotka 10×15 a už 1920 × 1080.")).toBe("Pokoj 3 × 4 m, fotka 10 × 15 a už 1920 × 1080.");
     expect(tidyParagraph("verze 1.2.3 a 0x10")).toBe("verze 1.2.3 a 0x10");
+    expect(tidyParagraph("Od 1.2.2007 do 5.11.2008.")).toBe("Od 1. 2. 2007 do 5. 11. 2008.");
+    // A date with leading zeros is the form of official letters. It never gets spaces: "01. 02. 2007" is wrong.
+    expect(tidyParagraph("Splatnost 01.02.2007 a 09.11.2026.")).toBe("Splatnost 01.02.2007 a 09.11.2026.");
+  });
+
+  it("puts a comma and a colon back to the word before them", () => {
+    expect(tidyParagraph("Šli jsme ven ,ale pršelo .")).toBe("Šli jsme ven, ale pršelo.");
+    expect(tidyParagraph("A našli jsme jich hodně ,opravdu hodně !")).toBe("A našli jsme jich hodně, opravdu hodně!");
+    expect(tidyParagraph("Vzali jsme si : mapu a kompas.")).toBe("Vzali jsme si: mapu a kompas.");
+    // A ratio, a time, a score and a smiley keep their colon where it is.
+    expect(tidyParagraph("Poměr 5 : 3, čas 18:30, výsledek 2:0 a úsměv :) nebo :-)")).toBe("Poměr 5 : 3, čas 18:30, výsledek 2:0 a úsměv :) nebo :-)");
+  });
+
+  it("writes every kind of typed quotation mark the Czech way", () => {
+    expect(tidyParagraph("Řekl ,,ahoj'' a šel.")).toBe("Řekl „ahoj“ a šel.");
+    expect(tidyParagraph("Řekl ,,ahoj“ a šel.")).toBe("Řekl „ahoj“ a šel.");
+    expect(tidyParagraph("„Ahoj,” řekl Petr.")).toBe("„Ahoj,“ řekl Petr.");
+    // A straight mark after a digit is inches or seconds, unless it closes a quotation.
+    expect(tidyParagraph('Úhlopříčka 5" a 30" monitor.')).toBe('Úhlopříčka 5" a 30" monitor.');
+    expect(tidyParagraph('Řekl: "Měří 180" a odešel.')).toBe("Řekl: „Měří 180“ a odešel.");
+    expect(tidyParagraph("Mezery uvnitř: „ ahoj “ a ( v závorce ) i [ tady ].")).toBe("Mezery uvnitř: „ahoj“ a (v závorce) i [tady].");
+    // A smiley keeps its mouth away from the next word.
+    expect(tidyParagraph("To je škoda :-( ale nevadí :( vůbec.")).toBe("To je škoda :-( ale nevadí :( vůbec.");
+  });
+
+  it("gives a quotation inside a quotation the single marks", () => {
+    expect(tidyParagraph('"To je "krásné" místo."')).toBe("„To je \u201akrásné\u2018 místo.“");
+    expect(tidyParagraph("„To je „krásné“ místo.“")).toBe("„To je \u201akrásné\u2018 místo.“");
+    expect(tidyParagraph("\"Řekl mi 'pojď sem' a šel,\" dodala.")).toBe("„Řekl mi \u201apojď sem\u2018 a šel,“ dodala.");
+    expect(tidyParagraph("„To je \u201akrásné\u2018 místo.“")).toBe("„To je \u201akrásné\u2018 místo.“");
+    // Without a closing mark nothing says which pair is the inner one. An apostrophe is no quotation mark.
+    expect(tidyParagraph("„Ahoj, řekl. „Jak se máš?“")).toBe("„Ahoj, řekl. „Jak se máš?“");
+    expect(tidyParagraph("\"To je rock'n'roll,\" řekl.")).toBe("„To je rock’n’roll,“ řekl.");
+    // Single marks outside a quotation stay as typed.
+    expect(tidyParagraph("Dodala: 'no teda'.")).toBe("Dodala: 'no teda'.");
+  });
+
+  it("writes hyphens, dashes and the minus sign", () => {
+    expect(tidyParagraph("česko\u2010německý a není\u2011li")).toBe("česko-německý a není-li");
+    expect(tidyParagraph("slovo—slovo a Praha–Brno")).toBe("slovo – slovo a Praha–Brno");
+    expect(tidyParagraph("Ráno bylo -5 °C, v poledne -2,5° a večer (-10 °C).")).toBe("Ráno bylo \u22125 °C, v poledne \u22122,5° a večer (\u221210 °C).");
+    // A hyphen before a number that is no temperature stays, and so does a plus.
+    expect(tidyParagraph("Sleva -5 Kč, tel. 123-456 a +5 °C.")).toBe("Sleva -5 Kč, tel. 123-456 a +5 °C.");
+    expect(tidyParagraph("a — - b")).toBe("a – – b");
+  });
+
+  it("hangs an ellipsis on the word before it", () => {
+    expect(tidyParagraph("A mezera před … výpustkou a na konci …")).toBe("A mezera před… výpustkou a na konci…");
+    expect(tidyParagraph("Kdybych mohl…bych to udělal.")).toBe("Kdybych mohl… bych to udělal.");
+    // After a comma, in brackets and at the start of a sentence it stands as it was.
+    expect(tidyParagraph("Jedna, dva, …, deset (…) a …pak odešel.")).toBe("Jedna, dva, …, deset (…) a …pak odešel.");
+  });
+
+  it("spaces a fixed list of abbreviations and units and nothing else", () => {
+    expect(tidyParagraph("Firma Horal s.r.o. a Pekárna a.s., dále v.o.s., k.s., roku 300 př.n.l. a 50 n.l., t.č. mimo, m.j. taky.")).toBe(
+      "Firma Horal s. r. o. a Pekárna a. s., dále v. o. s., k. s., roku 300 př. n. l. a 50 n. l., t. č. mimo, m. j. taky.",
+    );
+    expect(tidyParagraph("HORAL S.R.O.")).toBe("HORAL S. R. O.");
+    expect(tidyParagraph("Trasa 5km, batoh 12kg, 30cm sněhu, 5mm, 250ml a 100Kč.")).toBe("Trasa 5 km, batoh 12 kg, 30 cm sněhu, 5 mm, 250 ml a 100 Kč.");
+    // Titles, addresses, versions, times and decimals keep their full stops. So do units that are not on the list.
+    const kept = "Jan Novák, Ph.D., web www.a.s.example.com, jan@a.s.example.com, verze 2.5.3, v 18.30, 1,5 l, 3,14 a 5m, 2h, 100,-Kč, 4K.";
+    expect(tidyParagraph(kept)).toBe(kept);
+    // The space before a per cent sign is the writer's: "50%" is an adjective, "50 %" a share.
+    expect(tidyParagraph("Sleva 50% a 50 % lidí.")).toBe("Sleva 50% a 50 % lidí.");
+  });
+
+  it("changes nothing when it runs a second time", () => {
+    const dirty = [
+      "Šli jsme ven ,ale pršelo . Tak jsme se vrátili ! A co teď ?  Nic  .",
+      'Babička řekla: "To je ale úroda..." a dodala: \'no teda\'.',
+      "Rok 1990–2000, cesta Praha–Brno, slovo česko-německý, bude-li čas, pomlčka — dlouhá a dvojitá -- taky, a 5 - 3 = 2.",
+      "Tři tečky… i tři tečky... a ještě čtyři .... a mezera před … výpustkou.",
+      "Apostrof v rock'n'roll a don't, palce 5\" a stopy 6', uvozovky ,,dole'' a »francouzské«.",
+      "Datum 13.12.2026, čas 18.30, cena 100,-Kč a 20% sleva, 5km, tel.: +420 123 456 789.",
+      '"To je "krásné" místo," řekl ( tiše ) a dodal : „ ano “ s.r.o. -5 °C 1920x1080 mohl…bych',
+    ];
+    for (const text of dirty) {
+      const once = tidyParagraph(text);
+      expect(once, text).not.toBe(text);
+      expect(tidyParagraph(once), text).toBe(once);
+    }
   });
 
   it("drops characters that take no room", () => {

@@ -229,25 +229,51 @@ export function escapeStrayMarks(paragraph: string): string {
 
 /** Straight and English quotation marks become Czech ones: „ opens, “ closes. */
 function czechQuotes(text: string): string {
-  // English curly pairs (“text”) are recognised by their closing mark, which Czech never uses.
-  const english = text.includes("”") && !text.includes("„");
-  let out = "";
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    const straight = char === '"';
-    const curlyOpen = english && char === "“";
-    const curlyClose = english && char === "”";
-    if (!straight && !curlyOpen && !curlyClose) {
-      out += char;
-      continue;
-    }
-    const before = out[out.length - 1] ?? "";
-    const after = text[index + 1] ?? "";
-    const opens = curlyOpen || (straight && (before === "" || /[\s(\[–—-]/u.test(before)) && after !== "" && !/\s/u.test(after));
-    out += opens ? "„" : "“";
+  let source = text;
+  // Marks typed as two commas and two apostrophes: ,,slovo''.
+  if (/(?:^|[\s(\[]),,(?=\S)/u.test(source)) source = source.replace(/(?<=^|[\s(\[]),,(?=\S)/gu, "„").replace(/(?<=\S)''/gu, "“");
+  // The English closing mark after a Czech opening one is a slip of the keyboard. Without a Czech opening mark the
+  // paragraph is quoted the English way; its pairs are recognised by the closing mark, which Czech never uses.
+  if (source.includes("„")) source = source.replaceAll("”", "“");
+  else if (source.includes("”")) source = source.replaceAll("“", "„").replaceAll("”", "“");
+  // Every double mark and whether it opens or closes.
+  const marks: Array<{ at: number; opens: boolean }> = [];
+  let open = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char !== "„" && char !== "“" && char !== '"') continue;
+    const before = source[index - 1] ?? "";
+    const after = source[index + 1] ?? "";
+    const opens = char === "„" || (char === '"' && (before === "" || /[\s(\[–—„-]/u.test(before)) && after !== "" && !/\s/u.test(after));
+    // With no quotation open, a straight mark after a digit is the sign for inches or seconds and stays.
+    if (char === '"' && !opens && open === 0 && /\d/u.test(before)) continue;
+    marks.push({ at: index, opens });
+    open = opens ? open + 1 : Math.max(0, open - 1);
   }
-  return out;
+  // The level of each mark: 1 for the outer pair, 2 for a pair inside it. The inner pair gets the single marks,
+  // but only when every mark has its partner. Otherwise nothing tells an inner pair from a forgotten closing mark.
+  let depth = 0;
+  let sound = true;
+  const levels = marks.map((mark) => {
+    if (mark.opens) return (depth += 1);
+    if (depth < 1) sound = false;
+    return depth--;
+  });
+  if (depth !== 0 || levels.some((level) => level > 2)) sound = false;
+  const chars = Array.from({ length: source.length }, (_, index) => source[index]);
+  marks.forEach((mark, index) => {
+    const inner = sound && levels[index] === 2;
+    chars[mark.at] = mark.opens ? (inner ? "\u201a" : "„") : inner ? "\u2018" : "“";
+  });
+  const out = chars.join("");
+  if (!sound) return out;
+  // Single marks around two or more characters inside a quotation are an inner pair too.
+  return out.replace(/„[^„“]*“/gu, (span) => span.replace(/(?<=[\s(\[„])['\u2018](?=\S)([^'\u2018\u2019]{2,}?)(?<=\S)['\u2019](?=[\s.,;:!?)\]…“])/gu, "\u201a$1\u2018"));
 }
+
+/** Abbreviations of several one-letter words that are written with spaces: "s. r. o.", "př. n. l.". */
+const SPACED_ABBREVIATIONS = ["př.n.l.", "s.r.o.", "v.o.s.", "o.p.s.", "v.v.i.", "a.s.", "k.s.", "n.l.", "t.č.", "m.j.", "z.s.", "z.ú.", "č.p.", "č.j.", "r.o."];
+const SPACED_ABBREVIATION = new RegExp(String.raw`(?<![\p{L}\p{N}.@/-])(?:${SPACED_ABBREVIATIONS.map((word) => word.replaceAll(".", String.raw`\.`)).join("|")})(?![\p{L}\p{N}])`, "giu");
 
 function tidyWord(word: string): string {
   if (URL_LIKE.test(word)) return word;
@@ -255,11 +281,17 @@ function tidyWord(word: string): string {
     // A missing space after a comma or after the end of a sentence: "slovo,slovo", "konec.Začátek".
     .replace(/(?<=\p{L}),(?=\p{L})/gu, ", ")
     .replace(/(?<=\p{Ll})([.!?…])(?=\p{Lu}\p{Ll})/gu, "$1 ")
-    // 13.12.2026 is written with spaces.
-    .replace(/(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?![\d.])/gu, "$1. $2. $3")
-    // 3x and 1920x1080 take the multiplication sign.
-    .replace(/(?<!\b0)(?<=\d)x(?=\d)/gu, "×")
+    // An ellipsis in the middle of a sentence: "mohl…bych".
+    .replace(/(?<=\p{L})…(?=\p{Ll})/gu, "… ")
+    // 13.12.2026 is written with spaces. 01.02.2007 is the form of official letters and stays: with spaces it
+    // would be a form the language institute calls wrong.
+    .replace(/(?<![\d.])([1-9]\d?)\.([1-9]\d?)\.(\d{4})(?!\d|\.\d)/gu, "$1. $2. $3")
+    // Dimensions take the multiplication sign between spaces (1920 × 1080), "three times" takes it attached (3×).
+    .replace(/(?<!\b0)(?<=\d)[x×](?=\d)/gu, " × ")
     .replace(/(?<=\d)x(?=[.,;!?)]*$)/gu, "×")
+    .replace(SPACED_ABBREVIATION, (match) => match.replace(/\.(?=\p{L})/gu, ". "))
+    // A number and its unit are two words. Only these units: anything else after a digit may be a name or a code.
+    .replace(/(?<=\d)(km|kg|cm|mm|ml|Kč)(?![\p{L}\p{N}])/gu, " $1")
     .replace(/(?<=\p{L})'(?=\p{L})/gu, "’");
 }
 
@@ -269,13 +301,23 @@ export function tidyParagraph(paragraph: string): string {
 }
 
 function tidyOnce(paragraph: string): string {
-  let text = plainSpaces(paragraph).replace(/ {2,}/gu, " ").trim();
+  // The hyphen U+2010 and the no-break hyphen U+2011 are the hyphen of the keyboard.
+  let text = plainSpaces(paragraph).replace(/ {2,}/gu, " ").trim().replace(/[\u2010\u2011]/gu, "-");
   text = text.replace(/(?:\.\s?){2,}\./gu, "…").replace(/…\.+/gu, "…");
   // The space after the dash is only looked at, so that two dashes in a row ("a — - b") both change in one go.
-  text = text.replace(/(?<=\S) (?:-{1,2}|—)(?= \S)/gu, " –").replace(/(?<=[\p{L}\p{N}])--(?=[\p{L}\p{N}])/gu, " – ");
+  text = text.replace(/(?<=\S) (?:-{1,2}|—)(?= \S)/gu, " –").replace(/(?<=[\p{L}\p{N}])(?:--|—)(?=[\p{L}\p{N}])/gu, " – ");
   text = czechQuotes(text);
+  // Quotation marks and brackets hug what they hold. A bracket after ":", ";" or "-" is the mouth of a smiley.
+  text = text.replace(/(?<=[„\u201a]) +(?=\S)/gu, "").replace(/(?<=\S) +(?=[“\u2018](?:[\s.,;:!?)\]…–]|$))/gu, "");
+  text = text.replace(/(?<![:;=-])([(\[]) +(?=\S)/gu, "$1").replace(/(?<=[\p{L}\p{N}.!?…“\u2018%]) +(?=[)\]])/gu, "");
   // No space before a comma, a semicolon or the mark that ends a sentence.
   text = text.replace(/(?<=[\p{L}\p{N}…“)\]%]) +(?=[,;](?:\s|$))/gu, "").replace(/(?<=[\p{L}\p{N}“)\]%]) +(?=[.!?]+(?:\s|$|[“)\]]))/gu, "");
+  // A comma typed before the space instead of after it ("ven ,ale"), and a space before a colon after a word.
+  text = text.replace(/(?<=[\p{L}\p{N}…“)\]%]) +,(?=\p{L})/gu, ", ").replace(/(?<=\p{L}) +:(?=\s|$)/gu, ":");
+  // An ellipsis hangs on the word before it: "slovo …" has no space. After a comma or a bracket it stands alone.
+  text = text.replace(/(?<=[\p{L}\p{N}]) +…(?=[\s.,;:!?)\]“\u2018]|$)/gu, "…");
+  // A hyphen before a temperature is a minus sign.
+  text = text.replace(/(?<=^|[\s(])-(?=\d+(?:[.,]\d+)? ?°)/gu, "\u2212");
   text = text.split(" ").map(tidyWord).join(" ");
   return text.replace(/ {2,}/gu, " ").trim();
 }
