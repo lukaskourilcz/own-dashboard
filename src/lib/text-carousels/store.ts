@@ -75,10 +75,19 @@ export async function deleteCarousel(id: string): Promise<void> {
   if (error) throw error;
 }
 
+/**
+ * The file name ending and content type an upload is stored with. A PNG stays a PNG, so a cover or logo with
+ * see-through parts keeps them; everything else is stored as the JPEG the photo upload makes.
+ */
+export function uploadType(file: Blob): { extension: "png" | "jpg"; contentType: "image/png" | "image/jpeg" } {
+  return file.type === "image/png" ? { extension: "png", contentType: "image/png" } : { extension: "jpg", contentType: "image/jpeg" };
+}
+
 export async function uploadPhoto(carouselId: string, file: Blob): Promise<Photo> {
-  const path = `${await ownerId()}/${carouselId}/${globalThis.crypto.randomUUID()}.jpg`;
+  const { extension, contentType } = uploadType(file);
+  const path = `${await ownerId()}/${carouselId}/${globalThis.crypto.randomUUID()}.${extension}`;
   if (!UPLOAD_PATH.test(path)) throw new Error("invalid-upload-path");
-  const { error } = await createClient().storage.from(PHOTO_BUCKET).upload(path, file, { contentType: "image/jpeg", upsert: false });
+  const { error } = await createClient().storage.from(PHOTO_BUCKET).upload(path, file, { contentType, upsert: false });
   if (error) throw error;
   return { kind: "upload", path, focus: { x: 0.5, y: 0.5 } };
 }
