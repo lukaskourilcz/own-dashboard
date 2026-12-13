@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,14 +9,25 @@ import { SimpleSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { createDeck } from "@/lib/text-carousels/deck";
+import { applyPhoto, createDeck } from "@/lib/text-carousels/deck";
 import { FORMATS, MAX_SOURCE_CHARS, type Carousel, type Format, type Photo } from "@/lib/text-carousels/model";
 import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
 import type { CarouselStore } from "./use-carousel-store";
 import { Choice } from "./style-controls";
 import type { StudioRenderer } from "./use-studio-renderer";
 
-/** Pasting a story: the cover's title and subtitle, the text, and an optional name for the list. */
+/**
+ * Resolves once the browser has painted the current state, so a busy label shows before heavy work starts. A tab
+ * in the background gets no frames, so a timer stands in for the frame there.
+ */
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0));
+    setTimeout(resolve, 200);
+  });
+}
+
+/** Pasting a story: the text first, then the cover's title and subtitle, the look and an optional name for the list. */
 export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreated }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -38,32 +49,34 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const source = store.carousels.find((carousel) => carousel.id === styleFrom) ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const story = useRef<HTMLTextAreaElement>(null);
+  // State is one render late for a second Cmd/Ctrl + Enter pressed right after the first.
+  const submitting = useRef(false);
 
   const submit = async () => {
+    if (submitting.current) return;
     if (!text.trim()) {
       setError(t.needText);
       return;
     }
     const measureFor = renderer.measureFor;
     if (!measureFor) return;
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
-      // Every slide starts with a photo: the first Pexels result for the owner's words or a dark texture.
-      let photo: Photo | null = null;
-      if (!store.preview) {
-        try {
-          const first = (await store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1)).photos[0];
-          if (first) photo = pexelsPhoto(first);
-        } catch {
-          photo = null;
-        }
-      }
+      await nextPaint();
+      // Every slide starts with a photo: the first Pexels result for the owner's words or a dark texture. The
+      // search runs while the story is split and never holds the split up; a failed search leaves the slides bare.
+      const search: Promise<Photo | null> = store.preview
+        ? Promise.resolve(null)
+        : store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1).then((found) => (found.photos[0] ? pexelsPhoto(found.photos[0]) : null), () => null);
       // A look taken from another carousel needs its faces loaded before the story is split at that look.
       const look = source ? { format: source.deck.format, accent: source.deck.accent, size: source.deck.bodySize, style: source.deck.style } : { format };
       if (source) await renderer.ensureFonts(source.deck);
-      const { deck, truncated } = createDeck({ text, title, subtitle, photo, ...look }, measureFor);
-      const carousel = await store.create((name.trim() || title.trim() || strings.untitled).slice(0, 200), deck);
+      const { deck, truncated } = createDeck({ text, title, subtitle, photo: null, ...look }, measureFor);
+      const photo = await search;
+      const carousel = await store.create((name.trim() || title.trim() || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
       setName("");
       setTitle("");
       setSubtitle("");
@@ -75,13 +88,34 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
     } catch {
       setError(t.failed);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl" data-testid="new-carousel-dialog">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // The carousel is still being created: Cancel, Esc and a click outside wait for it.
+        if (!next && busy) return;
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        className="max-w-2xl"
+        data-testid="new-carousel-dialog"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          story.current?.focus();
+        }}
+        onKeyDown={(event) => {
+          // Keys pressed in a menu drawn outside the dialog (the look select) are not meant for the form.
+          if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || !event.currentTarget.contains(event.target as Node)) return;
+          event.preventDefault();
+          void submit();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t.heading}</DialogTitle>
           <DialogDescription>{t.help}</DialogDescription>
@@ -93,6 +127,14 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
             void submit();
           }}
         >
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-text`}>{t.text}</Label>
+            <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y" onChange={(event) => setText(event.target.value)} />
+            <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
+              <p id={`${id}-text-help`}>{t.breakHelp} {t.submitHint}</p>
+              <p id={`${id}-count`} className="tabular-nums">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
+            </div>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor={`${id}-title`}>{t.titleLabel}</Label>
@@ -101,14 +143,6 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
             <div className="space-y-1">
               <Label htmlFor={`${id}-subtitle`}>{t.subtitleLabel}</Label>
               <Input id={`${id}-subtitle`} value={subtitle} maxLength={80} placeholder={t.subtitlePlaceholder} onChange={(event) => setSubtitle(event.target.value)} />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor={`${id}-text`}>{t.text}</Label>
-            <Textarea id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-count`} className="min-h-[16rem] resize-y" onChange={(event) => setText(event.target.value)} />
-            <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
-              <p>{t.breakHelp}</p>
-              <p id={`${id}-count`} className="tabular-nums">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -143,7 +177,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{strings.cancel}</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{strings.cancel}</Button>
             <Button type="submit" disabled={busy || !renderer.measureFor}>{busy ? t.working : t.submit}</Button>
           </DialogFooter>
         </form>

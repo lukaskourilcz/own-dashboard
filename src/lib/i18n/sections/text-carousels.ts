@@ -46,6 +46,7 @@ const en = {
     styleFromNone: "Default look",
     styleFromHelp: "Takes fonts, colours, format, handle and slide numbers from an existing carousel. Photos and text are not copied.",
     breakHelp: "A line with three dashes (---) starts a new slide at that point.",
+    submitHint: "Cmd/Ctrl + Enter splits the story.",
   },
 
   formats: { "4:5": "4:5 portrait", "3:4": "3:4 tall", "1:1": "1:1 square" },
@@ -416,6 +417,7 @@ const cs: typeof en = {
     styleFromNone: "Výchozí vzhled",
     styleFromHelp: "Převezme písma, barvy, formát, podpis a čísla slidů z existujícího karuselu. Fotky a text se nekopírují.",
     breakHelp: "Řádek se třemi pomlčkami (---) v tom místě začne nový slide.",
+    submitHint: "Cmd/Ctrl + Enter příběh rozdělí.",
   },
 
   formats: { "4:5": "4:5 na výšku", "3:4": "3:4 vyšší", "1:1": "1:1 čtverec" },
