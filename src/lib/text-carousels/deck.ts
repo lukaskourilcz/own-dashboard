@@ -24,7 +24,7 @@ import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, wrapOpenMarks } from "./inline";
 import { normalizeStoryText, SLIDE_BREAK, storyShape, type LineBreaks } from "./normalize";
 import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow, type SlideCount } from "./paginate";
-import { leadingTitle } from "./tidy";
+import { cleanLines, leadingTitle } from "./tidy";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
 
@@ -97,6 +97,15 @@ export type NewDeckResult = {
 };
 
 /**
+ * The line under a detected title as it was pasted, with its end mark and its formatting: the last filled line
+ * before `rest`. The subtitle `leadingTitle` reports is that line made plain for the cover.
+ */
+function pastedSubtitle(text: string, rest: string): string | undefined {
+  const pasted = cleanLines(text).join("\n");
+  return pasted.slice(0, pasted.length - rest.length).split("\n").filter(Boolean).pop();
+}
+
+/**
  * A new carousel from a pasted story. With no title given, a short first line set apart from the text (or written
  * as a heading) becomes the cover title and is reported as `detectedTitle`; `deck.bodySize` is below the asked
  * size when the story needed smaller text to fit the slide limit. A story too long even for the smallest text
@@ -110,9 +119,11 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResul
   const typed = input.title.trim();
   const typedSubtitle = input.subtitle.trim();
   const lead = typed ? null : leadingTitle(input.text);
-  // A second short line under the title goes to the cover; with a subtitle typed by hand it stays in the story.
+  // A second short line under the title goes to the cover; with a subtitle typed by hand it stays in the story,
+  // as it was pasted and not as the plain text the cover would show.
   const detectedSubtitle = lead?.subtitle && !typedSubtitle ? lead.subtitle : null;
-  const story = !lead ? input.text : lead.subtitle && typedSubtitle ? `${lead.subtitle}\n\n${lead.rest}` : lead.rest;
+  const kept = lead?.subtitle && typedSubtitle ? (pastedSubtitle(input.text, lead.rest) ?? lead.subtitle) : null;
+  const story = !lead ? input.text : kept ? `${kept}\n\n${lead.rest}` : lead.rest;
   const shape = storyShape(story, { lineBreaks: input.lineBreaks });
   const height = slideHeight({ format });
   const { bodies, size: used, truncated, continues, rest, count } = paginateStory(shape.paragraphs, { size, measureFor, height: splitHeight(height), maxHeight: contentMax(height), style, slides: input.slides });
