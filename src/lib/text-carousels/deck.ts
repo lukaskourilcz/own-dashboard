@@ -58,6 +58,19 @@ function sameParagraph(before: string, after: string): boolean {
 }
 
 /**
+ * Whether the line at an edge of a hand-edited body is still the paragraph that stood there (see `sameParagraph`).
+ * A line of one or two characters shares its only letter with any paragraph that starts or ends with it, so it is
+ * the old paragraph only when the rest of that paragraph stands on the line beside it: the paragraph was divided
+ * there. Alone it is the first key of a new text typed over the old one.
+ */
+function stillParagraph(before: string, line: string, beside: string, edge: "first" | "last"): boolean {
+  if (!sameParagraph(before, line)) return false;
+  if (line.length >= 3 || line.length >= before.length) return true;
+  const rest = (edge === "first" ? before.slice(line.length) : before.slice(0, before.length - line.length)).trim();
+  return beside !== "" && sameParagraph(rest, beside);
+}
+
+/**
  * `continues` after slides are moved, added or removed: a slide keeps the flag only while the slide right before
  * it is the one it was, because only that slide holds the start of its paragraph.
  */
@@ -158,7 +171,7 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
  *
  * `continues` says that a text slide's first paragraph is the rest of the last paragraph of the text slide before
  * it. A hand edit of a body keeps the flag while that can still be true and drops it for good when it cannot:
- * - the edited slide keeps its own flag while its first paragraph is still the old one (see `sameParagraph`); a
+ * - the edited slide keeps its own flag while its first paragraph is still the old one (see `stillParagraph`); a
  *   new first paragraph or an empty body drops it;
  * - the text slide after it keeps its flag while the edited slide's last paragraph is still the old one.
  * A change that sets `continues` itself is taken as given. Moving, adding and removing slides follow
@@ -170,9 +183,10 @@ export function updateSlide(deck: Deck, id: string, change: Partial<Slide>): Dec
   const slides = deck.slides.map((slide) => (slide.id === id ? ({ ...slide, ...change } as Slide) : slide));
   const edited = slides[index];
   if (old?.kind === "text" && edited?.kind === "text" && edited.body !== old.body) {
-    if (edited.continues && !("continues" in change) && !sameParagraph(firstLine(old.body), firstLine(edited.body))) slides[index] = continuing(edited, false);
+    const lines = edited.body.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (edited.continues && !("continues" in change) && !stillParagraph(firstLine(old.body), lines[0] ?? "", lines[1] ?? "", "first")) slides[index] = continuing(edited, false);
     const next = slides[index + 1];
-    if (next?.kind === "text" && next.continues && !sameParagraph(lastLine(old.body), lastLine(edited.body))) slides[index + 1] = continuing(next, false);
+    if (next?.kind === "text" && next.continues && !stillParagraph(lastLine(old.body), lines[lines.length - 1] ?? "", lines[lines.length - 2] ?? "", "last")) slides[index + 1] = continuing(next, false);
   }
   return { ...deck, slides };
 }
