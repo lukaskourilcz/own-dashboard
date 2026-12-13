@@ -344,10 +344,11 @@ export function tieWords(paragraph: string, measure?: Measure, width = Number.PO
 
 /**
  * Greedy wrap without justification, for titles and pull quotes: the fewest lines, each at most `width`. Lines
- * break by sense: no preposition or conjunction is left at a line end when it fits with the next word.
+ * break by sense: no preposition or conjunction is left at a line end when it fits with the next word. With
+ * `sense` off only the ties hold.
  */
-export function wrapLines(text: string, measure: Measure, width: number): string[] {
-  return wrapGroups(tieWords(text.replace(/\s+/g, " ").trim(), measure, width), measure, width);
+export function wrapLines(text: string, measure: Measure, width: number, sense = true): string[] {
+  return wrapGroups(tieWords(text.replace(/\s+/g, " ").trim(), sense ? measure : undefined, width), measure, width);
 }
 
 /** The fewest lines of at most `width` that hold the groups in order. A group is never cut. */
@@ -367,11 +368,11 @@ function wrapGroups(words: string[], measure: Measure, width: number): string[] 
 
 /**
  * Re-wraps lines so they are about equally long, keeping the same line count: titles and quotes look better as
- * "ONE TWO / THREE FOUR" than "ONE TWO THREE / FOUR".
+ * "ONE TWO / THREE FOUR" than "ONE TWO THREE / FOUR". With `sense` off only the ties hold, as in `wrapLines`.
  */
-export function balanceLines(text: string, measure: Measure, width: number): string[] {
+export function balanceLines(text: string, measure: Measure, width: number, sense = true): string[] {
   // The groups are made once, at the real width: a pair that fits the line stays whole at every narrower trial.
-  const groups = tieWords(text.replace(/\s+/g, " ").trim(), measure, width);
+  const groups = tieWords(text.replace(/\s+/g, " ").trim(), sense ? measure : undefined, width);
   const greedy = wrapGroups(groups, measure, width);
   if (greedy.length < 2) return greedy;
   let low = 0;

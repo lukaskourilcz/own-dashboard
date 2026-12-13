@@ -158,18 +158,28 @@ type FittedLines = { lines: string[]; size: number; fits: boolean };
  * The largest size from `max` down to `min` at which the text needs at most `maxLines` lines of `width`. `text` is
  * the text as typed: the Czech bonds read its capitals (Kč, km, a name), so capitals are put on only for measuring
  * and for the lines that come back.
+ *
+ * Lines break by sense (a preposition stays with its word). When that fits at no size, only the ties hold: one
+ * preposition at a line end is better than a line too many. Text that still does not fit comes back broken by sense.
  */
 function fitLines(text: string, uppercase: boolean, font: Omit<FontSpec, "size">, max: number, min: number, step: number, maxLines: number, width: number, measureFor: MeasureFor): FittedLines {
-  let last: FittedLines = { lines: [], size: min, fits: false };
   const shown = (value: string) => (uppercase ? upper(value) : value);
-  for (let size = max; size >= min; size -= step) {
-    const measure = measureFor({ ...font, size });
-    const lines = balanceLines(text, (value) => measure(shown(value)), width).map(shown);
-    const fits = lines.length <= maxLines && lines.every((line) => measure(line) <= width);
-    last = { lines, size, fits };
-    if (fits) return last;
-  }
-  return last;
+  const fit = (sense: boolean): FittedLines => {
+    let last: FittedLines = { lines: [], size: min, fits: false };
+    for (let size = max; size >= min; size -= step) {
+      const measure = measureFor({ ...font, size });
+      const lines = balanceLines(text, (value) => measure(shown(value)), width, sense).map(shown);
+      const fits = lines.length <= maxLines && lines.every((line) => measure(line) <= width);
+      last = { lines, size, fits };
+      if (fits) return last;
+    }
+    return last;
+  };
+  const bySense = fit(true);
+  // One line holds every word either way, so there is nothing to give up.
+  if (bySense.fits || maxLines === 1) return bySense;
+  const byTies = fit(false);
+  return byTies.fits ? byTies : bySense;
 }
 
 function textLines(lines: string[], top: number, size: number, lineHeight: number, font: FontSpec, x: number, align: TextAlign, color: string, shadow = false): DrawOp[] {

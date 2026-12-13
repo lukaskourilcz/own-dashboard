@@ -132,7 +132,7 @@ function drawnLines(slide: CoverSlide | TextSlide, color?: string) {
   const layout = layoutSlide(slide, { ...DECK, slides: slide.kind === "cover" ? [slide, DECK.slides[1]] : [DECK.slides[0], slide] }, metricsMeasureFor);
   const ops = layout.ops.flatMap((op) => (op.kind === "text" && (color === undefined || op.color === color) ? [op] : []));
   const measure = metricsMeasureFor(ops[0].font);
-  return { lines: ops.map((op) => op.text.replace(/\u00a0/g, " ")), widths: ops.map((op) => measure(op.text)), size: ops[0].font.size, measure, warnings: layout.warnings };
+  return { lines: ops.map((op) => op.text.replace(/\u00a0/g, " ")), widths: ops.map((op) => measure(op.text)), font: ops[0].font, size: ops[0].font.size, measure, warnings: layout.warnings };
 }
 
 /** The title of a cover as drawn. Its front layer is the only text in the cover's text colour: no subtitle, no handle. */
@@ -240,14 +240,36 @@ describe("titles and pull quotes set in capitals", () => {
     expect(cover.size).toBe(156);
   });
 
+  it("gives up breaking by sense before it takes a third line and warns", () => {
+    // With "ZA 3 DNY" held whole this title needs three lines at the smallest size. Two lines without a warning win.
+    const title = coverTitle("Jak jsme za 3 dny přešli hory");
+    expect(title.lines).toEqual(["JAK JSME ZA 3", "DNY PŘEŠLI HORY"]);
+    expect(title.size).toBe(104);
+    expect(title.warnings).toEqual([]);
+    // The ties hold even then: the preposition ends the line, the number keeps its unit.
+    const tied = coverTitle("Jak jsme přes 40 km nesli vodu");
+    expect(tied.lines).toEqual(["JAK JSME PŘES", "40 KM NESLI VODU"]);
+    expect(tied.warnings).toEqual([]);
+    // A tie is never given up: this title takes its third line and warns.
+    const sum = coverTitle("Jak jsme za 100 Kč přejeli hory");
+    expect(sum.lines).toEqual(["JAK JSME", "ZA 100 KČ", "PŘEJELI HORY"]);
+    expect(sum.warnings).toEqual([{ kind: "overflow" }]);
+  });
+
   it("holds the bonds over 600 seeded titles, set as a cover and as a pull quote", () => {
-    const stats = { coverLost: 0, coverTies: 0, coverPairs: 0, coverWarnings: 0, coverWide: 0, quoteLost: 0, quoteTies: 0, quotePairs: 0, quoteWarnings: 0, quoteWide: 0 };
+    const stats = { coverLost: 0, coverTies: 0, coverPairs: 0, coverNeedless: 0, coverWarnings: 0, coverWide: 0, quoteLost: 0, quoteTies: 0, quotePairs: 0, quoteWarnings: 0, quoteWide: 0 };
     for (const title of sampleTitles(600, 20261213)) {
       const cover = coverTitle(title);
       if (cover.lines.join(" ") !== upper(title)) stats.coverLost += 1;
       // A tie parted (5 | km), and a pair that fits a line at this size parted (do | lesa, 3 | dny).
       if (cutGroups(tieWords(title), cover.lines)) stats.coverTies += 1;
-      if (cutGroups(tieWords(title, (text) => cover.measure(upper(text)), COVER_WIDTH), cover.lines)) stats.coverPairs += 1;
+      if (cutGroups(tieWords(title, (text) => cover.measure(upper(text)), COVER_WIDTH), cover.lines)) {
+        stats.coverPairs += 1;
+        // Such a pair is given up only when two lines broken by sense fit at no size, the smallest (96) included.
+        const smallest = metricsMeasureFor({ ...cover.font, size: 96 });
+        const bySense = balanceLines(title, (text) => smallest(upper(text)), COVER_WIDTH);
+        if (bySense.length <= 2 && bySense.every((line) => smallest(upper(line)) <= COVER_WIDTH)) stats.coverNeedless += 1;
+      }
       if (cover.warnings.length) stats.coverWarnings += 1;
       else if (Math.max(...cover.widths) > COVER_WIDTH) stats.coverWide += 1;
       const quote = pullQuote(title);
@@ -262,11 +284,12 @@ describe("titles and pull quotes set in capitals", () => {
     expect([stats.coverLost, stats.quoteLost]).toEqual([0, 0]);
     expect([stats.coverTies, stats.quoteTies]).toEqual([0, 0]);
     expect([stats.coverWide, stats.quoteWide]).toEqual([0, 0]);
-    // No pair that fits a line parts: 73 covers and 22 quotes before, 19 and 1 while evening the lines out still
-    // built the pairs again at each trial width.
-    expect([stats.coverPairs, stats.quotePairs]).toEqual([0, 0]);
-    // Covers that need a third line or a smaller size than the smallest: 81 before, so the bonds cost none.
-    expect(stats.coverWarnings).toBeLessThanOrEqual(81);
+    // A pair that fits a line parts only where it saves a cover from a third line: 19 covers, never needlessly.
+    // Before, 73 covers and 22 quotes parted such a pair.
+    expect(stats.coverPairs).toBeLessThanOrEqual(19);
+    expect([stats.coverNeedless, stats.quotePairs]).toEqual([0, 0]);
+    // Covers that take a third line and warn: 81 before, 62 now.
+    expect(stats.coverWarnings).toBeLessThanOrEqual(62);
     expect(stats.quoteWarnings).toBe(0);
   }, 30_000);
 });
