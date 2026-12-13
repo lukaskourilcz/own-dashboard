@@ -133,7 +133,9 @@ function wrapOf(lines: ReadonlyArray<string | null>, others: readonly string[] =
   const running = open.filter(([, next]) => RUNS_ON_START.test(next));
   const reach = (line: string, next: string) => line.length + 1 + firstWord(next).length;
   const share = (limit: number) => (running.length ? running.filter(([line, next]) => reach(line, next) > limit).length / running.length : 0);
-  const fixed = share(column) >= FIXED_SHARE;
+  // A short line was ended by its writer (a greeting, a sign-off), not by the column: it says nothing about the kind of wrap.
+  const cut = running.filter(([line]) => line.length >= SHORT_LINE * column);
+  const fixed = cut.length > 0 && cut.filter(([line, next]) => reach(line, next) > column).length >= FIXED_SHARE * cut.length;
   const limit = fixed ? column : PAGE_FULL * column;
   const cues = open.filter(([line, next]) => proseCue(line, next)).length;
   const openLines = filled.slice(0, -1).filter((line) => !ended(line)).length;

@@ -365,6 +365,75 @@ describe("telling a wrapped paste from typed lines", () => {
     const lines = ["Ráno jsme vyšli z chaty a šli lesem k jezeru 😀", "Cesta byla dlouhá, ale stála za to ❤\ufe0f", "Večer jsme seděli u ohně a zpívali až do noci 🔥", "A ráno zase zpátky do města a do práce 🚆"];
     expect(storyShape(lines.join("\n")).wrapped).toBe(false);
   });
+
+  // A mail about a trip: a greeting, three paragraphs, a sign-off.
+  const GREETING = "Ahoj Petře,";
+  const MAIL = [
+    "posílám ti slíbený plán výletu na příští sobotu. Sejdeme se v osm ráno na nádraží a pojedeme vlakem do Turnova, odkud vede česko-německá stezka až na hřeben. Cesta je dlouhá asi dvanáct kilometrů a vede kolem starého lomu a dál lesem.",
+    "Vezmi si pevné boty, pláštěnku a svačinu, v sedle je jen malý stánek s limonádou. Zpátky pojedeme autobusem v pět odpoledne, takže budeme doma na večeři.",
+    "Kdyby pršelo, sejdeme se místo toho v kavárně u nádraží a domluvíme jiný termín, nejlépe hned na další sobotu, kdy má být podle předpovědi hezky.",
+  ];
+
+  it("reads a mail with a greeting and a sign-off as a mail", () => {
+    // The greeting and the sign-off are lines the writer ended. They say nothing about the column: the compound
+    // broken after its hyphen keeps it, and a last line that stops short of the column ends its paragraph.
+    const mail = [
+      GREETING,
+      "posílám ti slíbený plán výletu na příští sobotu. Sejdeme se v osm",
+      "ráno na nádraží a pojedeme vlakem do Turnova, odkud vede česko-",
+      "německá stezka až na hřeben. Cesta je dlouhá asi dvanáct kilometrů",
+      "a vede kolem starého lomu a dál lesem.",
+      "",
+      "Vezmi si pevné boty, pláštěnku a svačinu, v sedle je jen malý",
+      "stánek s limonádou. Zpátky pojedeme autobusem v pět odpoledne,",
+      "takže budeme doma na večeři.",
+      "",
+      "Měj se hezky,",
+      "Jana",
+    ];
+    expect(normalizeStoryText(mail.join("\n"))).toEqual([GREETING, MAIL[0], MAIL[1], "Měj se hezky,", "Jana"]);
+    // The same mail without blank lines, its first paragraph one sentence longer.
+    const dense = [
+      GREETING,
+      "posílám plán. Posílám ti slíbený plán výletu na příští",
+      "sobotu. Sejdeme se v osm ráno na nádraží a pojedeme",
+      "vlakem do Turnova, odkud vede červená značka až na",
+      "hřeben. Cesta je dlouhá asi dvanáct kilometrů a vede",
+      "kolem starého lomu a dál lesem.",
+      "Vezmi si pevné boty, pláštěnku a svačinu, v sedle je",
+      "jen malý stánek s limonádou. Zpátky pojedeme autobusem",
+      "v pět odpoledne, takže budeme doma na večeři.",
+      "Kdyby pršelo, sejdeme se místo toho v kavárně u",
+      "nádraží a domluvíme jiný termín, nejlépe hned na další",
+      "sobotu, kdy má být podle předpovědi hezky.",
+    ];
+    expect(normalizeStoryText(dense.join("\n"))).toEqual([
+      GREETING,
+      "posílám plán. Posílám ti slíbený plán výletu na příští sobotu. Sejdeme se v osm ráno na nádraží a pojedeme vlakem do Turnova, odkud vede červená značka až na hřeben. Cesta je dlouhá asi dvanáct kilometrů a vede kolem starého lomu a dál lesem.",
+      MAIL[1],
+      MAIL[2],
+    ]);
+  });
+
+  it("reads a mail wrapped at 44 to 100 columns the same with a greeting or a sign-off as without one", () => {
+    const columns = Array.from({ length: 57 }, (_, index) => 44 + index);
+    const plain = MAIL.map((paragraph) => paragraph.replace("česko-německá stezka", "červená značka"));
+    const right = (lines: (column: number) => string[], want: string[]) => columns.filter((column) => JSON.stringify(normalizeStoryText(lines(column).join("\n"))) === JSON.stringify(want)).length;
+    // With blank lines between the paragraphs, the compound breaks after its hyphen at eight of the columns.
+    const broken = columns.filter((column) => wrapAt(MAIL[0], column, true).includes("česko-\n"));
+    expect(broken).toHaveLength(8);
+    for (const column of broken) {
+      const mail = [GREETING, wrapAt(MAIL[0], column, true), "", wrapAt(MAIL[1], column, true), "", "Měj se hezky,", "Jana"];
+      expect(normalizeStoryText(mail.join("\n")), `at ${column}`).toEqual([GREETING, MAIL[0], MAIL[1], "Měj se hezky,", "Jana"]);
+    }
+    // Without blank lines two paragraphs come out as one where a last line fills the column: at 6 columns of 57,
+    // with the greeting and without it. A sign-off in lower case costs 7 more, as it did before.
+    const capital = [plain[0].replace(/^p/u, "P"), plain[1], plain[2]];
+    expect(right((column) => capital.map((paragraph) => wrapAt(paragraph, column)), capital)).toBe(51);
+    expect(right((column) => [GREETING, ...plain.map((paragraph) => wrapAt(paragraph, column))], [GREETING, ...plain])).toBe(51);
+    const signed = [capital[0], capital[1], "s pozdravem", "jana"];
+    expect(right((column) => [wrapAt(capital[0], column), wrapAt(capital[1], column), "s pozdravem", "jana"], signed)).toBe(44);
+  });
 });
 
 describe("a page set in a proportional face", () => {
