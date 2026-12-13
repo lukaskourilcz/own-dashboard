@@ -120,6 +120,11 @@ describe("tidying pasted text", () => {
     expect(tidyParagraph('Otočil se a řekl:"Tak pojď." A šli.')).toBe("Otočil se a řekl:„Tak pojď.“ A šli.");
     expect(tidyParagraph('Řekl:"Ahoj" a "Čau".')).toBe("Řekl:„Ahoj“ a „Čau“.");
     expect(tidyParagraph('"Pozor:" stálo na ceduli a pod tím "Zákaz:" a nic víc.')).toBe("„Pozor:“ stálo na ceduli a pod tím „Zákaz:“ a nic víc.");
+    // So it does before a full stop, a comma or a bracket: it opens after a colon only before a letter or a digit.
+    expect(tidyParagraph('Na ceduli stálo "Pozor:". A nic víc.')).toBe("Na ceduli stálo „Pozor:“. A nic víc.");
+    expect(tidyParagraph('Klikni na "Uložit jako:", pak na "OK".')).toBe("Klikni na „Uložit jako:“, pak na „OK“.");
+    expect(tidyParagraph('(Na ceduli stálo "Pozor:")')).toBe("(Na ceduli stálo „Pozor:“)");
+    expect(tidyParagraph('Napsal:"5 minut" a odešel.')).toBe("Napsal:„5 minut“ a odešel.");
   });
 
   it("writes an ellipsis and an en dash between spaces", () => {
