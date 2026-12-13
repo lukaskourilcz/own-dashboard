@@ -164,6 +164,19 @@ describe("wrapLines and balanceLines", () => {
     for (const line of lines) expect(measure(line)).toBeLessThanOrEqual(900);
   });
 
+  it("leaves no preposition or conjunction at the end of a title line", () => {
+    const title = "CESTA DO HOR A ZASE ZPÁTKY DOMŮ";
+    // A width at which a plain greedy wrap would end the first line in "DO".
+    const width = measure("CESTA DO") + 1;
+    for (const lines of [wrapLines(title, measure, width), balanceLines(title, measure, width)]) {
+      expect(lines.join(" ").replace(/\u00a0/g, " ")).toBe(title);
+      for (const line of lines.slice(0, -1)) expect(line).not.toMatch(/(?:^|[ \u00a0])(?:DO|A)$/u);
+    }
+    expect(tieWords("5 KM OD MĚSTA", measure, 2000)).toEqual(["5\u00a0KM", "OD\u00a0MĚSTA"]);
+    // A pair wider than the line cannot stay together.
+    expect(tieWords("PŘES STARÝ MOST", measure, measure("PŘES STARÝ") - 1)).toEqual(["PŘES", "STARÝ", "MOST"]);
+  });
+
   it("balances the lines without adding one", () => {
     const greedy = wrapLines("VEČER U JEZERA A DLOUHÁ CESTA", measure, 900);
     const balanced = balanceLines("VEČER U JEZERA A DLOUHÁ CESTA", measure, 900);

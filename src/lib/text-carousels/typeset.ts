@@ -1,10 +1,15 @@
 /**
- * Justified typesetting for slide text without hyphenation. Words are never split; a compound wider than the line
+ * Typesetting for slide text without hyphenation. Words are never split; a compound wider than a third of the line
  * may break after its own hyphens, and the next line then repeats the hyphen (Czech rule). Line breaks are chosen
- * for the whole paragraph at once (a small Knuth–Plass) so word gaps stay even. One-letter Czech prepositions and
- * conjunctions stay with the next word (ČSN 01 6910), and a free-standing dash stays with the word before it.
+ * for the whole paragraph at once (a small Knuth–Plass), so word gaps stay even.
+ *
+ * Czech line-end rules come from `bondAfter` in `czech.ts`. A tie (v lese, 5 km, 13. 12.) is a space that stretches
+ * like any other in justified text but where a line never ends. A strong or weak bond (a preposition, a number and
+ * what it counts) makes a line end there cost extra. The last line of a paragraph is kept from holding a single
+ * word or a stub, the way CSS `text-wrap: pretty` does.
  */
 
+import { bondAfter } from "./czech";
 import { parseInline, sameStyle, type InlineStyle, type Run } from "./inline";
 import type { Align } from "./model";
 
@@ -13,7 +18,12 @@ export type Measure = (text: string) => number;
 /** The measure of text in an inline style: bold text is measured in the bold weight, italics as upright. */
 export type StyleMeasure = (style: InlineStyle) => Measure;
 
-type Token = { runs: Run[]; text: string; width: number; glue: "space" | "none" };
+/**
+ * A word or a piece of one. `glue` is what stands before it: a space where a line may end, a tie (a space where it
+ * may not) or nothing (a piece of the same word). `penalty` is the extra cost of ending a line before it, and
+ * `repeat` says that a line starting with this piece repeats the hyphen of the compound it belongs to.
+ */
+type Token = { runs: Run[]; text: string; width: number; glue: "space" | "tie" | "none"; penalty: number; repeat: boolean };
 
 /** A piece of one style inside a set word; `x` counts from the start of the line. */
 export type SetRun = { text: string; x: number; width: number; style: InlineStyle };
@@ -28,13 +38,9 @@ export type TypesetOptions = {
   measureStyle?: StyleMeasure;
 };
 
-const NBSP = "\u00a0";
-const ONE_LETTER = /^["'„“«(]?[vkszouaiVKSZOUAI]$/u;
-const DASH = /^[–—-]$/u;
-/** Spaces may shrink to this share of their width before a line counts as too full. */
-const MIN_SPACE = 0.8;
-const HYPHEN_BREAK_PENALTY = 60;
-const LONELY_LAST_WORD_PENALTY = 15;
+const NBSP = " ";
+/** Spaces may shrink to this share of their width before a line counts as too full (the lower limit Czech typesetting names for a word space). */
+const MIN_SPACE = 0.75;
 /** A line that cannot be justified (one word) is worse than any amount of stretch. */
 const UNJUSTIFIABLE_LINE_COST = 10_000;
 /** The most a loose line may cost, so one loose line always beats two lines of one word. */
@@ -43,11 +49,22 @@ const LOOSE_LINE_CAP = UNJUSTIFIABLE_LINE_COST - 1;
 const MAX_STRETCH = 4;
 /** A compound wider than this share of the line may break after its inner hyphens. */
 const BREAKABLE_COMPOUND = 1 / 3;
-
-/** Words of a paragraph with ties applied: a tied group is joined by no-break spaces. */
-export function tieWords(paragraph: string): string[] {
-  return tieRunWords(paragraph.split(" ").filter(Boolean).map((word) => [{ text: word, style: PLAIN_STYLE }])).map(runText);
-}
+/** Ending a line at a tie is allowed only when nothing else fits. */
+const TIE_BREAK_COST = 1_000_000;
+/**
+ * What a line end costs in justified text, on the scale where a line stretched to twice its spaces costs 100. The
+ * other alignments have no stretch to trade, so there the same choices cost `RAGGED_SCALE` of these. Measured on
+ * the two texts of `tests/lib/text-carousels-typography.test.ts` (632 justified lines at nine sizes): with a strong
+ * bond at 1,000 one line ends in a preposition (the story alone had 29 before the rule) for about one more loose
+ * line in a hundred.
+ */
+const STRONG_BOND_COST = 1_000;
+const WEAK_BOND_COST = 150;
+const HYPHEN_BREAK_COST = 60;
+/** A paragraph's last line holding one word (or one tied group), or narrower than `STUB_SHARE` of the line. */
+const ORPHAN_COST = 1_000;
+const STUB_SHARE = 0.2;
+const RAGGED_SCALE = 0.15;
 
 const PLAIN_STYLE: InlineStyle = { bold: false, italic: false, underline: false, strike: false, mark: false };
 
@@ -64,32 +81,6 @@ function merge(runs: Run[]): Run[] {
     if (last && sameStyle(last.style, run.style)) out[out.length - 1] = { text: last.text + run.text, style: last.style };
     else out.push(run);
   }
-  return out;
-}
-
-function joinTied(left: Run[], right: Run[]): Run[] {
-  const last = left[left.length - 1];
-  return merge([...left.slice(0, -1), { text: last.text + NBSP, style: last.style }, ...right]);
-}
-
-function tieRunWords(words: Run[][]): Run[][] {
-  const out: Run[][] = [];
-  let carry: Run[] | null = null;
-  for (const word of words) {
-    const plain = runText(word);
-    if (DASH.test(plain) && out.length && !carry) {
-      out[out.length - 1] = joinTied(out[out.length - 1], word);
-      continue;
-    }
-    const joined: Run[] = carry ? joinTied(carry, word) : word;
-    if (ONE_LETTER.test(plain)) {
-      carry = joined;
-      continue;
-    }
-    out.push(joined);
-    carry = null;
-  }
-  if (carry) out.push(carry);
   return out;
 }
 
@@ -110,10 +101,33 @@ function runWords(runs: Run[]): Run[][] {
   return words;
 }
 
-/** Splits a compound after its inner hyphens ("moc-důležitá" → "moc-", "důležitá"). */
+/**
+ * Splits a compound after its inner hyphens ("moc-důležitá" → "moc-", "důležitá"). At least two letters stay on
+ * each side, so "e-mail" is never split, and "-li" is not left to start a line.
+ */
 export function hyphenParts(word: string): string[] {
-  const parts = word.split(/(?<=\p{L}-)(?=\p{L})/u);
+  const parts = word.split(/(?<=\p{L}{2}-)(?=\p{L}{2})(?!li(?:\P{L}|$))/u);
   return parts.length > 1 ? parts : [word];
+}
+
+/** Places where an address or another long string without spaces may break, with no sign added at the break. */
+function addressParts(word: string): string[] {
+  const parts = word.split(/(?<=[/._?&=#–—-])(?=[^/._?&=#–—-])/u).filter(Boolean);
+  return parts.length > 1 ? parts : [word];
+}
+
+/** Cuts a string into the longest pieces that fit the line, between any two characters. */
+function chunks(runs: Run[], measureRuns: (runs: Run[]) => number, width: number): Run[][] {
+  const length = runText(runs).length;
+  const out: Run[][] = [];
+  let from = 0;
+  while (from < length) {
+    let to = from + 1;
+    while (to < length && measureRuns(sliceRuns(runs, from, to + 1)) <= width) to += 1;
+    out.push(sliceRuns(runs, from, to));
+    from = to;
+  }
+  return out;
 }
 
 /** The runs between two character offsets of a word. */
@@ -129,43 +143,81 @@ function sliceRuns(runs: Run[], from: number, to: number): Run[] {
   return out;
 }
 
+/** The pieces of a word as runs, given the pieces as strings in order. */
+function runPieces(word: Run[], parts: string[]): Run[][] {
+  let offset = 0;
+  return parts.map((part) => {
+    const runs = sliceRuns(word, offset, offset + part.length);
+    offset += part.length;
+    return runs;
+  });
+}
+
 function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: number, uppercase: boolean): { tokens: Token[]; tooWide: string[] } {
-  const parsed = parseInline(paragraph).map((run) => (uppercase ? { text: run.text.toLocaleUpperCase("cs"), style: run.style } : run));
+  // Bonds are read from the words as typed: units and names are told by their capitals.
+  const typed = runWords(parseInline(paragraph));
+  const plain = typed.map(runText);
   const out: Token[] = [];
   const tooWide: string[] = [];
-  for (const word of tieRunWords(runWords(parsed))) {
+  typed.forEach((source, index) => {
+    const word = uppercase ? source.map((run) => ({ text: run.text.toLocaleUpperCase("cs"), style: run.style })) : source;
+    const bond = index > 0 ? bondAfter(plain[index - 1], plain[index], { previous: plain[index - 2] }) : "free";
+    const glue = bond === "tie" ? "tie" : "space";
+    const penalty = bond === "strong" ? STRONG_BOND_COST : bond === "weak" ? WEAK_BOND_COST : 0;
     const text = runText(word);
     const whole = measureRuns(word);
-    const parts = hyphenParts(text);
-    if (whole <= width && (parts.length === 1 || whole <= width * BREAKABLE_COMPOUND)) {
-      out.push({ runs: word, text, width: whole, glue: "space" });
-      continue;
+    const compound = hyphenParts(text);
+    if (whole <= width && (compound.length === 1 || whole <= width * BREAKABLE_COMPOUND)) {
+      out.push({ runs: word, text, width: whole, glue, penalty, repeat: false });
+      return;
     }
-    let offset = 0;
-    parts.forEach((part, index) => {
-      const runs = sliceRuns(word, offset, offset + part.length);
-      offset += part.length;
-      const partWidth = measureRuns(runs);
-      if (partWidth > width) tooWide.push(part);
-      out.push({ runs, text: part, width: partWidth, glue: index === 0 ? "space" : "none" });
-    });
-  }
+    // A compound breaks after its hyphens and repeats the hyphen; what is still too wide (an address, a chain of
+    // names) breaks at its own signs and then between any two characters, with nothing added.
+    let first = true;
+    const push = (runs: Run[], repeat: boolean) => {
+      out.push({ runs, text: runText(runs), width: measureRuns(runs), glue: first ? glue : "none", penalty: first ? penalty : HYPHEN_BREAK_COST, repeat: !first && repeat });
+      first = false;
+    };
+    // A word cut between two characters is reported, so the owner can shorten or reword it.
+    let cut = false;
+    for (const part of runPieces(word, compound)) {
+      if (measureRuns(part) <= width) {
+        push(part, true);
+        continue;
+      }
+      let inner = true;
+      for (const piece of runPieces(part, addressParts(runText(part)))) {
+        const fits = measureRuns(piece) <= width;
+        if (!fits) cut = true;
+        for (const chunk of fits ? [piece] : chunks(piece, measureRuns, width)) {
+          // Only the first piece of a compound part starts after a hyphen that the next line repeats.
+          push(chunk, inner);
+          inner = false;
+        }
+      }
+    }
+    if (cut) tooWide.push(text);
+  });
   return { tokens: out, tooWide };
 }
 
 function breakParagraph(list: Token[], leadWidth: (token: Token) => number, width: number, space: number, align: Align): Array<[number, number]> {
   const n = list.length;
   const justify = align === "justify";
+  const scale = justify ? 1 : RAGGED_SCALE;
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
   const from = new Array<number>(n + 1).fill(-1);
   best[0] = 0;
   for (let end = 1; end <= n; end += 1) {
     let words = 0;
     let spaces = 0;
+    // Groups that a line could end between: a line of one group reads as one word.
+    let groups = 1;
     for (let start = end - 1; start >= 0; start -= 1) {
       words += list[start].width;
-      if (start < end - 1 && list[start + 1].glue === "space") spaces += 1;
-      const lead = start > 0 && list[start].glue === "none" ? leadWidth(list[start]) : 0;
+      if (start < end - 1 && list[start + 1].glue !== "none") spaces += 1;
+      if (start < end - 1 && list[start + 1].glue === "space") groups += 1;
+      const lead = start > 0 && list[start].repeat ? leadWidth(list[start]) : 0;
       const tight = words + lead + spaces * space * (justify ? MIN_SPACE : 1);
       if (tight > width && end - start > 1) break;
       if (!Number.isFinite(best[start])) continue;
@@ -180,8 +232,10 @@ function breakParagraph(list: Token[], leadWidth: (token: Token) => number, widt
         const ratio = (width - words - lead) / (spaces * space);
         cost = ratio >= 1 ? Math.min(LOOSE_LINE_CAP, 100 * (ratio - 1) ** 2) : 300 * (1 - ratio) ** 2;
       }
-      if (!last && list[end].glue === "none") cost += HYPHEN_BREAK_PENALTY;
-      if (last && end - start === 1 && n > 1 && start > 0) cost += LONELY_LAST_WORD_PENALTY;
+      if (start > 0 && list[start].glue === "tie") cost += TIE_BREAK_COST;
+      if (!last) cost += list[end].penalty * scale;
+      // The last line of a paragraph of several lines: not one word alone, not a stub.
+      if (last && start > 0 && (groups === 1 || natural < STUB_SHARE * width)) cost += ORPHAN_COST * scale;
       if (best[start] + cost < best[end]) {
         best[end] = best[start] + cost;
         from[end] = start;
@@ -199,13 +253,13 @@ function breakParagraph(list: Token[], leadWidth: (token: Token) => number, widt
 }
 
 function placeLine(list: Token[], start: number, end: number, last: boolean, measureRuns: (runs: Run[]) => number, width: number, space: number, align: Align): SetLine {
-  const lead = start > 0 && list[start].glue === "none";
+  const lead = start > 0 && list[start].repeat;
   const words = list.slice(start, end).map((token, index) => {
     if (index > 0 || !lead) return { runs: token.runs, text: token.text, width: token.width };
     const runs = merge([{ text: "-", style: token.runs[0].style }, ...token.runs]);
     return { runs, text: `-${token.text}`, width: measureRuns(runs) };
   });
-  const spaces = list.slice(start + 1, end).filter((token) => token.glue === "space").length;
+  const spaces = list.slice(start + 1, end).filter((token) => token.glue !== "none").length;
   const natural = words.reduce((sum, word) => sum + word.width, 0);
   // A last line is set flush left unless its spaces had to shrink to fit; so is a line too loose to justify.
   const justified = align === "justify" && spaces > 0 && (!last || natural + spaces * space > width) && (width - natural) / spaces <= space * MAX_STRETCH;
@@ -214,7 +268,7 @@ function placeLine(list: Token[], start: number, end: number, last: boolean, mea
   let x = align === "right" ? width - used : align === "center" ? (width - used) / 2 : 0;
   const set: SetWord[] = [];
   words.forEach((word, index) => {
-    if (index > 0 && list[start + index].glue === "space") x += gap;
+    if (index > 0 && list[start + index].glue !== "none") x += gap;
     const wordX = x;
     const runs: SetRun[] = word.runs.map((run) => {
       const runWidth = word.runs.length === 1 ? word.width : measureRuns([run]);
@@ -265,9 +319,28 @@ export function typeset(paragraphs: string[], measure: Measure, width: number, o
   return { paragraphs: set, lines: count, tooWide };
 }
 
-/** Greedy wrap without justification, for titles and pull quotes: the fewest lines, each at most `width`. */
+/**
+ * Words of a paragraph with ties applied: a tied group is joined by no-break spaces. With a measure and a width
+ * (titles and pull quotes), a preposition or a conjunction also stays with the next word when the pair fits a line.
+ */
+export function tieWords(paragraph: string, measure?: Measure, width = Number.POSITIVE_INFINITY): string[] {
+  const words = paragraph.split(" ").filter(Boolean);
+  const groups: string[] = [];
+  words.forEach((word, index) => {
+    const bond = index > 0 ? bondAfter(words[index - 1], word, { previous: words[index - 2], display: measure !== undefined }) : "free";
+    const joined = `${groups[groups.length - 1]}${NBSP}${word}`;
+    if (bond === "tie" || (bond === "strong" && measure && measure(joined) <= width)) groups[groups.length - 1] = joined;
+    else groups.push(word);
+  });
+  return groups;
+}
+
+/**
+ * Greedy wrap without justification, for titles and pull quotes: the fewest lines, each at most `width`. Lines
+ * break by sense: no preposition or conjunction is left at a line end when it fits with the next word.
+ */
 export function wrapLines(text: string, measure: Measure, width: number): string[] {
-  const words = tieWords(text.replace(/\s+/g, " ").trim());
+  const words = tieWords(text.replace(/\s+/g, " ").trim(), measure, width);
   const lines: string[] = [];
   let line = "";
   for (const word of words) {
