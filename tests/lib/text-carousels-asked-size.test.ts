@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { historyReducer } from "@/components/text-carousels/use-deck-history";
-import { createDeck, duplicateSlide, moveSlideTo, removeSlide, resizeText, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
+import { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { askedSizeOf, createDeck, duplicateSlide, moveSlideTo, removeSlide, resizeText, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { memoMeasureFor } from "@/lib/text-carousels/layout";
 import { figtreeMeasureFor, metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { BODY_SIZE_MAX, BODY_SIZE_MIN, DeckSchema, parseDeck, slidePhoto, type Deck, type TextSlide } from "@/lib/text-carousels/model";
@@ -190,6 +191,26 @@ describe("splitting the text again after a number made it smaller", () => {
     expect(textSlides(grown)).toHaveLength(10);
     expect(grown.bodySize).toBe(36);
     expect("askedSize" in grown).toBe(false);
+  });
+});
+
+describe("what the studio says about the asked size", () => {
+  const { en, cs } = textCarousels;
+
+  it("knows which size a new split asks for", () => {
+    const five = make();
+    expect(askedSizeOf(five)).toBe(36);
+    expect(askedSizeOf(make(2))).toBe(36);
+    expect(askedSizeOf(resizeText(make(2), 33))).toBe(33);
+    // A field at or below the size the text has is not asked for.
+    expect(askedSizeOf({ ...five, bodySize: 40, askedSize: 36 })).toBe(40);
+  });
+
+  it("names both sizes in the question before a split, in both languages", () => {
+    expect(en.editor.resplitAsked(30, 36)).toBe("The text is 30 px because an earlier split made it smaller. This split tries 36 px again.");
+    expect(cs.editor.resplitAsked(30, 36)).toBe("Text má 30 px, protože ho dřívější rozdělení zmenšilo. Tohle rozdělení zkusí znovu 36 px.");
+    // No dashes in what the owner reads.
+    for (const text of [en.editor.resplitAsked(30, 36), cs.editor.resplitAsked(30, 36)]) expect(text).not.toMatch(/[\u2013\u2014]/);
   });
 });
 

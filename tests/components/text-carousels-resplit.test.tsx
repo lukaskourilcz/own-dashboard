@@ -145,6 +145,8 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     // The words of the question are the ones it always had.
     expect(dialog()!.textContent).toContain(e.resplitTitle);
     expect(dialog()!.textContent).toContain(e.resplitBody);
+    // The text has the size the owner asked for, so the question names no size.
+    expect(dialog()!.textContent).not.toContain("px");
     expect(button(t.cancel, dialog()!)).toBeDefined();
     expect(button(e.resplitConfirm, dialog()!)).toBeDefined();
     expect(button(c.auto, dialog()!).getAttribute("aria-pressed")).toBe("true");
@@ -341,6 +343,8 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     // Four slides again: the text is back at the 36 px it had before the number made it smaller.
     await press(opener);
     expect(count().value).toBe("2");
+    // The question says which size this split asks for.
+    expect(dialog()!.textContent).toContain(`${e.resplitBody} ${e.resplitAsked(34, 36)}`);
     await type("4");
     await press(button(e.resplitConfirm, dialog()!));
     expect(notice().textContent).toContain(`${e.resplitDone(4)} ${e.resplitSize(36, 34)}`);
@@ -387,7 +391,8 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(thumbs()).toBe(3);
 
     await openFromTab();
-    // The number in the field is the one the split at 36 px gives.
+    // The question names the size the split asks for, and the number in the field is the one a split at 36 px gives.
+    expect(dialog()!.textContent).toContain(e.resplitAsked(30, 36));
     expect(count().placeholder).toBe("5");
     await press(button(e.resplitConfirm, dialog()!));
     expect(thumbs()).toBe(6);
@@ -442,6 +447,7 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(set.bodySize).toBe(33);
     expect("askedSize" in set).toBe(false);
     await press(button(e.resplit, editor()));
+    expect(dialog()!.textContent).not.toContain("px");
     await type("4");
     await press(button(e.resplitConfirm, dialog()!));
     expect(thumbs()).toBe(5);

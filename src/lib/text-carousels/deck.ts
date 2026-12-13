@@ -152,6 +152,14 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResul
   };
 }
 
+/**
+ * The text size a new split asks for: the one an earlier split made the text smaller from, else the size the text
+ * has. A field at or below the size the text has was left behind by a size change and is not asked for.
+ */
+export function askedSizeOf(deck: Deck): number {
+  return Math.max(deck.bodySize, deck.askedSize ?? 0);
+}
+
 /** Sets the carousel's text size by hand. That size is then the one the owner asked for, so `askedSize` goes. */
 export function resizeText(deck: Deck, bodySize: number): Deck {
   return withAsked({ ...deck, bodySize }, bodySize);
@@ -184,8 +192,7 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
   const paragraphs = story.split("\n").map((line) => line.trim()).filter(Boolean);
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
   const height = slideHeight(deck);
-  // A field at or below the size the text has is one a size change left behind, and is not asked for.
-  const asked = Math.max(deck.bodySize, deck.askedSize ?? 0);
+  const asked = askedSizeOf(deck);
   const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: asked, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
   // The covers in front of the first text slide open the carousel as before; any other cover closes it.
   const firstText = deck.slides.findIndex((slide) => slide.kind === "text");
