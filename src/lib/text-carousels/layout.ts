@@ -2,9 +2,9 @@ import { averageColor, bestText, isLight, mix, NEAR_BLACK, readableOn, WHITE } f
 import { defaultPalette, generatedBackground, type Box, type GeneratedBackground } from "./closing-background";
 import { BODY_WEIGHTS, cssFamily, HEAVY_WEIGHTS, TITLE_WEIGHTS, type BodyFont, type FontFamily, type HandFont } from "./fonts";
 import { plainText, type InlineStyle } from "./inline";
-import { coverStack } from "./instant-layout";
+import { coverStack, LOGO, LOGO_TOP_BAND, topRowY } from "./instant-layout";
 import { instantLookOf } from "./instants";
-import type { DeckLogoBox } from "./logo";
+import { deckLogoBox, showsLogo, slideLogoInk, type DeckLogoBox } from "./logo";
 import {
   BODY_SIZE_MIN,
   coverStyle,
@@ -41,6 +41,8 @@ import { balanceLines, typeset, type Measure, type StyleMeasure, type Typeset } 
 
 /** A box in slide pixels. The one type for every box, declared beside the closing slide's background. */
 export type { Box } from "./closing-background";
+/** The logo's distances, where a top band starts and the logo's row; they live with the cover stack, which needs them too. */
+export { LOGO, LOGO_TOP_BAND, topRowY };
 
 export type FontSpec = { family: FontFamily; weight: number; size: number; italic?: boolean };
 export type MeasureFor = (font: FontSpec) => Measure;
@@ -642,6 +644,8 @@ const COVER_LOOK = {
   dark: { shadow: { color: "rgba(0,0,0,0.5)", blur: 40, offsetY: 16 }, edge: null },
   light: { shadow: { color: "rgba(17,17,17,0.22)", blur: 36, offsetY: 12 }, edge: "rgba(0,0,0,0.12)" },
 } as const;
+/** Between a top-row logo on the closing slide and the stack, or a scrim above its heading. */
+const CLOSING_LOGO_GAP = 8;
 /** On a light background each white plate gets a faint line around it, 1 px out on each side. */
 const HAIRLINE = { color: "#000000", alpha: 0.12 };
 
@@ -764,9 +768,11 @@ type CoverPlace = { part: ClosingCover; picture: Picture | null; x: number; y: n
  * The closing slide (owner request, 13 December 2026): an optional heading, the book and audiobook covers side by
  * side, a line under them and the shops' logos, stacked in that order inside the margins. The text blocks are
  * measured first and the covers take the height left, up to a cap; the stack sits a little above the middle.
- * Text takes a colour that reads on the background under it, on a soft scrim where no colour does.
+ * Text takes a colour that reads on the background under it, on a soft scrim where no colour does. The owner's
+ * logo, when the slide shows it, is the last part of the stack under the shops, or stands in the pills' row above
+ * the stack; `logoSlot` says where.
  */
-export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: MeasureFor): SlideLayout {
+export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: MeasureFor, logo?: DeckLogoBox): SlideLayout {
   const height = slideHeight(deck);
   const format: ClosingFormat = CLOSING.formats[deck.format];
   const look = textStyle(deck);
@@ -779,7 +785,9 @@ export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: Measu
   const caption = fitClosingText(slide.caption, boldFont, format.caption, CLOSING.captionLineHeight, measureFor);
   const logos = fitLogos(slide.logos, format.logos, boldFont, measureFor);
   const logosHeight = logos ? logos.rows.length * logos.size + (logos.rows.length - 1) * CLOSING.plate.rowGap * logos.size : 0;
-  const fixed = (heading ? heading.height + format.heading.gap : 0) + (caption ? format.caption.gap + caption.height : 0) + (logos ? (caption ? format.logos.gap : format.caption.gap) + logosHeight : 0);
+  // The owner's logo under the shops is the last part of the stack, so the covers give up the height it takes.
+  const under = logo?.place === "under-shops" ? format.logos.gap + logo.h : 0;
+  const fixed = (heading ? heading.height + format.heading.gap : 0) + (caption ? format.caption.gap + caption.height : 0) + (logos ? (caption ? format.logos.gap : format.caption.gap) + logosHeight : 0) + under;
   const room = format.bottom - format.top - fixed;
 
   // The covers: a pair, the audiobook 0.8 as tall as the book, as large as the room, the cap and the pair's width
@@ -896,13 +904,84 @@ export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: Measu
   if (logos && !logos.fits) warnings.push({ kind: "too-long", part: "logos" });
   ops.push(...logoOps);
 
-  const layout: SlideLayout = { width: SLIDE_WIDTH, height, ops, warnings };
+  let logoSlot: LogoSlot | undefined;
+  if (logo && under) {
+    const stackBottom = logos ? logosTop + logosHeight : caption ? captionTop + caption.height : coverBottom;
+    logoSlot = { y: stackBottom + format.logos.gap, h: logo.h };
+  } else if (logo) {
+    // A logo in the pills' row stays clear of the stack and of a scrim above the heading. When it would come
+    // closer, it is drawn smaller, down to its smallest size; under that it is left out.
+    const stackStart = Math.min(stackTop, ...scrims.map((scrim) => (scrim.kind === "rect" ? scrim.y : stackTop)));
+    const h = Math.min(logo.h, Math.floor(2 * (stackStart - CLOSING_LOGO_GAP - LOGO.line)));
+    if (h < logo.minH) warnings.push({ kind: "logo-no-room" });
+    logoSlot = h < logo.minH ? { y: LOGO.margin, h: 0 } : { y: topRowY(h), h };
+  }
+  const layout: SlideLayout = { width: SLIDE_WIDTH, height, ops, warnings, ...(logoSlot ? { logoSlot } : {}) };
   if (book || audiobook) return layout;
   return { ...layout, slots: covers.map((cover) => ({ part: cover.part, x: cover.x, y: cover.y, w: cover.w, h: cover.h, radius: CLOSING.radius, light: coverLight })) };
 }
 
+/** The part of a 1:1 cover the 3:4 profile grid shows, from left to right. */
+const PROFILE_GRID = { left: 135, right: 945 };
+
+/**
+ * The logo op of a slide that shows it, and what to warn about. A top-row logo goes in the free span between the
+ * pills: at the left edge, at the right edge, or centred and pushed sideways only when a pill is in the way. A logo
+ * wider than the span is made smaller; under its smallest size it is left out. A text slide's bottom places stand
+ * 40 px over the bottom edge. Covers and closing slides say in `slot` how tall the logo may be and where; a slot
+ * of height 0 means no room, and those layouts have warned already.
+ *
+ * The logo keeps a transparent background in every colour: white, black and Auto draw its shape in one flat ink,
+ * own colours draw the file as it is. A logo that kept its file's background is never inked.
+ */
+function deckLogoOps(deck: Deck, slide: Slide, box: DeckLogoBox, measureFor: MeasureFor, position: SlidePosition | undefined, slot: LogoSlot | undefined): { op: Extract<DrawOp, { kind: "image" }> | null; warnings: SlideWarning[] } {
+  const logo = deck.logo;
+  if (!logo) return { op: null, warnings: [] };
+  const top = box.place.startsWith("top-");
+  const bottom = box.place.startsWith("bottom-");
+  if (slide.kind !== "text" && (!slot || slot.h < 1)) return { op: null, warnings: [] };
+  let h = slot ? Math.min(box.h, slot.h) : box.h;
+  let w = h === box.h ? box.w : Math.max(1, Math.round(h * box.ratio));
+  let left: number = LOGO.margin;
+  let right = SLIDE_WIDTH - LOGO.margin;
+  if (top) {
+    const corners = cornerBoxes(deck, slide, measureFor, position);
+    if (corners.handle) left = Math.max(left, corners.handle.x + corners.handle.w + LOGO.gap);
+    if (corners.number) right = Math.min(right, corners.number.x - LOGO.gap);
+    if (w > right - left) {
+      w = Math.floor(right - left);
+      h = Math.round(w / box.ratio);
+      if (w < 1 || h < box.minH) return { op: null, warnings: [{ kind: "logo-no-room" }] };
+    }
+  }
+  const y = top ? topRowY(h) : bottom ? slideHeight(deck) - LOGO.margin - h : slot?.y ?? 0;
+  const x = box.place.endsWith("-left") ? left : box.place.endsWith("-right") ? right - w : Math.min(right - w, Math.max(left, (SLIDE_WIDTH - w) / 2));
+  const warnings: SlideWarning[] = [];
+  if (logo.picture.width < LOGO.soft * w) warnings.push({ kind: "logo-soft", drawn: Math.round(w), file: logo.picture.width });
+  if (slide.kind === "cover" && deck.format === "1:1" && (x < PROFILE_GRID.left || x + w > PROFILE_GRID.right)) warnings.push({ kind: "logo-grid" });
+  const mode = slideLogoInk(deck, slide);
+  const ink = !logo.picture.alpha || mode === "own" ? undefined : mode === "white" ? WHITE : mode === "black" ? NEAR_BLACK : "auto";
+  const placeholder = ink && ink !== "auto" ? ink : WHITE;
+  return { op: { kind: "image", picture: logo.picture, x, y, w, h, radius: 0, shadow: null, edge: null, placeholder, ...(ink ? { ink } : {}) }, warnings };
+}
+
+/**
+ * One slide as drawing operations: the kind's own ops, then the owner's logo when the slide shows it, then the
+ * corner pills, which nothing covers.
+ */
 export function layoutSlide(slide: Slide, deck: Deck, measureFor: MeasureFor, position?: SlidePosition): SlideLayout {
-  const layout = slide.kind === "cover" ? layoutCover(slide, deck, measureFor) : slide.kind === "closing" ? layoutClosing(slide, deck, measureFor) : layoutText(slide, deck, measureFor);
+  const box = deck.logo && showsLogo(deck, slide) ? deckLogoBox(deck.logo, slide.kind) : undefined;
+  const layout = slide.kind === "cover" ? layoutCover(slide, deck, measureFor, box) : slide.kind === "closing" ? layoutClosing(slide, deck, measureFor, box) : layoutText(slide, deck, measureFor);
+  const mark = box ? deckLogoOps(deck, slide, box, measureFor, position, layout.logoSlot) : null;
   const corners = cornerOps(deck, slide, measureFor, position);
-  return corners.length ? { ...layout, ops: [...layout.ops, ...corners] } : layout;
+  if (!mark && !corners.length) return layout;
+  const ops = [...layout.ops];
+  let placed: SlideLogo | undefined;
+  if (mark?.op) {
+    const { x, y, w, h } = mark.op;
+    placed = { at: ops.length, x, y, w, h, mode: slideLogoInk(deck, slide) };
+    ops.push(mark.op);
+  }
+  ops.push(...corners);
+  return { ...layout, ops, warnings: mark?.warnings.length ? [...layout.warnings, ...mark.warnings] : layout.warnings, ...(placed ? { logo: placed } : {}) };
 }
