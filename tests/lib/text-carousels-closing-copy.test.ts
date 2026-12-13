@@ -63,14 +63,14 @@ function fakeStore(carousels: Carousel[], broken: ReadonlySet<string> = new Set(
 }
 
 describe("makeClosingSlide", () => {
-  it("starts a new slide with the given line when no carousel has a closing slide", async () => {
+  it("starts a new slide with the given line under the logos when no carousel has a closing slide", async () => {
     const { store, downloads, uploads } = fakeStore([carousel(OTHER, "2026-12-13T10:00:00.000Z"), carousel(HERE, "2026-12-13T09:00:00.000Z")]);
     const made = await makeClosingSlide(store, HERE, "Available on all platforms");
 
     expect(made.copied).toBe(false);
     expect(made.failed).toBe(0);
     expect(made.uploads).toEqual([]);
-    expect(made.slide).toMatchObject({ kind: "closing", heading: "", caption: "Available on all platforms", book: null, audiobook: null, logos: [], plates: true });
+    expect(made.slide).toMatchObject({ kind: "closing", heading: "", caption: "", footer: "Available on all platforms", book: null, audiobook: null, logos: [], plates: true });
     expect(made.slide.background).toEqual({ kind: "generated", style: "glow", palette: [], variant: 0 });
     expect(downloads).toEqual([]);
     expect(uploads).toEqual([]);
@@ -107,6 +107,19 @@ describe("makeClosingSlide", () => {
     expect(slide.book).toMatchObject({ width: 600, height: 900, alpha: true });
     expect(slide.logos[1]).toEqual({ name: "Aplikace B" });
     expect(made.uploads.map((photo) => (photo.kind === "upload" ? photo.path : ""))).toEqual(uploads.map((upload) => upload.path));
+  });
+
+  it("carries the line under the logos, the font sizes and the shifts", async () => {
+    const source = closing({ caption: "napsala: Eva Vzorová | čte: Adam Vzor", footer: "Dostupná na všech platformách", headingScale: 1.2, captionScale: 0.8, footerScale: 1.45, bookShift: 30, audiobookShift: -60 });
+    const { store } = fakeStore([carousel(OTHER, "2026-12-13T10:00:00.000Z", source)]);
+    const made = await makeClosingSlide(store, HERE, "Available on all platforms");
+
+    expect(made.slide).toMatchObject({ caption: source.caption, footer: source.footer, headingScale: 1.2, captionScale: 0.8, footerScale: 1.45, bookShift: 30, audiobookShift: -60 });
+    // A slide saved before these fields is copied without them, so it looks the same in the new carousel.
+    const { store: older } = fakeStore([carousel(OTHER, "2026-12-13T10:00:00.000Z", closing())]);
+    const copy = (await makeClosingSlide(older, HERE, "Available on all platforms")).slide;
+    for (const key of ["footer", "headingScale", "captionScale", "footerScale", "bookShift", "audiobookShift"]) expect(key in copy, key).toBe(false);
+    expect(copy.caption).toBe("Dostupná na všech platformách");
   });
 
   it("leaves out a picture that could not be copied and counts it", async () => {

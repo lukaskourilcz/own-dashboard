@@ -240,20 +240,20 @@ describe("making and placing the closing slide", () => {
     expect(closingPhotos(demoDeck().slides[1])).toEqual([]);
   });
 
-  it("starts with the line, white plates and a glow in the carousel's colours", () => {
+  it("starts with the line under the logos, white plates and a glow in the carousel's colours", () => {
     const slide = newClosingSlide(en.closing.defaultCaption);
-    expect(slide).toMatchObject({ kind: "closing", heading: "", caption: "Available on all platforms", book: null, audiobook: null, logos: [], plates: true });
+    expect(slide).toMatchObject({ kind: "closing", heading: "", caption: "", footer: "Available on all platforms", book: null, audiobook: null, logos: [], plates: true });
     expect(slide.background).toEqual({ kind: "generated", style: "glow", palette: [], variant: 0 });
     expect(slide.photo).toBeUndefined();
     expect(slide.hidden).toBeUndefined();
-    expect(newClosingSlide(cs.closing.defaultCaption).caption).toBe("Dostupná na všech platformách");
-    expect({ ...newClosingSlide("Řádek"), id: "x" }).toEqual({ ...blank("Řádek"), id: "x" });
+    expect(newClosingSlide(cs.closing.defaultCaption).footer).toBe("Dostupná na všech platformách");
+    expect({ ...newClosingSlide("Řádek"), id: "x" }).toEqual({ ...blank(), footer: "Řádek", id: "x" });
     // Two new slides never share a palette, and the default stays empty.
     const other = newClosingSlide("");
     other.background.palette.push("#000000");
     expect(slide.background.palette).toEqual([]);
     expect(DEFAULT_CLOSING_BACKGROUND.palette).toEqual([]);
-    expect(newClosingSlide("x".repeat(200)).caption).toHaveLength(120);
+    expect(newClosingSlide("x".repeat(200)).footer).toHaveLength(120);
     expect(DeckSchema.safeParse(stored(withClosing(slide))).success).toBe(true);
   });
 

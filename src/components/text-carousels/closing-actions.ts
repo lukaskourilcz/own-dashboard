@@ -20,11 +20,11 @@ export type MadeClosing = {
  * A new closing slide for a carousel. It copies the closing slide of the most recently saved other carousel, so
  * the covers and logos are uploaded once and reused: each of its pictures is downloaded and uploaded again into
  * this carousel's folder, so deleting the other carousel never takes them away. A picture that fails is left out
- * and counted. With no closing slide anywhere it is a new one with the given line under the covers.
+ * and counted. With no closing slide anywhere it is a new one with the given line under the logos.
  */
-export async function makeClosingSlide(store: Pick<CarouselStore, "carousels" | "download" | "upload">, carouselId: string, caption: string): Promise<MadeClosing> {
+export async function makeClosingSlide(store: Pick<CarouselStore, "carousels" | "download" | "upload">, carouselId: string, footer: string): Promise<MadeClosing> {
   const source = newestClosing(store.carousels, carouselId);
-  if (!source) return { slide: newClosingSlide(caption), uploads: [], copied: false, failed: 0 };
+  if (!source) return { slide: newClosingSlide(footer), uploads: [], copied: false, failed: 0 };
   // A file used twice, such as one logo for two names, is copied once.
   const paths = [...new Set(closingPictures(source).map((picture) => picture.path))];
   const copies = await eachLimited(paths, COPIES_AT_ONCE, async (path) => {

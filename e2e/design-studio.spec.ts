@@ -262,13 +262,14 @@ for (const lang of ["en", "cs"] as const) {
     await notice.getByRole("button", { name: cs ? "Zpět" : "Undo" }).click();
     await expect(strip).toHaveCount(4);
 
-    // The closing slide: added last from above the strip, with the default line and boxes where the covers go.
+    // The closing slide: added last from above the strip, with the default line under the logos, an empty line
+    // under the covers and boxes where the covers go.
     const closingName = cs ? /Dostupná na všech platformách/ : /Available on all platforms/;
     const closingLast = async () => expect(strip.last().getByRole("button", { name: closingName })).toBeVisible();
     await created.getByRole("button", { name: cs ? "Přidat závěrečný slide" : "Add closing slide" }).click();
     await expect(strip).toHaveCount(5);
     await closingLast();
-    await expect(created.getByLabel(cs ? "Text pod obálkami" : "Line under the covers")).toHaveValue(cs ? "Dostupná na všech platformách" : "Available on all platforms");
+    await expect(created.getByLabel(cs ? "Text pod obálkami" : "Line under the covers", { exact: true })).toHaveValue("");
     await expect(created.getByTestId("closing-slots")).toBeVisible();
 
     // The book stands on a white backdrop: the check shows it cut out before it is uploaded.
