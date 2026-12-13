@@ -97,7 +97,6 @@ const en = {
   moreAdd: "Add an offer from a link",
   moreDismissed: (count: number) => `Dismissed offers (${count})`,
   moreFind: "Find offers: research, job boards, companies",
-  moreLetters: "Letters and documents",
   back: "Back to Dev jobs",
 
   // Add from a link
@@ -145,10 +144,6 @@ const en = {
   researchSaveDone: "Offer saved to Dev jobs.",
   researchSaveFailed: "The offer could not be saved.",
   researchPreview: "Preview: nothing is saved to your account.",
-
-  // Letters and documents (until Cover letters replaces it)
-  lettersTitle: "Letters and documents",
-  draftTitle: "Draft letter and templates",
 
   // Home
   homeIntro: "Today's growth plan tasks, five backlog tasks and five offers to apply for.",
@@ -246,7 +241,6 @@ const cs: typeof en = {
   moreAdd: "Přidat nabídku z odkazu",
   moreDismissed: (count) => `Skryté nabídky (${count})`,
   moreFind: "Hledat nabídky: průzkum, portály, firmy",
-  moreLetters: "Dopisy a dokumenty",
   back: "Zpět na Dev inzeráty",
 
   addTitle: "Přidat nabídku z odkazu",
@@ -290,9 +284,6 @@ const cs: typeof en = {
   researchSaveDone: "Nabídka uložena do Dev inzerátů.",
   researchSaveFailed: "Nabídku se nepodařilo uložit.",
   researchPreview: "Náhled: do účtu se nic neukládá.",
-
-  lettersTitle: "Dopisy a dokumenty",
-  draftTitle: "Rozpracovaný dopis a šablony",
 
   homeIntro: "Dnešní úkoly z plánů růstu, pět úkolů z backlogu a pět nabídek k přihlášce.",
   homeTitle: "5 nabídek k přihlášce",

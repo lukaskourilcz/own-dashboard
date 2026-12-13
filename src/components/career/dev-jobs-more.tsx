@@ -20,7 +20,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { SavedJobPosition, Updater } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export type MoreView = "add" | "dismissed" | "find" | "letters";
+export type MoreView = "add" | "dismissed" | "find";
 export type FindTab = "research" | "boards" | "companies";
 
 /**
@@ -47,7 +47,6 @@ export function DevJobsMore({
     ["add", t.moreAdd],
     ["dismissed", t.moreDismissed(dismissedCount)],
     ["find", t.moreFind],
-    ["letters", t.moreLetters],
   ];
   return (
     <Card>

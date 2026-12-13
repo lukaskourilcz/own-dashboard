@@ -61,7 +61,6 @@ export const qk = {
   // One application's history in its Update dialog, followed by the application id. Invalidating
   // `jobApplicationEvents` covers it too.
   jobApplicationEventsFor: ["jobApplicationEvents", "for"] as const,
-  coverLetterTemplates: ["coverLetterTemplates"] as const,
   /** Cover letters (`cover_letters`), read through the owner's session when the section opens. */
   coverLetters: ["cover-letters"] as const,
   /** Only which offers have letters (id, saved_position_id), for Dev jobs. Invalidating `coverLetters` covers it. */

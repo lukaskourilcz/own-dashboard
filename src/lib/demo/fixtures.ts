@@ -19,7 +19,6 @@ import type {
   AiCategory,
   AiLink,
   Competitor,
-  CoverLetterTemplate,
   Cron,
   ImportantDate,
   Invoice,
@@ -959,17 +958,6 @@ export const jobApplicationEvents: JobApplicationEvent[] = [
   { id: "appev-6", user_id: UID, application_id: "app-4", kind: "status", detail: "offer", created_at: TS },
   { id: "appev-7", user_id: UID, application_id: "app-5", kind: "applied", detail: null, created_at: TS },
   { id: "appev-8", user_id: UID, application_id: "app-5", kind: "status", detail: "rejected", created_at: TS },
-];
-
-export const coverLetterTemplates: CoverLetterTemplate[] = [
-  {
-    id: "tpl-1",
-    user_id: UID,
-    name: "Frontend — English",
-    body: "Dear Hiring Manager,\n\nI am applying for {{position}} at {{company}}.",
-    created_at: TS,
-    updated_at: TS,
-  },
 ];
 
 export const jobLastRun: JobScrapeRun = {

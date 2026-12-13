@@ -9,7 +9,6 @@ import type {
   AiLink,
   BankConnection,
   CategoryRule,
-  CoverLetterTemplate,
   ImportantDate,
   Invoice,
   InvoiceItem,
@@ -519,18 +518,6 @@ export async function fetchJobApplicationEventsFor(applicationId: string): Promi
     .limit(100);
   if (error) throw error;
   return (data ?? []) as JobApplicationEvent[];
-}
-
-export async function fetchCoverLetterTemplates(): Promise<
-  CoverLetterTemplate[]
-> {
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("cover_letter_templates")
-    .select("*")
-    .order("created_at", { ascending: true });
-  if (error) throw error;
-  return (data ?? []) as CoverLetterTemplate[];
 }
 
 export async function fetchJobLastRun(): Promise<JobScrapeRun | null> {

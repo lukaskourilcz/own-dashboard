@@ -307,17 +307,19 @@ test.describe("dashboard sections", () => {
     ).toBeLessThan(2);
   });
 
-  test("Dev jobs keeps the job boards, companies and letters under More", async ({ page }, testInfo) => {
+  test("Dev jobs keeps the job boards and companies under More, and letters have their own section", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === "mobile", "covered once on desktop");
     await gotoPreview(page);
     const sidebar = page.locator("aside");
-    // Career is its own group after Work and holds Dev jobs.
+    // Career is its own group after Work and holds Dev jobs, Cover letters and CV.
     const careerHeading = sidebar.getByText("Career", { exact: true });
     await expect(careerHeading).toBeVisible();
     expect((await sidebar.getByText("Work", { exact: true }).boundingBox())!.y).toBeLessThan((await careerHeading.boundingBox())!.y);
+    await expect(sidebar.locator("nav").getByRole("button", { name: "Cover letters", exact: true })).toBeVisible();
+    await expect(sidebar.locator("nav").getByRole("button", { name: "CV", exact: true })).toBeVisible();
     await sidebar.locator("nav").getByRole("button", { name: "Dev jobs", exact: true }).click();
     const main = page.locator("#main-content");
-    await expect(main.getByRole("button", { name: "Letters and documents", exact: true })).toBeVisible();
+    await expect(main.getByRole("button", { name: "Letters and documents", exact: true })).toHaveCount(0);
     await main.getByRole("button", { name: "Find offers: research, job boards, companies", exact: true }).click();
     await expect(main.getByRole("tab", { name: "Companies", exact: true })).toBeVisible();
     await main.getByRole("tab", { name: "Job boards", exact: true }).click();

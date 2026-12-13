@@ -1,16 +1,14 @@
 "use client";
 
-import { CareerDocuments } from "@/components/panels/career-documents";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
 import {
   AlertTriangle,
   BriefcaseBusiness,
   Bookmark,
   Check,
   ExternalLink,
-  Plus,
   RefreshCw,
   Search,
   Star,
@@ -23,20 +21,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirmation } from "@/components/ui/confirmation-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-  SimpleSelect,
-} from "@/components/ui/select";
+import { SimpleSelect } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
@@ -47,10 +34,8 @@ import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import { jobSourceLabel } from "@/lib/jobs/meta";
 import { JobSources } from "@/components/panels/job-sources";
 import { compareByFit, matchListing, type JobMatch } from "@/lib/jobs/match";
-import { BUILTIN_TEMPLATES, fillTemplate } from "@/lib/jobs/template";
 import { dismissedOffers, unansweredOffers } from "@/lib/jobs/offers";
 import type {
-  CoverLetterTemplate,
   JobApplication,
   JobApplicationEvent,
   JobListing,
@@ -64,10 +49,9 @@ import type {
 import { cn } from "@/lib/utils";
 
 import { isCareerRelevant, isPrague, careerSeniority } from "@/lib/jobs/filter";
-import { CareerResearchWorkspace, CareerLetterReview, JobBoardLinks } from "./career-research-workspace";
+import { CareerResearchWorkspace, JobBoardLinks } from "./career-research-workspace";
 import { careerPositionKey } from "@/lib/jobs/research";
 import { CareerCompanies } from "./career-companies";
-import { CareerLetterHelper } from "./career-letter-helper";
 import { OfferList } from "@/components/career/offer-list";
 import { SentApplications } from "@/components/career/sent-applications";
 import {
@@ -81,7 +65,6 @@ import {
 } from "@/components/career/dev-jobs-more";
 import type { Availability } from "@/lib/jobs/availability";
 import type { LetterIntent } from "@/components/panels/cover-letters-panel";
-import type { LetterLanguage } from "@/lib/jobs/letter-helper";
 
 // Fit-level → badge tone. Warmer/greener = stronger match.
 const FIT_TONE: Record<JobMatch["level"], string> = {
@@ -101,9 +84,9 @@ function boardScore(score: number | null | undefined): number | null {
 }
 
 type Props = {
-  /** True after the job boards and letters data loaded in this page session. */
+  /** True after the job boards data loaded in this page session. */
   activated: boolean;
-  /** Fetch the job boards and letters data (on demand) and mark it active. */
+  /** Fetch the job boards data (on demand) and mark it active. */
   onActivate: () => Promise<void>;
   isPreview?: boolean;
   listings: JobListing[];
@@ -117,8 +100,6 @@ type Props = {
   setApplications: Updater<JobApplication[]>;
   /** The on-demand history store; the preview's fixture history feeds the Update dialog. */
   events: JobApplicationEvent[];
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
   lastRun: JobScrapeRun | null;
   userId: string;
   /** Open Cover letters: the composer for an offer, or one letter. */
@@ -127,7 +108,8 @@ type Props = {
 
 /**
  * Dev jobs (owner request, 13 December 2026): the offers not applied for yet, best chance first, then the sent
- * applications, then More. Job boards, research, companies and letters open from More in place of the lists.
+ * applications, then More. Job boards, research and companies open from More in place of the lists. Letters live
+ * in their own Cover letters section; each offer row opens it.
  */
 export function JobsPanel({
   activated,
@@ -142,8 +124,6 @@ export function JobsPanel({
   applications,
   setApplications,
   events,
-  templates,
-  setTemplates,
   lastRun,
   userId,
   onOpenLetters,
@@ -209,7 +189,7 @@ export function JobsPanel({
 
   function openView(next: MoreView) {
     setView(next);
-    if (!activated && (next === "letters" || (next === "find" && findTab === "boards"))) void loadCareer();
+    if (!activated && next === "find" && findTab === "boards") void loadCareer();
   }
 
   function changeFindTab(next: FindTab) {
@@ -231,7 +211,6 @@ export function JobsPanel({
     add: t.addTitle,
     dismissed: t.dismissedTitle,
     find: t.findTitle,
-    letters: t.lettersTitle,
   };
 
   return (
@@ -249,7 +228,7 @@ export function JobsPanel({
             <AddOfferView userId={userId} savedPositions={savedPositions} setSavedPositions={setSavedPositions} />
           ) : view === "dismissed" ? (
             <DismissedOffersView offers={dismissed} setSavedPositions={setSavedPositions} />
-          ) : view === "find" ? (
+          ) : (
             <FindOffersTabs
               tab={findTab}
               onTabChange={changeFindTab}
@@ -287,15 +266,6 @@ export function JobsPanel({
                 companies: <CareerCompanies userId={userId} isPreview={isPreview} />,
               }}
             />
-          ) : (
-            onDemand(
-              <>
-                <CareerDocuments applications={applications} savedPositions={offers} cs={lang === "cs"} />
-                <h2 className="mb-3 text-base font-semibold">{t.draftTitle}</h2>
-                <CareerLetterReview />
-                <LetterWorkspace templates={templates} setTemplates={setTemplates} userId={userId} applications={applications} />
-              </>,
-            )
           )}
         </MoreViewFrame>
       ) : (
@@ -1222,297 +1192,6 @@ function ApplyFitSummary({ listing }: { listing: JobListing }) {
   );
 }
 
-/**
- * Cover letter textarea + template loader + "save as template", in the letter
- * workspace under Dev jobs, More, Letters and documents.
- */
-function CoverLetterField({
-  value,
-  onChange,
-  templates,
-  setTemplates,
-  vars,
-  userId,
-  id = "job-cover-letter",
-  description,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
-  vars: {
-    position?: string | null;
-    company?: string | null;
-    source?: string | null;
-  };
-  userId: string;
-  id?: string;
-  description?: string;
-}) {
-  const t = useDict();
-  const { lang } = useLang();
-  const [letterLanguage, setLetterLanguage] = useState<LetterLanguage>(lang);
-  const [draftName, setDraftName] = useState("");
-  const locale = useDateLocale();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const supabase = createClient();
-
-  function loadTemplate(key: string) {
-    if (!key) return;
-    let body: string | null = null;
-    if (key.startsWith("builtin:")) {
-      const tpl = BUILTIN_TEMPLATES.find((b) => `builtin:${b.id}` === key);
-      body = tpl ? tpl.body[letterLanguage] : null;
-    } else {
-      const tpl = templates.find((x) => `tpl:${x.id}` === key);
-      body = tpl?.body ?? null;
-    }
-    if (body == null) return;
-    if (value.trim() && !window.confirm(t.jobs.overwriteLetterConfirm)) return;
-    onChange(
-      fillTemplate(body, {
-        ...vars,
-        date: format(new Date(), "PPP", { locale }),
-      }),
-    );
-  }
-
-  const saveTemplateMutation = useMutation({
-    mutationFn: async (vars2: { name: string; body: string }) => {
-      const { data, error } = await supabase
-        .from("cover_letter_templates")
-        .insert({ user_id: userId, name: vars2.name, body: vars2.body })
-        .select()
-        .single();
-      if (error || !data) throw error ?? new Error("no-data");
-      return data as CoverLetterTemplate;
-    },
-    onSuccess: (tpl) => {
-      setTemplates((prev) => [...prev, tpl]);
-      toast.ok(t.jobs.templateSaved);
-      void qc.invalidateQueries({ queryKey: qk.coverLetterTemplates });
-    },
-    onError: () => toast.err(t.jobs.couldNotSave),
-  });
-
-  function saveAsTemplate() {
-    if (!value.trim()) return;
-    const name =
-      draftName.trim() ||
-      `[${letterLanguage.toUpperCase()}] ${vars.company || (lang === "cs" ? "Firma" : "Company")} · ${vars.position || (lang === "cs" ? "Dopis" : "Letter")} · ${new Date().toISOString().slice(0, 10)}`;
-    saveTemplateMutation.mutate({ name, body: value });
-  }
-
-  return (
-    <div className="space-y-4">
-      <CareerLetterHelper
-        key={description ?? id}
-        position={vars.position ?? ""}
-        company={vars.company ?? ""}
-        description={description}
-        value={value}
-        onChange={onChange}
-        language={letterLanguage}
-        onLanguageChange={setLetterLanguage}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label htmlFor={id}>{t.jobs.coverLetter}</Label>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Select
-            value=""
-            onValueChange={(v) => {
-              if (v) loadTemplate(v);
-            }}
-          >
-            <SelectTrigger
-              className="h-7 w-auto min-w-36 text-[11px]"
-              aria-label={t.jobs.loadTemplate}
-            >
-              <SelectValue placeholder={t.jobs.loadTemplate} />
-            </SelectTrigger>
-            <SelectContent>
-              {templates.length > 0 && (
-                <SelectGroup>
-                  <SelectLabel>{t.jobs.savedTemplatesGroup}</SelectLabel>
-                  {templates.map((tpl) => (
-                    <SelectItem key={tpl.id} value={`tpl:${tpl.id}`}>
-                      {tpl.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              )}
-              <SelectGroup>
-                <SelectLabel>{t.jobs.builtinTemplatesGroup}</SelectLabel>
-                {BUILTIN_TEMPLATES.map((b) => (
-                  <SelectItem key={b.id} value={`builtin:${b.id}`}>
-                    {b.name[lang]}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Input
-            value={draftName}
-            onChange={(e) => setDraftName(e.target.value)}
-            maxLength={150}
-            className="w-full sm:w-52"
-            aria-label={
-              lang === "cs" ? "Název uloženého dopisu" : "Saved letter name"
-            }
-            placeholder={
-              lang === "cs"
-                ? "Název dopisu (volitelné)"
-                : "Letter name (optional)"
-            }
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-11 text-sm"
-            onClick={saveAsTemplate}
-            disabled={!value.trim() || saveTemplateMutation.isPending}
-          >
-            <Plus className="h-3 w-3" />
-            {t.jobs.saveAsTemplate}
-          </Button>
-        </div>
-      </div>
-      <Textarea
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={t.jobs.coverLetterPlaceholder}
-        rows={9}
-        className="text-base leading-relaxed"
-      />
-      <div className="flex flex-wrap gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!value.trim()}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(value);
-              toast.ok(lang === "cs" ? "Dopis zkopírován" : "Letter copied");
-            } catch {
-              toast.err(
-                lang === "cs"
-                  ? "Kopírování selhalo. Vyberte text ručně."
-                  : "Copy failed. Select the text manually.",
-              );
-            }
-          }}
-        >
-          {lang === "cs" ? "Kopírovat dopis" : "Copy letter"}
-        </Button>
-        <span className="self-center text-sm text-foreground-muted">
-          {value.trim().split(/\s+/).filter(Boolean).length}{" "}
-          {lang === "cs" ? "slov" : "words"}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function LetterWorkspace({
-  templates,
-  setTemplates,
-  applications,
-  userId,
-}: {
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
-  applications: JobApplication[];
-  userId: string;
-}) {
-  const { lang } = useLang();
-  const cs = lang === "cs";
-  const [position, setPosition] = useState("");
-  const [company, setCompany] = useState("");
-  const [letter, setLetter] = useState("");
-  return (
-    <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(240px,1fr)]">
-      <section className="min-w-0 space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-2 text-sm">
-            <span>{cs ? "Pozice" : "Position"}</span>
-            <Input
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-            />
-          </label>
-          <label className="space-y-2 text-sm">
-            <span>{cs ? "Firma" : "Company"}</span>
-            <Input
-              value={company}
-              onChange={(e) => setCompany(e.target.value)}
-            />
-          </label>
-        </div>
-        <CoverLetterField
-          value={letter}
-          onChange={setLetter}
-          templates={templates}
-          setTemplates={setTemplates}
-          vars={{ position, company }}
-          userId={userId}
-        />
-        <p className="text-sm text-foreground-muted">
-          {cs
-            ? "Rozpracovaný dopis uložte jako pojmenovanou šablonu. Odeslaný dopis připojte k žádosti v sekci Přihlášky."
-            : "Save an unfinished letter as a named template. Record a sent letter with its application in Applications."}
-        </p>
-      </section>
-      <aside className="min-w-0 space-y-4">
-        <h2 className="text-base font-semibold">
-          {cs ? "Předchozí dopisy" : "Previous letters"}
-        </h2>
-        {applications
-          .filter((a) => a.cover_letter.trim())
-          .map((a) => (
-            <details key={a.id} className="border-b border-border pb-3">
-              <summary className="cursor-pointer break-words text-sm font-medium">
-                {a.company} · {a.title}
-                <span className="block text-foreground-muted">
-                  {a.applied_on}
-                </span>
-              </summary>
-              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed">
-                {a.cover_letter}
-              </p>
-              <Button
-                variant="outline"
-                className="mt-3"
-                onClick={() => {
-                  if (
-                    !letter.trim() ||
-                    window.confirm(
-                      cs
-                        ? "Nahradit aktuální návrh?"
-                        : "Replace the current draft?",
-                    )
-                  )
-                    setLetter(a.cover_letter);
-                }}
-              >
-                {cs ? "Použít jako základ" : "Use as starting point"}
-              </Button>
-            </details>
-          ))}
-        {!applications.some((a) => a.cover_letter.trim()) && (
-          <p className="text-sm text-foreground-muted">
-            {cs
-              ? "Uložené dopisy k žádostem se objeví zde."
-              : "Letters saved with applications will appear here."}
-          </p>
-        )}
-      </aside>
-    </div>
-  );
-}
-
 function CareerJobDetails({
   listing: detail,
   onApply,
@@ -1561,8 +1240,8 @@ function CareerJobDetails({
       <p className="whitespace-pre-wrap break-words text-base leading-relaxed">
         {detail.description ||
           (cs
-            ? "Zdroj neposkytl popis. Otevřete inzerát a vložte text do průvodce dopisem."
-            : "This source did not provide a description. Open the posting and paste it into the letter helper.")}
+            ? "Zdroj neposkytl popis. Otevři inzerát."
+            : "This source did not provide a description. Open the posting.")}
       </p>
       <p className="mt-4 text-sm text-foreground-muted">
         {jobSourceLabel(detail.source)} ·{" "}

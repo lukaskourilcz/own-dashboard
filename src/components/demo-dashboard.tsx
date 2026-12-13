@@ -84,7 +84,6 @@ export function DemoDashboard({
       initialSavedJobPositions={f.savedJobPositions}
       initialJobApplications={f.jobApplications}
       initialJobApplicationEvents={f.jobApplicationEvents}
-      initialCoverLetterTemplates={f.coverLetterTemplates}
       initialJobLastRun={f.jobLastRun}
       todayCalendar={f.todayCalendar}
       weekCalendar={f.weekCalendar}

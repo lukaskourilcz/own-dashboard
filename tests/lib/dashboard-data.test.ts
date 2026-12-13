@@ -101,7 +101,7 @@ describe("dashboard route data boundaries", () => {
       expect(tabNeedsDashboardData("career", key), key).toBe(true);
       expect(onDemandDataKeys("career")).toContain(key);
     }
-    for (const key of ["jobListings", "jobUserStates", "jobApplicationEvents", "coverLetterTemplates"] as const) {
+    for (const key of ["jobListings", "jobUserStates", "jobApplicationEvents"] as const) {
       expect(tabNeedsDashboardData("career", key), key).toBe(false);
       expect(tabNeedsDashboardData("career", key, true), key).toBe(true);
     }

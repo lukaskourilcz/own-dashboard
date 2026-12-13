@@ -59,7 +59,6 @@ import {
   fetchAiCategories,
   fetchAiLinks,
   fetchCompetitors,
-  fetchCoverLetterTemplates,
   fetchSubscriptionAllocations,
   fetchLastWeekCalendar,
   fetchTodayCalendar,
@@ -102,7 +101,7 @@ import { cn } from "@/lib/utils";
 import { useDict } from "@/lib/i18n";
 import type { LetterIntent } from "@/components/panels/cover-letters-panel";
 import type {
-  Account, AiCategory, AiLink, AppNotification, Competitor, CoverLetterTemplate, Cron,
+  Account, AiCategory, AiLink, AppNotification, Competitor, Cron,
   ImportantDate, InboxItem, Invoice, InvoiceItem, InvoiceSettings,
   JobApplication, JobApplicationEvent, JobListing, JobScrapeRun, JobUserState, SavedJobPosition,
   Note, Organization, Plan, Project, ProjectCommunication, ProjectCost, ProjectLink, Prompt, PromptLink, ReferenceRow, RepoLink, RepoNote,
@@ -162,7 +161,6 @@ type Props = {
   initialSavedJobPositions: SavedJobPosition[];
   initialJobApplications: JobApplication[];
   initialJobApplicationEvents: JobApplicationEvent[];
-  initialCoverLetterTemplates: CoverLetterTemplate[];
   initialJobLastRun: JobScrapeRun | null;
   todayCalendar: EventsResult;
   weekCalendar: EventsResult;
@@ -310,7 +308,6 @@ export function DashboardShell(props: Props) {
   }, [setTab]);
   const clearLetterIntent = useCallback(() => setLetterIntent(null), []);
   const [jobApplicationEvents] = useEntityStore(qk.jobApplicationEvents, props.initialJobApplicationEvents, fetchJobApplicationEvents, dataOptions("jobApplicationEvents"));
-  const [coverLetterTemplates, setCoverLetterTemplates] = useEntityStore(qk.coverLetterTemplates, props.initialCoverLetterTemplates, fetchCoverLetterTemplates, dataOptions("coverLetterTemplates"));
   const [jobLastRun] = useEntityStore<JobScrapeRun | null>(qk.jobLastRun, props.initialJobLastRun, fetchJobLastRun, dataOptions("jobLastRun"));
   useEntityStore(qk.calendarToday, props.todayCalendar, fetchTodayCalendar, dataOptions("todayCalendar"));
   const [weekCalendar] = useEntityStore(qk.calendarWeek, props.weekCalendar, fetchWeekCalendar, dataOptions("weekCalendar"));
@@ -329,7 +326,6 @@ export function DashboardShell(props: Props) {
         savedJobPositions: [qk.savedJobPositions, fetchSavedJobPositions],
         jobApplications: [qk.jobApplications, fetchJobApplications],
         jobApplicationEvents: [qk.jobApplicationEvents, fetchJobApplicationEvents],
-        coverLetterTemplates: [qk.coverLetterTemplates, fetchCoverLetterTemplates],
         jobLastRun: [qk.jobLastRun, fetchJobLastRun],
       };
       const results = await Promise.allSettled(onDemandDataKeys(target).map((key) => {
@@ -391,7 +387,7 @@ export function DashboardShell(props: Props) {
           {tab === "competition" && <CompetitionPanel projects={projects} competitors={competitors} setCompetitors={setCompetitors} onOpenProject={openProject} />}
           {tab === "opportunities" && <OpportunitiesPanel isPreview={props.isPreview} />}
           {tab === "clients" && <ClientsPanel organizations={organizations} setOrganizations={setOrganizations} projects={activeProjects} invoices={invoices} invoiceItems={invoiceItems} todos={operationalTodos} notes={notes} importantDates={importantDates} displayCurrency={displayCurrency} />}
-          {tab === "career" && <JobsPanel activated={activatedTabs.has("career")} onActivate={() => activateTab("career")} isPreview={props.isPreview} listings={jobListings} userStates={jobUserStates} setUserStates={setJobUserStates} savedPositions={savedJobPositions} setSavedPositions={setSavedJobPositions} careerStatus={careerStatus} applications={jobApplications} setApplications={setJobApplications} events={jobApplicationEvents} templates={coverLetterTemplates} setTemplates={setCoverLetterTemplates} lastRun={jobLastRun} userId={user.id} onOpenLetters={openLetters} />}
+          {tab === "career" && <JobsPanel activated={activatedTabs.has("career")} onActivate={() => activateTab("career")} isPreview={props.isPreview} listings={jobListings} userStates={jobUserStates} setUserStates={setJobUserStates} savedPositions={savedJobPositions} setSavedPositions={setSavedJobPositions} careerStatus={careerStatus} applications={jobApplications} setApplications={setJobApplications} events={jobApplicationEvents} lastRun={jobLastRun} userId={user.id} onOpenLetters={openLetters} />}
           {tab === "cover-letters" && <CoverLettersPanel isPreview={props.isPreview} savedPositions={savedJobPositions} applications={jobApplications} careerStatus={careerStatus} intent={letterIntent} onIntentHandled={clearLetterIntent} />}
           {tab === "cv" && <CvPanel isPreview={props.isPreview} />}
           {tab === "invoices" && <InvoicesPanel invoices={invoices} setInvoices={setInvoices} items={invoiceItems} setItems={setInvoiceItems} settings={invoiceSettings} setSettings={setInvoiceSettings} userId={user.id} displayCurrency={displayCurrency} organizations={organizations} projects={activeProjects} transactions={transactions} />}

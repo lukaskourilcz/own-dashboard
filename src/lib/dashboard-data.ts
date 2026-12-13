@@ -44,7 +44,6 @@ export const DASHBOARD_DATA_KEYS = [
   "savedJobPositions",
   "jobApplications",
   "jobApplicationEvents",
-  "coverLetterTemplates",
   "jobLastRun",
   "todayCalendar",
   "weekCalendar",
@@ -184,7 +183,6 @@ const ON_DEMAND_TAB_DATA: Partial<Record<NavTab, readonly DashboardDataKey[]>> =
     "savedJobPositions",
     "jobApplications",
     "jobApplicationEvents",
-    "coverLetterTemplates",
   ],
 };
 
