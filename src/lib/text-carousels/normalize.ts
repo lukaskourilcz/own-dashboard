@@ -39,6 +39,8 @@ const LOWER_START = /^\p{Ll}/u;
 const RUNS_ON_START = /^["'„“‚(«\[-]*[\p{Ll}\d]/u;
 /** A sentence ends inside the line and another one starts on it. */
 const MID_SENTENCE = /[.!?…]["'“”»)\]]*\s+\S/u;
+/** The same, and the new sentence starts with a capital. "popř. polohrubé" and a chat typed in lower case hold none. */
+const NEW_SENTENCE = /[.!?…]["'“”»)\]]*\s+["'„“‚(«\[–—-]*\p{Lu}/u;
 /** A word no writer ends a line of his own with: a one-letter word, a common preposition, conjunction or relative pronoun. */
 const FUNCTION_WORD_END =
   /(?:^| )(?:a|i|k|s|v|z|o|u|do|na|od|po|ve|ze|ke|za|pro|při|nad|pod|bez|před|přes|mezi|se|si|že|aby|když|nebo|ale|ani|než|či|protože|pokud|jestli|kter(?:ý|á|é|ou|ého|ému|ým|ých|ými|í)|jehož|jejíž|jejichž)$/u;
@@ -142,9 +144,17 @@ function wrapOf(lines: ReadonlyArray<string | null>, others: readonly string[] =
   // Two or three unfinished lines cannot show whether they are prose; from four on they have to.
   const enough = running.length >= 4 ? cues >= CUE_SHARE * open.length : running.length === 3 || (running.length === 2 && fixed && cues > 0);
   const believable = column <= MAX_COLUMN && (column >= MIN_COLUMN || (column >= MIN_EXACT_COLUMN && fixed && running.length >= 4 && cues >= NARROW_CUE_SHARE * open.length));
-  // Lines in lower case with no full stop anywhere are verse, a chat or a list as often as a wrap. A wrap shows a line
-  // that ends a sentence, or a line cut after a word no writer ends a line with.
-  const shown = [...filled, ...others].some(ended) || open.some(([line, next]) => FUNCTION_WORD_END.test(line) || (WORD_HYPHEN_END.test(line) && /^[\p{Ll}-]/u.test(next)));
+  // Lines in lower case are verse, a chat or a list as often as a wrap. A wrap shows a sentence that ends ahead of
+  // the last line (at a line end with no line in lower case right after it, or inside a line before a capital) or a
+  // line cut after a word no writer ends a line with. The mark after the last line shows nothing: a poem or a list
+  // may close with one too.
+  const last = lines.reduce((at: number, line, index) => (line === null ? at : index), 0);
+  const closed = lines.slice(0, last).some((line, index) => line !== null && ended(line) && !LOWER_START.test(lines[index + 1] ?? ""));
+  const shown =
+    closed ||
+    others.some(ended) ||
+    [...filled, ...others].some((line) => NEW_SENTENCE.test(line)) ||
+    open.some(([line, next]) => FUNCTION_WORD_END.test(line) || (WORD_HYPHEN_END.test(line) && /^[\p{Ll}-]/u.test(next)));
   const wrapped =
     believable && enough && shown && share(limit) >= WRAPPED_SHARE && openLines / Math.max(1, filled.length - 1) >= OPEN_SHARE && running.length > (1 - CAPITAL_SHARE) * open.length;
   return { wrapped, fixed, full: (line, next) => reach(line, next) > limit, short: (line) => line.length < SHORT_LINE * column };

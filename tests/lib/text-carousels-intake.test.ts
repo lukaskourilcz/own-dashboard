@@ -274,55 +274,110 @@ describe("telling a wrapped paste from typed lines", () => {
     expect(normalizeStoryText([...lines.slice(0, half), "", ...lines.slice(half)].join("\n"))).toEqual(lines);
   });
 
-  it("keeps every run of three or more of these lines apart", () => {
-    // A stanza, a part of a chat or a few items of a list are typed lines too. Before a wrap had to show a line
-    // that ends a sentence or a line cut after a preposition, 45 of these 210 runs came out glued.
+  it("keeps every run of three or more of these lines apart, with or without a mark after the last one", () => {
+    // A stanza, a part of a chat or a few items of a list are typed lines too, and their writer may close them with
+    // a full stop or a question mark. Before a wrap had to show a sentence that ends ahead of the last line or a
+    // line cut after a preposition, 45 of the 210 runs came out glued as typed and 44 with either mark.
     let runs = 0;
     const glued: string[] = [];
-    for (const [name, lines] of Object.entries(TYPED_LINES)) {
-      for (let size = 3; size <= lines.length; size += 1) {
-        for (let from = 0; from + size <= lines.length; from += 1) {
-          const part = lines.slice(from, from + size);
-          runs += 1;
-          if (JSON.stringify(storyShape(part.join("\n"))) !== JSON.stringify({ paragraphs: part, wrapped: false, lines: size })) glued.push(`${name}: ${size} lines from ${from + 1}`);
+    for (const mark of ["", ".", "?"]) {
+      for (const [name, lines] of Object.entries(TYPED_LINES)) {
+        for (let size = 3; size <= lines.length; size += 1) {
+          for (let from = 0; from + size <= lines.length; from += 1) {
+            const part = lines.slice(from, from + size);
+            if (!/[.!?…]$/u.test(part[size - 1])) part[size - 1] += mark;
+            runs += 1;
+            if (JSON.stringify(storyShape(part.join("\n"))) !== JSON.stringify({ paragraphs: part, wrapped: false, lines: size })) glued.push(`${name}${mark}: ${size} lines from ${from + 1}`);
+          }
         }
       }
     }
-    expect({ runs, glued }).toEqual({ runs: 210, glued: [] });
+    expect({ runs, glued }).toEqual({ runs: 630, glued: [] });
   });
 
-  it("leaves 217 of 1620 wrapped excerpts without a full stop unjoined", () => {
-    // The price of the rule above. The first 250 to 700 characters of every paragraph of the sample texts, cut at
-    // a word and without a mark at the end, wrapped to four lines or more. Such a paste shows no line that ends a
-    // sentence, so it is joined only when a line stops after a preposition or a conjunction. Nearly all of them
-    // are short: of ten lines or more, 2 and 13 stay unjoined. The owner picks "join" in the dialog. Before the
-    // rule 40 of the 1620 in a fixed column and 206 of the 2085 in Inter 16 px stayed unjoined.
+  it("keeps a stanza, a chat and a list apart when one of their lines ends in a mark", () => {
+    const apart = (lines: string[]) => expect(storyShape(lines.join("\n")), lines[lines.length - 1]).toEqual({ paragraphs: lines, wrapped: false, lines: lines.length });
+    const closed = (lines: string[], at: number, mark: string) => lines.map((line, index) => (index === at ? line + mark : line));
+    // A full stop after the last word of a stanza and of a list.
+    apart(closed(TYPED_LINES["a stanza of four long lines"], 3, "."));
+    apart(closed(TYPED_LINES["a list of ingredients"], 5, "."));
+    // A question in the middle of a chat: the next line starts in lower case, so no new sentence follows it.
+    apart(closed(TYPED_LINES["a chat in lower case with sentences inside its lines"], 3, "?"));
+    apart(closed(closed(TYPED_LINES["a chat in lower case with sentences inside its lines"], 3, "?"), 5, "."));
+  });
+
+  it("takes typed lines for a wrap when a sentence ends inside one of them before a capital", () => {
+    // The limit of the rule. A name after a full stop reads like the start of a sentence that a column carried on,
+    // and so does a line that ends a sentence before a line that starts with a capital.
+    const chat = TYPED_LINES["a chat in lower case with sentences inside its lines"];
+    const named = chat.map((line) => line.replace("dělám teď v knihovně", "Petr mi našel knihovnu"));
+    expect(storyShape(named.join("\n"))).toMatchObject({ wrapped: true, lines: 6 });
+    const stanza = [...TYPED_LINES["a stanza of four long lines"].slice(0, 3), "kterou jsme zpívali, když jsme byli ještě malí.", "Dnes už ta cesta vede jinam než tenkrát vedla"];
+    expect(storyShape(stanza.join("\n"))).toMatchObject({ wrapped: true, lines: 5 });
+  });
+
+  /** How many of the texts, set at each size to four lines or more, do not come back as one joined paragraph. */
+  const unjoined = (texts: Iterable<string>, sizes: number[], fits: (size: number) => (line: string) => boolean) => {
+    const count = { pastes: 0, unjoined: 0, tenLinesOrMore: 0 };
+    for (const text of texts) {
+      for (const size of sizes) {
+        const page = pageOf(text, fits(size));
+        const lines = page.split("\n").length;
+        if (lines < 4) continue;
+        count.pastes += 1;
+        const got = storyShape(page);
+        if (got.wrapped && got.paragraphs.length === 1) continue;
+        count.unjoined += 1;
+        count.tenLinesOrMore += Number(lines >= 10);
+      }
+    }
+    return count;
+  };
+  const COLUMNS = Array.from({ length: 51 }, (_, index) => 40 + 2 * index);
+  const byColumn = (column: number) => (line: string) => line.length <= column;
+  const byWidth = (width: number) => (line: string) => inter(line) <= width;
+
+  it("joins wrapped excerpts the same with and without a full stop at their end", () => {
+    // The first 250 to 700 characters of every paragraph of the sample texts, cut at a word, wrapped to four lines
+    // or more. Each holds a sentence that ends inside a line, so the mark after its last word decides nothing. What
+    // stays unjoined is too short to show a column. While the mark after the last line counted and a sentence
+    // inside a line did not, 217 of the 1620 and 417 of the 2085 without a mark stayed unjoined.
     const excerpts = new Set<string>();
     for (const text of Object.values(TEXTS)) {
       for (const paragraph of text.split("\n\n")) {
         for (let length = 250; length <= 700 && length <= paragraph.length; length += 50) excerpts.add(paragraph.slice(0, paragraph.lastIndexOf(" ", length)).replace(/[.!?…,;:“]+$/u, ""));
       }
     }
-    const sweep = (sizes: number[], fits: (size: number) => (line: string) => boolean) => {
-      const count = { pastes: 0, unjoined: 0, tenLinesOrMore: 0 };
-      for (const text of excerpts) {
-        for (const size of sizes) {
-          const page = pageOf(text, fits(size));
-          const lines = page.split("\n").length;
-          if (lines < 4) continue;
-          count.pastes += 1;
-          const got = storyShape(page);
-          if (got.wrapped && got.paragraphs.length === 1) continue;
-          count.unjoined += 1;
-          count.tenLinesOrMore += Number(lines >= 10);
+    const closed = [...excerpts].map((excerpt) => `${excerpt}.`);
+    expect(excerpts.size).toBe(42);
+    expect(unjoined(excerpts, COLUMNS, byColumn)).toEqual({ pastes: 1620, unjoined: 40, tenLinesOrMore: 0 });
+    expect(unjoined(closed, COLUMNS, byColumn)).toEqual({ pastes: 1625, unjoined: 40, tenLinesOrMore: 0 });
+    expect(unjoined(excerpts, PAGE_WIDTHS, byWidth)).toEqual({ pastes: 2085, unjoined: 206, tenLinesOrMore: 11 });
+    expect(unjoined(closed, PAGE_WIDTHS, byWidth)).toEqual({ pastes: 2088, unjoined: 203, tenLinesOrMore: 11 });
+    // About three seconds alone; the whole suite runs many files at once, where five seconds are not enough.
+  }, 30_000);
+
+  it("leaves 188 of 1376 single wrapped sentences unjoined", () => {
+    // The price of keeping typed lines apart. One long sentence holds no sentence end ahead of its last line, as a
+    // stanza does not, so it is joined only when a line stops after a preposition or a conjunction. The sentences
+    // are two or three neighbours of the sample texts, without speech and numbers, made one with ", a". While the
+    // mark after the last line counted, 76 of the 1376 and 117 of the 2011 stayed unjoined. The owner picks "join"
+    // in the dialog.
+    const sentences = new Set<string>();
+    for (const text of Object.values(TEXTS)) {
+      for (const paragraph of text.split("\n\n")) {
+        const parts = paragraph.split(/(?<=[.!?…])\s+(?=\p{Lu})/u).filter((part) => !/[„“"–]|\d\./u.test(part));
+        for (const size of [2, 3]) {
+          for (let from = 0; from + size <= parts.length; from += 1) {
+            const clauses = parts.slice(from, from + size).map((part, index) => (index ? part[0].toLowerCase() + part.slice(1) : part).replace(/[.!?…]+$/u, ""));
+            if (!clauses.some((clause) => /[.!?…]\s/u.test(clause))) sentences.add(`${clauses.join(", a ")}.`);
+          }
         }
       }
-      return count;
-    };
-    const columns = Array.from({ length: 51 }, (_, index) => 40 + 2 * index);
-    expect(excerpts.size).toBe(42);
-    expect(sweep(columns, (column) => (line) => line.length <= column)).toEqual({ pastes: 1620, unjoined: 217, tenLinesOrMore: 2 });
-    expect(sweep(PAGE_WIDTHS, (width) => (line) => inter(line) <= width)).toEqual({ pastes: 2085, unjoined: 417, tenLinesOrMore: 13 });
+    }
+    expect(sentences.size).toBe(78);
+    expect(unjoined(sentences, COLUMNS, byColumn)).toMatchObject({ pastes: 1376, unjoined: 188 });
+    expect(unjoined(sentences, PAGE_WIDTHS, byWidth)).toMatchObject({ pastes: 2011, unjoined: 261 });
     // About a second alone; the whole suite runs many files at once, where five seconds are not enough.
   }, 30_000);
 
