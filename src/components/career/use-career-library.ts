@@ -1,0 +1,131 @@
+"use client";
+
+import { useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  deleteCoverLetter,
+  fetchCoverLetterLinks,
+  fetchCoverLetters,
+  saveCoverLetter,
+  type CoverLetter,
+  type CoverLetterInput,
+  type CoverLetterLink,
+} from "@/lib/cover-letters";
+import { deleteCvVersion, fetchCvVersions, saveCvVersion, type CvInput, type CvVersion } from "@/lib/cv-versions";
+import { previewCoverLetters, previewCvVersions } from "@/lib/demo/career-letters-demo";
+import { qk } from "@/lib/queries/keys";
+
+/**
+ * The owner's cover letters and CV versions, read through his session when a Career section opens. On /dev-preview
+ * the synthetic rows are the cache's starting data and writes change only the cache, so nothing is sent anywhere
+ * and the change survives switching sections.
+ */
+
+const previewTime = () => new Date().toISOString();
+const newId = () => globalThis.crypto.randomUUID();
+
+export function useCoverLetters(isPreview: boolean) {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: qk.coverLetters,
+    queryFn: isPreview ? () => previewCoverLetters : fetchCoverLetters,
+    initialData: isPreview ? previewCoverLetters : undefined,
+    staleTime: isPreview ? Infinity : 60_000,
+  });
+
+  const settle = useCallback((change: (rows: CoverLetter[]) => CoverLetter[]) => {
+    client.setQueryData<CoverLetter[]>(qk.coverLetters, (rows = []) => change(rows));
+    // The preview has no server copy to compare with; its links and offer letters read the cache.
+    if (!isPreview) void client.invalidateQueries({ queryKey: qk.coverLetters });
+    else {
+      void client.invalidateQueries({ queryKey: qk.coverLetterLinks });
+      void client.invalidateQueries({ queryKey: qk.coverLettersForOffer });
+    }
+  }, [client, isPreview]);
+
+  const save = useCallback(async (input: CoverLetterInput, id?: string): Promise<CoverLetter> => {
+    let row: CoverLetter;
+    if (isPreview) {
+      const before = client.getQueryData<CoverLetter[]>(qk.coverLetters)?.find((item) => item.id === id);
+      const now = previewTime();
+      row = { ...(before ?? { id: newId(), created_at: now }), ...input, updated_at: now } as CoverLetter;
+    } else {
+      row = await saveCoverLetter(input, id);
+    }
+    settle((rows) => [row, ...rows.filter((item) => item.id !== row.id)]);
+    return row;
+  }, [client, isPreview, settle]);
+
+  const remove = useCallback(async (id: string) => {
+    if (!isPreview) await deleteCoverLetter(id);
+    settle((rows) => rows.filter((item) => item.id !== id));
+  }, [isPreview, settle]);
+
+  return {
+    letters: query.data ?? [],
+    loading: query.isPending,
+    failed: query.isError,
+    refetch: query.refetch,
+    save,
+    remove,
+  };
+}
+
+/** Which saved offers have letters, for Dev jobs: ids only on the live app, the preview cache on /dev-preview. */
+export function useCoverLetterLinks(isPreview: boolean): CoverLetterLink[] {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: qk.coverLetterLinks,
+    queryFn: isPreview
+      ? () => (client.getQueryData<CoverLetter[]>(qk.coverLetters) ?? previewCoverLetters)
+        .filter((letter) => letter.saved_position_id)
+        .map(({ id, saved_position_id, updated_at }) => ({ id, saved_position_id, updated_at }))
+      : fetchCoverLetterLinks,
+    staleTime: 60_000,
+    // Dev jobs works without letters; a failed read only hides the letter links.
+    retry: 1,
+  });
+  return query.data ?? [];
+}
+
+export function useCvVersions(isPreview: boolean) {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: qk.cvVersions,
+    queryFn: isPreview ? () => previewCvVersions : fetchCvVersions,
+    initialData: isPreview ? previewCvVersions : undefined,
+    staleTime: isPreview ? Infinity : 60_000,
+  });
+
+  const settle = useCallback((change: (rows: CvVersion[]) => CvVersion[]) => {
+    client.setQueryData<CvVersion[]>(qk.cvVersions, (rows = []) => change(rows));
+    if (!isPreview) void client.invalidateQueries({ queryKey: qk.cvVersions });
+  }, [client, isPreview]);
+
+  const save = useCallback(async (input: CvInput, id?: string): Promise<CvVersion> => {
+    let row: CvVersion;
+    if (isPreview) {
+      const before = client.getQueryData<CvVersion[]>(qk.cvVersions)?.find((item) => item.id === id);
+      const now = previewTime();
+      row = { ...(before ?? { id: newId(), created_at: now }), ...input, updated_at: now } as CvVersion;
+    } else {
+      row = await saveCvVersion(input, id);
+    }
+    settle((rows) => [...rows.filter((item) => item.id !== row.id), row]);
+    return row;
+  }, [client, isPreview, settle]);
+
+  const remove = useCallback(async (id: string) => {
+    if (!isPreview) await deleteCvVersion(id);
+    settle((rows) => rows.filter((item) => item.id !== id));
+  }, [isPreview, settle]);
+
+  return {
+    versions: query.data ?? [],
+    loading: query.isPending,
+    failed: query.isError,
+    refetch: query.refetch,
+    save,
+    remove,
+  };
+}
