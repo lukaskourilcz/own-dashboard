@@ -250,6 +250,17 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const body = useRef<FormattedFieldHandle>(null);
   const root = useRef<HTMLDivElement>(null);
+  // The header wraps to more rows on a narrow window, so what sticks under it is placed by its measured height;
+  // rounded down, so that no sliver of the page shows between the two.
+  const header = useRef<HTMLDivElement>(null);
+  const [headerHeight, setHeaderHeight] = useState(48);
+  useEffect(() => {
+    const element = header.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setHeaderHeight(Math.floor(element.getBoundingClientRect().height)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   // Autosave: the latest values, one save at a time, and another pass when edits arrived during a save.
   const latest = useRef<Snapshot>({ title, deck });
@@ -633,8 +644,10 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   };
 
   return (
-    <div ref={root} className="space-y-4" data-testid="carousel-editor">
-      <div className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
+    // `--picture-top` is where the picture sticks on a narrow window: at the top of the window on a phone, where
+    // the header scrolls away, and under the header from md up, where the header sticks.
+    <div ref={root} className="space-y-4 [--picture-top:0px] md:[--picture-top:var(--editor-header)]" data-testid="carousel-editor" style={{ "--editor-header": `${headerHeight}px` } as CSSProperties}>
+      <div ref={header} className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
         <IconButton label={e.back} onClick={onBack}><ArrowLeft aria-hidden="true" /></IconButton>
         <Input
           id={`${fieldId}-name`}
@@ -691,8 +704,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
 
-      <div className={cn("grid gap-4 lg:grid-cols-[minmax(0,var(--preview-width))_minmax(0,1fr)]", view === "grid" && "hidden")} style={{ "--preview-width": PREVIEW_WIDTH[previewSize] } as CSSProperties}>
-        <div className="space-y-2 lg:sticky lg:top-14 lg:self-start">
+      {/* Two columns on a wide window: the preview stays put beside the fields. On a narrow one everything is one
+          column and the left column's box is dropped (`contents`), so that the picture can stick to the top of
+          the window for as long as the fields below it scroll. */}
+      <div className={view === "grid" ? "hidden" : "lg:grid lg:grid-cols-[minmax(0,var(--preview-width))_minmax(0,1fr)] lg:gap-4"} style={{ "--preview-width": PREVIEW_WIDTH[previewSize] } as CSSProperties}>
+        <div className="space-y-2 max-lg:contents lg:sticky lg:top-[calc(var(--editor-header)+0.5rem)] lg:self-start">
           <div role="toolbar" aria-label={e.slideActions} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <div className="flex items-center gap-0.5">
               <IconButton label={e.previous} disabled={index === 0} onClick={() => go(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
@@ -711,10 +727,22 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={() => removeOne(slide.id)}><Trash2 aria-hidden="true" /></IconButton>
             </div>
           </div>
-          {/* As wide as the column, but never taller than the window, so the whole slide stays in view. A click on
-              the picture puts the caret into its text; the keyboard reaches the field with Tab. */}
-          <div className="mx-auto w-full" style={{ maxWidth: `max(16rem, calc((100dvh - 15rem) * ${SLIDE_WIDTH} / ${slideHeight(deck)}))` }} onClick={() => { if (tab === "text") focusText(); }}>
-            <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
+          {/* On a narrow window the picture sticks at `--picture-top`, on a ground as wide as the page that hides
+              what scrolls beneath it. Its own padding replaces the column's gaps there. */}
+          <div className="max-lg:sticky max-lg:top-[var(--picture-top)] max-lg:z-10 max-lg:-mt-2 max-lg:mb-0 max-lg:bg-background max-lg:py-2 max-md:-mx-4 max-md:px-4 md:max-lg:-mx-6 md:max-lg:px-6">
+            {/* As wide as the column, but never taller than the window on a wide one, so the whole slide stays in
+                view; on a narrow one at most 38 % of the window's height, so the fields keep the rest. A click on
+                the picture puts the caret into its text; the keyboard reaches the field with Tab. */}
+            <div
+              className="mx-auto w-full max-w-[var(--canvas-narrow)] lg:max-w-[var(--canvas-wide)]"
+              style={{
+                "--canvas-narrow": `calc(38dvh * ${SLIDE_WIDTH} / ${slideHeight(deck)})`,
+                "--canvas-wide": `max(16rem, calc((100dvh - 15rem) * ${SLIDE_WIDTH} / ${slideHeight(deck)}))`,
+              } as CSSProperties}
+              onClick={() => { if (tab === "text") focusText(); }}
+            >
+              <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
+            </div>
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-t border-border pt-2">
@@ -736,7 +764,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           </div>
         </div>
 
-        <Card>
+        {/* On a narrow window the picture sticks over these fields, so a control that Tab scrolls to stops below
+            the picture (its height and padding, and where it sticks), not behind it. */}
+        <Card className="max-lg:mt-4 max-lg:[&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[calc(38dvh+1.5rem+var(--picture-top))]">
           <CardContent className="space-y-4 pt-3">
             <div role="tablist" aria-label={e.deckSettings} className="flex flex-wrap gap-1 border-b border-border pb-2" onKeyDown={onTabKey}>
               {TABS.map((key) => (
