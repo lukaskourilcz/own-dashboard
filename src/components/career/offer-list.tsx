@@ -165,6 +165,24 @@ function OfferRow({
   const note = offerNote(offer.notes);
   const driveLetter = offer.cover_letter_url && isGoogleLetterUrl(offer.cover_letter_url) ? offer.cover_letter_url : null;
   const meta = [offer.company, offer.location, t.saved(formatOfferDate(offer.saved_at, lang))].filter(Boolean).join(" · ");
+  // One letter control: letters in Cover letters, else the Drive link, else Write letter.
+  const letterControl = letters && onOpenLetters ? (
+    <Button variant="ghost" size="sm" onClick={() => onOpenLetters({ open: letters.newest.id })} aria-label={t.linkedLettersLabel(letters.count, offer.title)}>
+      {t.linkedLetters(letters.count)}
+    </Button>
+  ) : driveLetter ? (
+    <Button asChild variant="ghost" size="sm">
+      <a href={driveLetter} target="_blank" rel="noreferrer" aria-label={t.driveLetterLabel(offer.title)}>
+        {t.driveLetter}
+        <ExternalLink aria-hidden />
+      </a>
+    </Button>
+  ) : onOpenLetters ? (
+    <Button variant="ghost" size="sm" onClick={() => onOpenLetters({ compose: offer.id })} aria-label={t.writeLetterLabel(offer.title)}>
+      {t.writeLetter}
+    </Button>
+  ) : null;
+
   return (
     <li className="flex flex-col gap-2.5 px-4 py-3.5 sm:flex-row sm:items-start sm:gap-4 sm:px-[18px]" data-testid="dev-jobs-offer">
       <div className="flex min-w-0 flex-1 gap-3">
@@ -196,23 +214,8 @@ function OfferRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pl-11 sm:shrink-0 sm:flex-col sm:items-end sm:pl-0">
         <Chance score={score} className="hidden sm:block" />
         <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-          {/* One letter control: letters in Cover letters, else the Drive link, else Write letter. */}
-          {letters && onOpenLetters ? (
-            <Button variant="ghost" size="sm" onClick={() => onOpenLetters({ open: letters.newest.id })} aria-label={t.linkedLettersLabel(letters.count, offer.title)}>
-              {t.linkedLetters(letters.count)}
-            </Button>
-          ) : driveLetter ? (
-            <Button asChild variant="ghost" size="sm">
-              <a href={driveLetter} target="_blank" rel="noreferrer" aria-label={t.driveLetterLabel(offer.title)}>
-                {t.driveLetter}
-                <ExternalLink aria-hidden />
-              </a>
-            </Button>
-          ) : onOpenLetters ? (
-            <Button variant="ghost" size="sm" onClick={() => onOpenLetters({ compose: offer.id })} aria-label={t.writeLetterLabel(offer.title)}>
-              {t.writeLetter}
-            </Button>
-          ) : null}
+          {/* On a phone the letter control takes its own line, so Mark as applied and Dismiss always sit together. */}
+          {letterControl && <div className="flex basis-full sm:basis-auto">{letterControl}</div>}
           <Button variant="outline" size="sm" onClick={onMarkApplied} aria-label={t.markAppliedLabel(offer.title)}>
             {t.markApplied}
           </Button>
