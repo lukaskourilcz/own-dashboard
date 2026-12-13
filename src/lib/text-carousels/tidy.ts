@@ -418,7 +418,8 @@ function titleText(line: string): { text: string; marked: boolean } | null {
   const heading = HEADING.exec(line);
   const bold = heading ? null : boldLineHeading(line);
   const text = (heading ? heading[1] : (bold ?? line)).replace(/^\*\*(.+)\*\*$/u, "$1").trim();
-  if (!text || text.length > TITLE_MAX) return null;
+  // A line of marks or emoji alone ("?", three flames) names nothing.
+  if (text.length > TITLE_MAX || !/[\p{L}\p{N}]/u.test(text)) return null;
   const marked = heading !== null || bold !== null;
   if (!marked && (/[.,;:…]$/u.test(text) || SPEECH_START.test(text) || classifyLine(line).kind !== "text" || threadPart(line))) return null;
   return { text, marked };
@@ -471,7 +472,5 @@ export function leadingTitle(raw: string): { title: string; rest: string; subtit
   // "Nikdy jsem nevěřil na náhody", a blank line, "Až do toho dne": the first of several one-line paragraphs.
   const next = paragraphFrom(at + skip);
   if (!title.marked && (second === "" || subtitle !== undefined) && next.length === 1 && next[0].length <= TITLE_MAX) return null;
-  const shown = coverText(title.text);
-  if (!shown) return null;
-  return { title: shown, ...(subtitle ? { subtitle } : {}), rest };
+  return { title: coverText(title.text), ...(subtitle ? { subtitle } : {}), rest };
 }

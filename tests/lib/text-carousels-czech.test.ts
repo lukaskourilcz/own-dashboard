@@ -355,8 +355,9 @@ describe("reading pasted lines", () => {
     expect(leadingTitle(`Proč 5 * 3 není 3x víc\n\n${body}`)?.title).toBe("Proč 5 * 3 není 3× víc");
     expect(leadingTitle(`# Vlak "Jizera" - noční spoj\n\n${body}`)?.title).toBe("Vlak „Jizera“ – noční spoj");
     expect(leadingTitle(`Noční vlak\n_Příběh jedné cesty_\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
-    // A heading with nothing left to show is no title.
-    expect(leadingTitle(`# !!!\n\n${body}`)).toBeNull();
+    // A line without a letter or a digit names nothing, heading or not.
+    for (const marks of ["# !!!", "?", "?!", "→ → →", "(…)"]) expect(leadingTitle(`${marks}\n\n${body}`), marks).toBeNull();
+    expect(leadingTitle(`2024\n\n${body}`)?.title).toBe("2024");
   });
 
   it("leaves speech and a run of opening lines in the story", () => {
