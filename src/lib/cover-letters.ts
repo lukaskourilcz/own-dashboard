@@ -252,22 +252,29 @@ const GENERIC_COMPANY_WORDS = new Set([
 ]);
 
 /**
- * Ordinary words a letter uses that are also the specific part of some company names. Measured on the 199 public
- * company names in `src/lib/jobs` (Alma Career, Air Bank, Home Credit, Make, O2 Czech Republic, Prusa Research and
- * others), plus Software Mind.
+ * Ordinary English and Czech words a letter uses that are also the specific part of some company names. Measured on
+ * the 199 public company names in `src/lib/jobs` (Alma Career, Air Bank, T-Mobile, Seznam.cz, Košík.cz, Česká národní
+ * banka, Digitální a informační agentura and others), plus Software Mind. A name made only of such words is checked
+ * as the whole name written as a name.
  */
 const COMMON_LETTER_WORDS = new Set([
   "career", "bank", "banka", "home", "credit", "make", "mind", "center", "republic", "republika", "czechia", "partners",
   "research", "interactive", "entertainment", "scientific", "algorithmic", "soft", "link", "linear", "student",
   "heroes", "brands", "holdings", "recruiter", "operator", "integrator", "phrase", "ruby", "technologie",
+  "mobile", "agency", "agentura", "news", "kosik", "seznam", "mapy", "ceska", "ceske", "cesko", "narodni", "komercni",
+  "ceskoslovenska", "obchodni", "pojistovna", "digitalni", "informacni", "direct", "nice", "resistant", "outreach",
 ]);
 
+/** A company name without a description in brackets that starts in lower case: "Manpower IT (klient z bankovnictví)". */
+const withoutDescription = (company: string) => company.replace(/\(\s*\p{Ll}[^)]*\)/gu, " ");
+
 /**
- * The word that identifies a company in a letter: its longest specific word of four or more letters. Null when the
- * name has only generic or ordinary words (Gen Digital); the check then looks for the whole name instead.
+ * The word that identifies a company in a letter: its longest specific word of four or more letters, leaving out a
+ * description in brackets. Null when the name has only generic or ordinary words (Gen Digital); the check then looks
+ * for the whole name instead.
  */
 export function distinctiveWord(company: string): string | null {
-  const specific = foldName(company)
+  const specific = foldName(withoutDescription(company))
     .split(" ")
     .filter((word) => word.length >= 4 && /[a-z]/.test(word) && !GENERIC_COMPANY_WORDS.has(word) && !COMMON_LETTER_WORDS.has(word));
   if (specific.length === 0) return null;
@@ -309,16 +316,23 @@ const COUNTRY_WORDS = new Set(["czech", "republic", "republika", "czechia", "ces
 type CompanyNeedle = { words: string[]; asName: boolean };
 
 /**
- * The distinctive word, in any case. A name made only of generic and ordinary words (Air Bank, Home Credit) is looked
- * for as the whole name instead, without country words at its end, and counts only where it is written as a name, so
- * "my home office" is not Home Credit.
+ * The distinctive word, in any case. A name made only of generic and ordinary words (Air Bank, Home Credit, Seznam.cz)
+ * is looked for as the whole name instead, without country words at its end, and counts only where it is written as a
+ * name, so "my home office" is not Home Credit and "seznam" is a list. A second name in brackets is a name of its own:
+ * CNC (Czech News Center) is "CNC" or "Czech News Center".
  */
 function companyNeedles(company: string): CompanyNeedle[] {
   const word = distinctiveWord(company);
   if (word) return [{ words: [word], asName: false }];
-  const words = foldName(company).split(" ").filter(Boolean);
-  while (words.length > 1 && COUNTRY_WORDS.has(words[words.length - 1])) words.pop();
-  return words.join("").length >= 2 ? [{ words, asName: true }] : [];
+  return withoutDescription(company)
+    .split(/[()]/)
+    .map((part) => {
+      const words = foldName(part).split(" ").filter(Boolean);
+      while (words.length > 1 && COUNTRY_WORDS.has(words[words.length - 1])) words.pop();
+      return words;
+    })
+    .filter((words) => words.join("").length >= 2)
+    .map((words) => ({ words, asName: true }));
 }
 
 /** Whether `inner` appears in `outer` as whole words, both folded and space separated. */

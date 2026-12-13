@@ -22,6 +22,10 @@ import {
   type CoverLetter,
   type LetterSource,
 } from "@/lib/cover-letters";
+import { CZECH_COMPANIES } from "@/lib/jobs/czech-companies";
+import { CURATED_JOBS } from "@/lib/jobs/curated";
+import { EMPLOYER_BOARDS } from "@/lib/jobs/employer-sources";
+import { RESEARCH_JOBS } from "@/lib/jobs/research";
 
 // Synthetic companies and letters only.
 const letter = (fields: Partial<CoverLetter> & Pick<CoverLetter, "id">): CoverLetter => ({
@@ -177,6 +181,38 @@ describe("otherCompanyMentions", () => {
     // Nor is the target itself.
     expect(otherCompanyMentions(["At Air Bank and O2."], companies, "Air Bank")).toEqual([{ name: "O2 Czech Republic", paragraph: 1 }]);
     expect(otherCompanyMentions(["At O2."], companies, "O2")).toEqual([]);
+  });
+
+  it("chooses no ordinary word and no description in brackets as the name", () => {
+    expect(distinctiveWord("Manpower IT (klient z bankovnictví)")).toBe("manpower");
+    expect(distinctiveWord("acantha, s.r.o. (klient: systémový integrátor)")).toBe("acantha");
+    expect(distinctiveWord("BENU Česká republika s.r.o.")).toBe("benu");
+    expect(distinctiveWord("ČSOB Československá obchodní banka, a. s.")).toBe("csob");
+    expect(distinctiveWord("Generali Česká pojišťovna")).toBe("generali");
+    for (const name of ["T-Mobile Czech Republic", "STUDENT AGENCY k.s.", "CNC (Czech News Center)", "Košík.cz s.r.o.", "Seznam.cz", "Digitální a informační agentura"]) {
+      expect(distinctiveWord(name), name).toBeNull();
+    }
+  });
+
+  it("counts a name made of ordinary words only where it is written as a name", () => {
+    const companies = ["T-Mobile Czech Republic", "STUDENT AGENCY k.s.", "CNC (Czech News Center)", "Košík.cz s.r.o.", "Seznam.cz", "Digitální a informační agentura", "Česká národní banka", "Manpower IT (klient z bankovnictví)"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio").map((hit) => hit.name);
+    expect(hits("Mobile apps for a news agency: seznam funkcí, nákupní košík, internetové bankovnictví, informační systém a národní banka.")).toEqual([]);
+    expect(hits("V T-Mobilu, ve Student Agency, v CNC, v Košíku a v Seznamu.")).toEqual(["T-Mobile Czech Republic", "STUDENT AGENCY k.s.", "CNC (Czech News Center)", "Košík.cz s.r.o.", "Seznam.cz"]);
+    expect(hits("At Czech News Center.")).toEqual(["CNC (Czech News Center)"]);
+    expect(hits("Pro Digitální a informační agenturu.")).toEqual(["Digitální a informační agentura"]);
+    expect(hits("V České národní bance.")).toEqual(["Česká národní banka"]);
+    expect(hits("Přes Manpower.")).toEqual(["Manpower IT (klient z bankovnictví)"]);
+  });
+
+  it("finds every public company name in a letter that writes it as it is written", () => {
+    const names = [...new Set([
+      ...CZECH_COMPANIES.map((company) => company.name), ...RESEARCH_JOBS.map((job) => job.company),
+      ...CURATED_JOBS.map((job) => job.company ?? ""), ...EMPLOYER_BOARDS.map((board) => board.name),
+    ].map((name) => name.trim()).filter(Boolean))];
+    expect(names.length).toBeGreaterThan(150);
+    const missed = names.filter((name) => otherCompanyMentions([`Dva roky jsem pracoval pro ${name}.`], [name], "Example Studio").length !== 1);
+    expect(missed).toEqual([]);
   });
 });
 
