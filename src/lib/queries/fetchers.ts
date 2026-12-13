@@ -477,7 +477,8 @@ export async function fetchSavedJobPositions(): Promise<SavedJobPosition[]> {
   const { data, error } = await supabase
     .from("saved_job_positions")
     .select("*")
-    .order("saved_at", { ascending: false });
+    .order("saved_at", { ascending: false })
+    .limit(500);
   if (error) throw error;
   return (data ?? []) as SavedJobPosition[];
 }
@@ -488,7 +489,8 @@ export async function fetchJobApplications(): Promise<JobApplication[]> {
     .from("job_applications")
     .select("*")
     .order("applied_on", { ascending: false })
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(500);
   if (error) throw error;
   return (data ?? []) as JobApplication[];
 }
