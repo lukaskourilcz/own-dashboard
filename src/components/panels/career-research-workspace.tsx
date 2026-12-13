@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   Check,
-  Copy,
-  FileText,
   MapPin,
   Search,
 } from "lucide-react";
@@ -19,12 +17,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { useConfirmation } from "@/components/ui/confirmation-dialog";
 import { useLang } from "@/lib/i18n";
+import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import { createClient } from "@/lib/supabase/client";
 import { qk } from "@/lib/queries/keys";
 import {
@@ -48,14 +44,11 @@ import type { JobApplication, SavedJobPosition, Updater } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  activated: boolean;
-  onActivate: () => Promise<void>;
   isPreview: boolean;
   userId: string;
   savedPositions: SavedJobPosition[];
   setSavedPositions: Updater<SavedJobPosition[]>;
   applications: JobApplication[];
-  onPrepare: (position: SavedJobPosition) => void;
 };
 
 export function CareerResearchWorkspace(props: Props) {
@@ -65,10 +58,6 @@ export function CareerResearchWorkspace(props: Props) {
   const [filter, setFilter] = useState("priority");
   const [source, setSource] = useState("all");
   const [selected, setSelected] = useState<ResearchJob | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const confirm = useConfirmation();
   const trigger = useRef<HTMLButtonElement>(null);
   const [today] = useState(() => new Date());
   // The first page shows only the strongest roles; the owner opens the rest
@@ -115,19 +104,8 @@ export function CareerResearchWorkspace(props: Props) {
       )
     : undefined;
 
-  async function open(job: ResearchJob) {
-    setDirty(false);
+  function open(job: ResearchJob) {
     setSelected(job);
-    setLoadError(false);
-    if (props.activated || props.isPreview) return;
-    setLoading(true);
-    try {
-      await props.onActivate();
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
   }
 
   return (
@@ -266,8 +244,8 @@ export function CareerResearchWorkspace(props: Props) {
         data-testid="career-job-grid"
       >
         {visibleRows.map((job) => {
-          const letterPrepared = props.savedPositions.some(
-            (s) => researchForUrl(s.url)?.id === job.id && !!s.cover_letter,
+          const savedInDevJobs = props.savedPositions.some(
+            (s) => researchForUrl(s.url)?.id === job.id,
           );
           return (
             <button
@@ -275,7 +253,7 @@ export function CareerResearchWorkspace(props: Props) {
               type="button"
               onClick={(event) => {
                 trigger.current = event.currentTarget;
-                void open(job);
+                open(job);
               }}
               className="career-job-card focus-ring group flex min-h-52 flex-col rounded-lg border border-border bg-surface p-5 text-left shadow-card transition-[border-color,box-shadow,transform] hover:border-border-strong hover:shadow-soft active:scale-[0.99]"
               aria-label={`${job.company} · ${job.title} · ${researchScore(job)}% ${cs ? "shoda" : "match"}`}
@@ -331,10 +309,10 @@ export function CareerResearchWorkspace(props: Props) {
                   </span>
                 </span>
               </div>
-              {letterPrepared && (
+              {savedInDevJobs && (
                 <span className="mt-3 flex items-center gap-1 border-t border-border pt-3 text-xs text-foreground-muted">
                   <Check className="size-3.5" aria-hidden />
-                  {cs ? "Dopis připraven" : "Letter prepared"}
+                  {devJobs[lang].researchSaved}
                 </span>
               )}
             </button>
@@ -398,42 +376,10 @@ export function CareerResearchWorkspace(props: Props) {
           </p>
         </div>
       </details>
-      <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
-        {JOB_BOARDS.map(([cz, en, url]) => (
-          <a
-            key={url}
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="focus-ring inline-flex min-h-8 items-center gap-1 text-primary underline-offset-4 hover:underline"
-          >
-            {cs ? cz : en}
-            <ArrowUpRight className="size-3" aria-hidden />
-          </a>
-        ))}
-      </div>
       <Dialog
         open={!!selected}
         onOpenChange={(open) => {
-          if (open) return;
-          if (!dirty) {
-            setSelected(null);
-            return;
-          }
-          void confirm({
-            title: cs ? "Zahodit neuložené úpravy?" : "Discard unsaved edits?",
-            description: cs
-              ? "Dopis má neuložené změny. Vraťte se k němu a uložte je, nebo je zahoďte."
-              : "This letter has unsaved changes. Return and save them, or discard the edits.",
-            confirmLabel: cs ? "Zahodit úpravy" : "Discard edits",
-            cancelLabel: cs ? "Pokračovat v úpravách" : "Keep editing",
-            destructive: true,
-          }).then((ok) => {
-            if (ok) {
-              setDirty(false);
-              setSelected(null);
-            }
-          });
+          if (!open) setSelected(null);
         }}
       >
         <DialogContent
@@ -462,37 +408,15 @@ export function CareerResearchWorkspace(props: Props) {
                 job={selected}
                 isPreview={props.isPreview}
               />
-              {loading ? (
-                <p className="px-5 pb-6 text-sm" role="status">
-                  {cs
-                    ? "Načítám soukromý dopis…"
-                    : "Loading your private letter…"}
-                </p>
-              ) : loadError ? (
-                <div className="px-5 pb-6" role="alert">
-                  <p>
-                    {cs
-                      ? "Soukromý dopis se nepodařilo načíst."
-                      : "Could not load your private letter."}
-                  </p>
-                  <Button onClick={() => void open(selected)}>
-                    {cs ? "Zkusit znovu" : "Retry"}
-                  </Button>
-                </div>
-              ) : (
-                <RoleLetter
-                  key={`${selected.id}:${saved?.id ?? "new"}`}
-                  job={selected}
-                  position={saved}
-                  application={applied}
-                  {...props}
-                  onDirtyChange={setDirty}
-                  onPrepare={(position) => {
-                    setSelected(null);
-                    props.onPrepare(position);
-                  }}
-                />
-              )}
+              <RoleSave
+                key={`${selected.id}:${saved?.id ?? "new"}`}
+                job={selected}
+                position={saved}
+                application={applied}
+                isPreview={props.isPreview}
+                userId={props.userId}
+                setSavedPositions={props.setSavedPositions}
+              />
             </>
           )}
         </DialogContent>
@@ -657,226 +581,75 @@ function RoleResearch({
   );
 }
 
-function RoleLetter({
+/**
+ * Save a researched role to Dev jobs with its research score as the chance. Letters are written outside the
+ * dashboard; the offer then waits in Dev jobs with the other saved offers.
+ */
+function RoleSave({
   job,
   position,
   application,
   isPreview,
   userId,
   setSavedPositions,
-  onPrepare,
-  onDirtyChange,
-}: Pick<Props, "isPreview" | "userId" | "setSavedPositions" | "onPrepare"> & {
+}: Pick<Props, "isPreview" | "userId" | "setSavedPositions"> & {
   job: ResearchJob;
   position?: SavedJobPosition;
   application?: JobApplication;
-  onDirtyChange: (dirty: boolean) => void;
 }) {
-  const cs = useLang().lang === "cs";
+  const { lang } = useLang();
+  const t = devJobs[lang];
   const toast = useToast();
   const qc = useQueryClient();
-  const [letter, setLetter] = useState(
-    position?.cover_letter ?? application?.cover_letter ?? "",
-  );
-  const [notes, setNotes] = useState(position?.notes ?? "");
-  const [readiness, setReadiness] = useState(
-    position?.readiness ?? (job.blocker ? "needs_review" : "draft"),
-  );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const dirty =
-    letter !== (position?.cover_letter ?? application?.cover_letter ?? "") ||
-    notes !== (position?.notes ?? "") ||
-    readiness !==
-      (position?.readiness ?? (job.blocker ? "needs_review" : "draft"));
-  useEffect(() => {
-    onDirtyChange(dirty);
-  }, [dirty, onDirtyChange]);
-  async function save() {
-    setBusy(true);
-    setError("");
-    try {
-      if (isPreview) {
-        toast.ok(
-          cs
-            ? "Náhled: změny se neukládají do účtu."
-            : "Preview: changes are not written to your account.",
-        );
-        return;
-      }
-      const client = createClient();
-      const payload = {
-        user_id: userId,
-        title: job.title,
-        company: job.company,
-        url: job.url,
-        source: job.source,
-        location: job.location,
-        description: job.summary.en,
-        cover_letter: letter,
-        notes: notes.trim() || null,
-        readiness,
-        updated_at: new Date().toISOString(),
-      };
-      const response = position
-        ? await client
-            .from("saved_job_positions")
-            .update(payload)
-            .eq("id", position.id)
-            .eq("user_id", userId)
-            .select()
-            .single()
-        : await client
-            .from("saved_job_positions")
-            .insert(payload)
-            .select()
-            .single();
-      if (response.error || !response.data)
-        throw response.error ?? new Error("Missing saved row");
-      const row = response.data as SavedJobPosition;
-      setSavedPositions((current) => [
-        row,
-        ...current.filter((value) => value.id !== row.id),
-      ]);
-      void qc.invalidateQueries({ queryKey: qk.savedJobPositions });
-      toast.ok(cs ? "Koncept uložen." : "Draft saved.");
-    } catch {
-      setError(
-        cs
-          ? "Dopis se nepodařilo uložit. Text zůstává v dialogu; zkuste to znovu."
-          : "Could not save the letter. Your text remains in this dialog; please retry.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="space-y-4 border-t border-border bg-surface-secondary px-5 py-5 sm:px-7">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
-          <FileText className="size-4" aria-hidden />
-          {cs ? "Průvodní dopis" : "Cover letter"}
-        </h3>
-        {position?.cover_letter_url && (
-          <a
-            href={position.cover_letter_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="focus-ring text-xs text-primary underline underline-offset-4"
-          >
-            Google Docs ↗
-          </a>
-        )}
-      </div>
-      {application && (
-        <p className="text-sm text-success">
-          {cs
-            ? "Přihláška již zaznamenána jako odeslaná."
-            : "Application already recorded as sent."}
-        </p>
-      )}
-      {isPreview && (
-        <p className="text-xs text-foreground-muted">
-          {cs
-            ? "Náhled nezobrazuje soukromé dopisy. Ve vašem účtu se načtou po otevření pozice."
-            : "Preview does not expose private letters. Your account loads them when a role opens."}
-        </p>
-      )}
-      <Label htmlFor="career-letter" className="sr-only">
-        {cs ? "Text průvodního dopisu" : "Cover letter text"}
-      </Label>
-      <Textarea
-        id="career-letter"
-        value={letter}
-        onChange={(e) => setLetter(e.target.value)}
-        rows={13}
-        className="bg-surface text-sm leading-7"
-        placeholder={
-          cs
-            ? "Zde bude váš uložený dopis. Nový koncept můžete napsat a uložit."
-            : "Your saved letter appears here. You can write and save a new draft."
-        }
-      />
-      <div>
-        <Label htmlFor="career-letter-notes">
-          {cs ? "Poznámky k přihlášce" : "Application notes"}
-        </Label>
-        <Textarea
-          id="career-letter-notes"
-          className="mt-2 bg-surface"
-          rows={2}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-        />
-      </div>
-      <SimpleSelect
-        value={readiness}
-        onValueChange={(value) => {
-          if (
-            value === "draft" ||
-            value === "ready" ||
-            value === "needs_review"
-          )
-            setReadiness(value);
-        }}
-        aria-label={cs ? "Připravenost dopisu" : "Letter readiness"}
-        options={[
-          { value: "draft", label: cs ? "Rozpracováno" : "Draft" },
-          { value: "ready", label: cs ? "Připraveno" : "Ready" },
+  const save = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await createClient()
+        .from("saved_job_positions")
+        .upsert(
           {
-            value: "needs_review",
-            label: cs ? "Nejdřív zkontrolovat" : "Review first",
+            user_id: userId,
+            title: job.title,
+            company: job.company,
+            url: job.url,
+            source: job.source,
+            location: job.location,
+            description: job.summary.en,
+            match_score: researchScore(job),
+            updated_at: new Date().toISOString(),
           },
-        ]}
-      />
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
+          { onConflict: "user_id,url" },
+        )
+        .select()
+        .single();
+      if (error || !data || Array.isArray(data)) throw error ?? new Error("no-data");
+      return data as SavedJobPosition;
+    },
+    onSuccess: (row) => {
+      setSavedPositions((current) => [row, ...current.filter((value) => value.id !== row.id)]);
+      void qc.invalidateQueries({ queryKey: qk.savedJobPositions });
+      toast.ok(t.researchSaveDone);
+    },
+    onError: () => toast.err(t.researchSaveFailed),
+  });
+  const state = application ? t.researchApplied : position ? t.researchSaved : null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-border bg-surface-secondary px-5 py-4 sm:px-7">
+      {state ? (
+        <p role="status" className="flex items-center gap-1.5 text-sm text-foreground-muted">
+          <Check className="size-4" aria-hidden />
+          {state}
         </p>
+      ) : (
+        <Button
+          disabled={save.isPending}
+          onClick={() => {
+            if (isPreview) toast.info(t.researchPreview);
+            else save.mutate();
+          }}
+        >
+          {save.isPending ? t.saving : t.researchSave}
+        </Button>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={busy || !letter.trim() || (!dirty && !!position)}
-          onClick={() => void save()}
-        >
-          {busy
-            ? cs
-              ? "Ukládám…"
-              : "Saving…"
-            : cs
-              ? "Uložit koncept"
-              : "Save draft"}
-        </Button>
-        <Button
-          variant="outline"
-          disabled={!letter.trim()}
-          onClick={() =>
-            navigator.clipboard
-              .writeText(letter)
-              .then(() => toast.ok(cs ? "Dopis zkopírován." : "Letter copied."))
-              .catch(() =>
-                toast.err(cs ? "Kopírování se nezdařilo." : "Could not copy."),
-              )
-          }
-        >
-          <Copy aria-hidden />
-          {cs ? "Kopírovat dopis" : "Copy letter"}
-        </Button>
-        {position && !application && (
-          <Button
-            variant="outline"
-            disabled={busy || dirty}
-            onClick={() => onPrepare(position)}
-          >
-            {cs ? "Zaznamenat odeslání…" : "Record application…"}
-          </Button>
-        )}
-      </div>
-      <p className="text-xs leading-relaxed text-foreground-muted">
-        {cs
-          ? "Dopis před odesláním zkontrolujte. Odkaz nabídky otevře formulář zaměstnavatele; aplikace sama nic neodesílá. Odeslání zaznamenejte až po skutečném podání."
-          : "Review the letter before sending. The listing link opens the employer's form; this app does not submit applications. Record sending only after actually applying."}
-      </p>
     </div>
   );
 }
@@ -925,6 +698,27 @@ function sourceLabel(source: ResearchJob["source"], cs: boolean): string {
   if (source === "Employer") return cs ? "Web zaměstnavatele" : "Employer site";
   if (source === "Other") return cs ? "Jiný portál" : "Other board";
   return source;
+}
+
+/** The job boards to browse by hand, under Find offers, Job boards. They are links, not scrape integrations. */
+export function JobBoardLinks() {
+  const cs = useLang().lang === "cs";
+  return (
+    <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+      {JOB_BOARDS.map(([cz, en, url]) => (
+        <a
+          key={url}
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="focus-ring inline-flex min-h-8 items-center gap-1 text-primary underline-offset-4 hover:underline"
+        >
+          {cs ? cz : en}
+          <ArrowUpRight className="size-3" aria-hidden />
+        </a>
+      ))}
+    </div>
+  );
 }
 
 /** Manual browsing destinations. They are links, not scrape integrations. */
