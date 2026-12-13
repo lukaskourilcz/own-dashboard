@@ -496,7 +496,8 @@ describe("hyphens at the ends of wrapped lines", () => {
     expect(sweep(columns, (column) => (line) => line.length <= column)).toEqual({ pages: 204, divided: 176, kept: 43 });
     // A page of uneven lines keeps the hyphen only when it is short enough to pass for an e-mail.
     expect(sweep(PAGE_WIDTHS, (width) => (line) => inter(line) <= width)).toEqual({ pages: 224, divided: 205, kept: 14 });
-  });
+    // Half a second alone; the whole suite runs many files at once, where five seconds may not be enough.
+  }, 30_000);
 
   it("keeps the hyphen of the only compound of an e-mail, and loses two when both break", () => {
     const words = read("paste-bakery.txt").split(" ");
