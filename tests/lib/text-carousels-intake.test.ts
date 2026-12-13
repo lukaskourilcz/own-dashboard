@@ -786,6 +786,8 @@ describe("reading what a line is", () => {
     // A label may have a title in lower case or one that starts with a number.
     expect(normalizeStoryText("Slide 3 - úvod do tématu\nText.")).toEqual(["úvod do tématu", "Text."]);
     expect(normalizeStoryText("Úvod.\nSlide 3 – 5 tipů na výlet\nText.")).toEqual(["Úvod.", SLIDE_BREAK, "5 tipů na výlet", "Text."]);
+    // After a full stop too: an ordinal sentence ends like a sentence, the title of a label does not.
+    expect(normalizeStoryText("Slide 1. úvod do tématu\nText prvního slidu.\nSlide 2. proč to děláme\nText druhého slidu.")).toEqual(["úvod do tématu", "Text prvního slidu.", SLIDE_BREAK, "proč to děláme", "Text druhého slidu."]);
   });
 
   it("starts a slide at each part of a numbered thread and drops the counters", () => {

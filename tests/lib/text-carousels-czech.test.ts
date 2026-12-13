@@ -326,6 +326,9 @@ describe("reading pasted lines", () => {
     expect(classifyLine("Slide 3 - úvod do tématu")).toEqual({ kind: "break", text: "úvod do tématu" });
     expect(classifyLine("Slide 3 – 5 tipů na výlet")).toEqual({ kind: "break", text: "5 tipů na výlet" });
     expect(classifyLine("Snímek 5. Úvod")).toEqual({ kind: "break", text: "Úvod" });
+    // So does a full stop before a title in lower case: it has no mark at its end, as a sentence has.
+    expect(classifyLine("Slide 1. úvod do tématu")).toEqual({ kind: "break", text: "úvod do tématu" });
+    expect(classifyLine("Snímek 5. byl rozmazaný!")).toEqual({ kind: "text", text: "Snímek 5. byl rozmazaný!" });
     expect(classifyLine("Slide 4) Závěr")).toEqual({ kind: "break", text: "Závěr" });
     expect(classifyLine("Slide 7.")).toEqual({ kind: "break", text: "" });
   });

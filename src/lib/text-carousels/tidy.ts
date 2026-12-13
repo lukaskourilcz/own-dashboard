@@ -381,8 +381,10 @@ export function classifyLine(raw: string): LineKind {
   const count = PAGE_COUNT.exec(line);
   if (RULE.test(line) || (count && Number(count[1]) >= 1 && Number(count[1]) <= Number(count[2]))) return { kind: "break", text: "" };
   const label = SLIDE_LABEL.exec(line);
-  // "Slide 12-15 ukazuje" holds a range and "Snímek 5. byl" an ordinal: both are sentences.
-  const sentence = label && ((/[–—-]/u.test(label[1] ?? "") && label[2] === "" && /^\d/u.test(label[3])) || (label[1] === "." && /^\p{Ll}/u.test(label[3])));
+  // "Slide 12-15 ukazuje" holds a range and "Snímek 5. byl nejlepší." an ordinal: both are sentences. The ordinal
+  // one ends like a sentence. "Slide 1. úvod do tématu" has no mark at its end and is a label with its title.
+  const ordinal = label?.[1] === "." && /^\p{Ll}/u.test(label[3]) && /[.!?…]$/u.test(label[3]);
+  const sentence = label && ((/[–—-]/u.test(label[1] ?? "") && label[2] === "" && /^\d/u.test(label[3])) || ordinal);
   if (label && !sentence) return { kind: "break", text: (label[3] ?? "").trim() };
   const heading = HEADING.exec(line);
   if (heading) return { kind: "heading", text: heading[1].replace(/^\*\*(.+)\*\*$/u, "$1").trim() };
