@@ -1,25 +1,29 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, Info, Share2 } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Download, EyeOff, Info, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { fileStem, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
+import { archiveName, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
 import { layoutSlide, type SlidePosition } from "@/lib/text-carousels/layout";
 import { CAPTION_MAX, SLIDE_WIDTH, slideHeight, slidePhoto, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
-import { slideNumbers, slidesMissingPhoto } from "@/lib/text-carousels/photo-edits";
+import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked, type SlideScope } from "@/lib/text-carousels/photo-edits";
 import { zipStore } from "@/lib/text-carousels/zip";
+import { cn } from "@/lib/utils";
+import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
 import { Choice } from "./style-controls";
 import { warningText } from "./slide-issues";
 import { slidePositions } from "./slide-strip";
 import type { StudioRenderer } from "./use-studio-renderer";
 
 type Strings = (typeof textCarousels)["en"];
-export type ExportScope = "all" | "selected" | "current";
+export type ExportScope = SlideScope;
 const TYPE_KEY = "ods.text-carousels.export-type";
+/** Width of a slide in the picker, in CSS pixels. */
+const PICK_WIDTH = 56;
 
 export function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -79,10 +83,47 @@ export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRend
   return issues;
 }
 
+/** One slide of the download dialog's picker: a small picture that ticks or unticks the slide. */
+function PickThumb({ slide, deck, renderer, position, number, picked, onToggle, t }: {
+  slide: Slide;
+  deck: Deck;
+  renderer: StudioRenderer;
+  position: SlidePosition | undefined;
+  /** The slide's number in the strip. */
+  number: number;
+  picked: boolean;
+  onToggle: () => void;
+  t: Strings;
+}) {
+  const layout = useSlideLayout(slide, deck, renderer, position);
+  const hidden = Boolean(slide.hidden);
+  return (
+    <button
+      type="button"
+      aria-pressed={picked}
+      aria-label={hidden ? t.exporter.pickHidden(number) : t.exporter.pickSlide(number)}
+      disabled={hidden}
+      onClick={onToggle}
+      className={cn("relative block rounded-md border-2 p-0.5 focus-ring disabled:cursor-not-allowed", picked ? "border-primary" : "border-border hover:border-border-strong", hidden && "opacity-50")}
+    >
+      <CarouselCanvas layout={layout} renderer={renderer} label="" width={PICK_WIDTH} format={deck.format} decorative />
+      <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 flex items-center rounded bg-surface-elevated/90 px-1 text-[10px] font-medium tabular-nums text-foreground">
+        {hidden ? <EyeOff className="size-3" /> : number}
+      </span>
+      {picked && (
+        <span aria-hidden="true" className="pointer-events-none absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <Check className="size-3" strokeWidth={3} />
+        </span>
+      )}
+    </button>
+  );
+}
+
 /**
  * Downloads the whole carousel, the ticked slides or the slide being edited, as PNG or JPG; one slide comes as a
- * picture, several as a ZIP with the files numbered in posting order. Lists what to fix before posting; a slide's
- * line opens that slide. Mounted afresh each time it opens, so it starts from `initialScope`.
+ * picture, several as a ZIP with the files numbered in posting order. The three buttons are quick choices; the
+ * small pictures under them tick single slides. Lists what to fix before posting; a slide's line opens that
+ * slide. Mounted afresh each time it opens, so it starts from `initialScope`.
  */
 export function ExportDialog({ open, onOpenChange, deck, name, activeId, selected, renderer, initialScope, onJump, t }: {
   open: boolean;
@@ -97,7 +138,9 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   t: Strings;
 }) {
   const e = t.exporter;
-  const [scope, setScope] = useState<ExportScope>(initialScope);
+  // The three buttons fill `picked`; ticking a thumbnail by hand leaves no button pressed.
+  const [scope, setScope] = useState<ExportScope | "custom">(initialScope);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(scopeSlideIds(deck, initialScope, activeId, selected)));
   const [type, setType] = useState<ExportType>(savedType);
   const [withCaption, setWithCaption] = useState(true);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -110,12 +153,17 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
 
   // Kept between renders, so the chosen slides and their check are not worked out again on every progress tick.
   const visible = useMemo(() => deck.slides.filter((slide) => !slide.hidden), [deck.slides]);
-  const chosen = useMemo(() => {
-    if (scope === "current") return deck.slides.filter((slide) => slide.id === activeId);
-    if (scope === "selected") return visible.filter((slide) => selected.has(slide.id));
-    return visible;
-  }, [scope, deck.slides, activeId, selected, visible]);
-  const hiddenCount = scope === "current" ? 0 : (scope === "all" ? deck.slides : deck.slides.filter((slide) => selected.has(slide.id))).filter((slide) => slide.hidden).length;
+  const chosen = useMemo(() => deck.slides.filter((slide) => picked.has(slide.id)), [deck.slides, picked]);
+  const positions = useMemo(() => slidePositions(deck), [deck]);
+  const hiddenCount = deck.slides.filter((slide) => slide.hidden && (scope === "all" || (scope === "selected" && selected.has(slide.id)))).length;
+  const chooseScope = (next: ExportScope) => {
+    setScope(next);
+    setPicked(new Set(scopeSlideIds(deck, next, activeId, selected)));
+  };
+  const toggle = (slideId: string) => {
+    setScope("custom");
+    setPicked((current) => togglePicked(deck, current, slideId));
+  };
   const issues = useMemo(() => (open ? checkDeck(deck, chosen, renderer, t) : []), [open, deck, chosen, renderer, t]);
   const blocking = issues.some((issue) => issue.level === "error");
   const caption = deck.caption.trim();
@@ -159,7 +207,6 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
         setFailure({ text: e.photosMissing(missing.map((slide) => numbers.get(slide.id) ?? 0)), again: action });
         return null;
       }
-      const positions = slidePositions(deck);
       const files: Array<{ name: string; blob: Blob }> = [];
       for (const slide of chosen) {
         if (cancelled.current) return null;
@@ -189,8 +236,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     }
     const entries = await Promise.all(files.map(async (file) => ({ name: file.name, data: new Uint8Array(await file.blob.arrayBuffer()) })));
     if (withCaption && caption) entries.push({ name: e.captionFile, data: new TextEncoder().encode(`${deck.caption}\n`) });
-    const suffix = scope === "all" ? "" : scope === "selected" ? `-${chosen.length}` : "";
-    downloadBlob(new Blob([zipStore(entries) as BlobPart], { type: "application/zip" }), `${fileStem(name)}${suffix}.zip`);
+    downloadBlob(new Blob([zipStore(entries) as BlobPart], { type: "application/zip" }), archiveName(name, files.length, holdsEveryVisible(deck, picked)));
     onOpenChange(false);
   };
 
@@ -262,10 +308,15 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
                   variant={scope === option ? "default" : "outline"}
                   aria-pressed={scope === option}
                   disabled={option === "selected" && selected.size === 0}
-                  onClick={() => setScope(option)}
+                  onClick={() => chooseScope(option)}
                 >
                   {option === "all" ? e.all(visible.length) : option === "selected" ? e.selected(visible.filter((slide) => selected.has(slide.id)).length) : e.current}
                 </Button>
+              ))}
+            </div>
+            <div role="group" aria-label={e.pick} className="mt-2 flex flex-wrap gap-1.5">
+              {deck.slides.map((slide, index) => (
+                <PickThumb key={slide.id} slide={slide} deck={deck} renderer={renderer} position={positions.get(slide.id)} number={index + 1} picked={picked.has(slide.id)} onToggle={() => toggle(slide.id)} t={t} />
               ))}
             </div>
             {hiddenCount > 0 && <p className="mt-1 text-xs text-foreground-muted">{e.hiddenSkipped(hiddenCount)}</p>}

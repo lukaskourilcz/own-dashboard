@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { checkDeck } from "@/components/text-carousels/export-dialog";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { photoKey } from "@/lib/text-carousels/canvas";
+import { archiveName, photoKey } from "@/lib/text-carousels/canvas";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { DEFAULT_DECK_STYLE, type Deck, type Photo, type Slide } from "@/lib/text-carousels/model";
-import { slideNumbers, slidesMissingPhoto } from "@/lib/text-carousels/photo-edits";
+import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked } from "@/lib/text-carousels/photo-edits";
 
 const t = textCarousels.en;
 const BODY = "Vlak zastavil na malé stanici a na peróně stál jen výpravčí s lucernou.";
@@ -74,5 +74,37 @@ describe("slidesMissingPhoto", () => {
 
   it("numbers slides by their place among all slides", () => {
     expect([...slideNumbers(deck())]).toEqual([[ID(1), 1], [ID(2), 2], [ID(3), 3], [ID(4), 4], [ID(5), 5]]);
+  });
+});
+
+describe("choosing slides to download", () => {
+  const value = deck();
+  const ticked = new Set([ID(2), ID(3), ID(5)]);
+
+  it("fills the choice from a quick button", () => {
+    expect(scopeSlideIds(value, "all", ID(2), ticked)).toEqual([ID(1), ID(2), ID(4), ID(5)]);
+    // A ticked slide that is hidden is left out.
+    expect(scopeSlideIds(value, "selected", ID(2), ticked)).toEqual([ID(2), ID(5)]);
+    expect(scopeSlideIds(value, "current", ID(2), ticked)).toEqual([ID(2)]);
+    // The slide being edited is downloaded on its own even when it is hidden.
+    expect(scopeSlideIds(value, "current", ID(3), ticked)).toEqual([ID(3)]);
+    expect(scopeSlideIds(value, "current", ID(9), ticked)).toEqual([]);
+  });
+
+  it("ticks and unticks one slide and never keeps a hidden one", () => {
+    expect([...togglePicked(value, new Set([ID(2)]), ID(4))]).toEqual([ID(2), ID(4)]);
+    expect([...togglePicked(value, new Set([ID(2), ID(4)]), ID(2))]).toEqual([ID(4)]);
+    // The hidden slide came from "This slide"; a choice made by hand drops it.
+    expect([...togglePicked(value, new Set([ID(3)]), ID(5))]).toEqual([ID(5)]);
+    expect([...togglePicked(value, new Set([ID(2)]), ID(3))]).toEqual([ID(2)]);
+  });
+
+  it("names the ZIP after the carousel alone only when it holds every posted slide", () => {
+    const all = new Set(scopeSlideIds(value, "all", ID(2), ticked));
+    expect(holdsEveryVisible(value, all)).toBe(true);
+    expect(holdsEveryVisible(value, togglePicked(value, all, ID(4)))).toBe(false);
+    expect(holdsEveryVisible(value, new Set())).toBe(false);
+    expect(archiveName("Noční vlak", 4, true)).toBe("nocni-vlak.zip");
+    expect(archiveName("Noční vlak", 2, false)).toBe("nocni-vlak-2.zip");
   });
 });

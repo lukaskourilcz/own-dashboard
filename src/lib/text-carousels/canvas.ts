@@ -186,6 +186,11 @@ export function slideFileName(title: string, index: number, type: ExportType = "
   return `${fileStem(title)}-${String(index + 1).padStart(2, "0")}.${type === "jpeg" ? "jpg" : "png"}`;
 }
 
+/** The ZIP of a download: the title alone for the whole carousel, with the number of pictures for a part of it. */
+export function archiveName(title: string, pictures: number, whole: boolean): string {
+  return `${fileStem(title)}${whole ? "" : `-${pictures}`}.zip`;
+}
+
 /** Shrinks a picture to at most 2,400 px on its longer side and re-encodes it as JPEG before upload. */
 export async function prepareUpload(file: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
