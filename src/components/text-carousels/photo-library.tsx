@@ -62,8 +62,9 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
   const { ensure } = renderer;
   const [retrying, setRetrying] = useState(false);
 
+  // The tiles are small, so small copies do: up to 40 photos at full size would take hundreds of megabytes.
   useEffect(() => {
-    void ensure(deck.library);
+    void ensure(deck.library, "thumb");
   }, [deck.library, ensure]);
 
   /** Loads a photo that failed again, now, without waiting until it is due for another try. */
@@ -110,7 +111,7 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
                     onClick={() => setChosenKey(key)}
                     className={cn("relative block w-full rounded-md border-2 p-0.5 text-left focus-ring", isChosen ? "border-primary" : "border-transparent hover:border-border-strong")}
                   >
-                    <PhotoThumb image={renderer.photos.get(key)} className={cn(photo.gray && "grayscale")} />
+                    <PhotoThumb image={renderer.thumbs?.get(key) ?? renderer.photos.get(key)} className={cn(photo.gray && "grayscale")} />
                     {samePhoto(deck.photo, photo) && <span className="absolute left-1 top-1 rounded bg-surface-elevated/90 px-1 text-[10px] font-medium text-foreground">{l.main}</span>}
                     <span className="mt-0.5 block truncate text-[11px] tabular-nums text-foreground-muted">{l.usage(count)}</span>
                   </button>

@@ -106,7 +106,7 @@ function PickThumb({ slide, deck, renderer, position, number, picked, onToggle, 
       onClick={onToggle}
       className={cn("relative block rounded-md border-2 p-0.5 focus-ring disabled:cursor-not-allowed", picked ? "border-primary" : "border-border hover:border-border-strong", hidden && "opacity-50")}
     >
-      <CarouselCanvas layout={layout} renderer={renderer} label="" width={PICK_WIDTH} format={deck.format} decorative />
+      <CarouselCanvas layout={layout} renderer={renderer} label="" width={PICK_WIDTH} format={deck.format} decorative tier="thumb" />
       <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 flex items-center rounded bg-surface-elevated/90 px-1 text-[10px] font-medium tabular-nums text-foreground">
         {hidden ? <EyeOff className="size-3" /> : number}
       </span>
