@@ -1,4 +1,6 @@
-import { cssFamily, facesFor, type FontFamily } from "./fonts";
+import { cssFamily, facesFor, handFace, type FontFamily } from "./fonts";
+import { INKS } from "./handwriting";
+import { instantLookOf } from "./instants";
 import { fontCss, layoutSlide, memoMeasureFor, type Box, type DrawOp, type DrawShadow, type HandOp, type MeasureFor, type PhotoBoxOp, type SlideLayout, type SlidePosition, type SlideWarning } from "./layout";
 import { coverStyle, pictureKey, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
@@ -35,6 +37,8 @@ export function deckFaces(deck: Deck): Face[] {
   for (const slide of deck.slides) {
     if (slide.kind === "text" && slide.style?.bodyFont) add(facesFor(textStyle(deck, slide).bodyFont, deck.style.titleFont));
     if (slide.kind === "cover" && slide.style?.titleFont) add(facesFor(deck.style.bodyFont, coverStyle(deck, slide).titleFont));
+    // The pen's face starts loading with the first instant photo, so the first typed letter does not wait for it.
+    if (slide.kind === "cover" && slide.instants?.length) add([handFace(INKS[instantLookOf(slide).ink].family)]);
   }
   return [...faces.values()];
 }
