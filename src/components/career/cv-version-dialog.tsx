@@ -88,7 +88,15 @@ export function CvVersionDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent
+        className="max-w-lg"
+        onOpenAutoFocus={(event) => {
+          // With the role already known (a missing language, an old Settings link), the link is what is left to fill.
+          if (!start.role || start.version) return;
+          event.preventDefault();
+          document.getElementById(start.link ? `${ids}-note` : `${ids}-link`)?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{editing ? t.editTitle : t.addTitle}</DialogTitle>
           <DialogDescription>{t.linkHint}</DialogDescription>

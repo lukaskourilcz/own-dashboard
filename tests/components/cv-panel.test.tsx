@@ -154,6 +154,8 @@ describe("CV section", () => {
     await click(byLabel("Add Czech: AI-native Software Engineer"));
     expect(field("Role").value).toBe("AI-native Software Engineer");
     expect(dialog()!.querySelector<HTMLSelectElement>("select")!.value).toBe("cs");
+    // The role and language are known, so the cursor waits in the link field.
+    expect(document.activeElement).toBe(field("Google Docs link"));
     act(() => setValue(field("Google Docs link"), "https://docs.google.com/document/u/0/d/preview-ai-cs-0000000000000/edit?usp=sharing"));
     await submit();
     const insert = calls.find((call) => call.op === "insert")!;
