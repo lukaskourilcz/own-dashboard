@@ -62,7 +62,7 @@ import {
   splitSlideAt,
   updateSlide,
 } from "@/lib/text-carousels/deck";
-import { appendClosing, closingPhotos } from "@/lib/text-carousels/closing";
+import { appendClosing, slideImages } from "@/lib/text-carousels/closing";
 import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
 import { applyLook, bandInScope, resetOwnLooks, styleInScope, type LookScope } from "@/lib/text-carousels/looks";
 import {
@@ -428,10 +428,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   }, [isStored]);
 
   const { ensure, ensureFonts } = renderer;
-  // Every slide's photo loads as a small copy for the thumbnails; the full photo loads for the open slide only.
+  // Every slide's pictures load as small copies for the thumbnails: its photo, its covers and shop logos, the photos
+  // in its instant frames and the owner's logo where it shows. The full size loads for the open slide only.
   useEffect(() => {
-    void ensure([deck.photo, ...deck.slides.flatMap((item) => [item.photo, ...closingPhotos(item)])], "thumb");
-  }, [deck.photo, deck.slides, ensure]);
+    void ensure([deck.photo, ...deck.slides.flatMap((item) => [item.photo, ...slideImages(deck, item)])], "thumb");
+  }, [deck, ensure]);
   useEffect(() => {
     ensureFonts(deck).then(() => setFontError(false), () => setFontError(true));
   }, [deck, ensureFonts]);
@@ -444,8 +445,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   // loading or failed in the last half minute is skipped, so this does not loop.
   const photoVersion = renderer.version;
   useEffect(() => {
-    void ensure([activePhoto, ...closingPhotos(slide)]);
-  }, [activePhoto, slide, deck.slides, photoVersion, ensure]);
+    void ensure([activePhoto, ...slideImages(deck, slide)]);
+  }, [activePhoto, slide, deck, photoVersion, ensure]);
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
