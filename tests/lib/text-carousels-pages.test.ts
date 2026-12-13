@@ -325,6 +325,8 @@ describe("text with no place to break within what a slide holds", () => {
     // The stars behind backslashes sit where the row would be cut: a cut between a backslash and its star would
     // turn both into something else.
     "escaped stars": `Hvězdičky ${"a".repeat(1_975)}${"\\*".repeat(8)}${"b".repeat(300)} konec.`,
+    // A row of signs as a paste leaves it: a backslash before each one. All of it is marks and backslashes.
+    "escaped signs": `Rovnítka ${"\\=".repeat(1_200)} konec.`,
     emoji: `Smajlíci ${"\u{1F600}".repeat(1_200)} konec.`,
   };
   const letters = (texts: string[]) => texts.map((text) => plainText(text)).join("").replace(/\s/g, "");
@@ -377,6 +379,61 @@ describe("text with no place to break within what a slide holds", () => {
     expect(performance.now() - started).toBeLessThan(2_000);
     expect(DeckSchema.safeParse(made.deck).success).toBe(true);
     expect(textSlides(made.deck).map((slide) => slide.body.length)).toEqual([...Array.from({ length: 10 }, () => 1_982), 180]);
+  });
+
+  /** Every letter of a text with the styles it is drawn in. */
+  const styled = (text: string) => parseInline(text).flatMap((run) => [...run.text].filter((char) => char.trim()).map((char) => char + INLINE_MARKS.map((mark) => (run.style[mark] ? "1" : "0")).join(""))).join("");
+
+  it("cuts a pasted row of signs between two of them, never between a backslash and its sign", () => {
+    // A paste puts a backslash before every sign of such a row. The cut stepped back over every mark and backslash
+    // before it, so each part of the row was one character and a slide could end between a backslash and its sign:
+    // 90 of these 216 carousels drew something other than the paste, and making them took 45 s.
+    const changed: string[] = [];
+    let decks = 0;
+    for (const format of FORMATS) {
+      for (const size of [22, 36, 44]) {
+        for (const sign of ["=", "*", "_", "~"]) {
+          for (const lead of ["", "x"]) {
+            for (const count of [1_500, 1_977, 2_400]) {
+              const text = `Řada ${lead}${sign.repeat(count)} konec řady. Další věta.`;
+              const made = createDeck({ text, title: "Noční vlak", subtitle: "", format, size }, measureFor);
+              const bodies = textSlides(made.deck).map((slide) => slide.body);
+              decks += 1;
+              expect(DeckSchema.safeParse(made.deck).success).toBe(true);
+              // What is drawn is what was pasted: every sign once, and no backslash.
+              if ([...bodies, ...made.rest].map((body) => plainText(body)).join("").replace(/\s/g, "") !== text.replace(/\s/g, "")) changed.push(`${format} ${size} px, ${count} of ${lead}${sign}`);
+            }
+          }
+        }
+      }
+    }
+    expect(decks).toBe(216);
+    expect(changed).toEqual([]);
+  });
+
+  it("splits a story with a row of 12,000 pasted signs without delay", () => {
+    const started = performance.now();
+    const made = createDeck({ text: `Čára ${"=".repeat(12_000)} konec.`, title: "Noční vlak", subtitle: "" }, measureFor);
+    // Measured: 14 ms on a busy machine. Cut one character at a time, the row took 9 s.
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(DeckSchema.safeParse(made.deck).success).toBe(true);
+    // With its backslashes the row is 24,000 characters long: twelve full bodies and a rest.
+    expect(textSlides(made.deck).map((slide) => slide.body.length)).toEqual([4, ...Array.from({ length: 12 }, () => 1_982), 223]);
+  });
+
+  it("cuts a row of signs typed in a slide between two marks", () => {
+    // Typed, two signs are one mark and two backslashes one backslash. A cut inside a pair changed what is drawn,
+    // in 20 of these 105 rows.
+    const changed: string[] = [];
+    for (const sign of ["=", "*", "_", "~", "\\"]) {
+      for (let count = 1_990; count <= 2_010; count += 1) {
+        const text = `Řada ${sign.repeat(count)} konec.`;
+        const { bodies } = paginateStory([text], { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS["4:5"]) });
+        expect(Math.max(...bodies.map((body) => body.length))).toBeLessThanOrEqual(MAX_BODY_CHARS);
+        if (bodies.map(styled).join("") !== styled(text)) changed.push(`${count} of ${sign}`);
+      }
+    }
+    expect(changed).toEqual([]);
   });
 });
 

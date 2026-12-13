@@ -298,13 +298,43 @@ const WEAK_BOND_REACH = 0.3;
  */
 const GROUP_MAX = MAX_BODY_CHARS - MARKS_ROOM;
 
+/**
+ * How far a cut steps back to stand before the marks at it. Five styles closed and five opened side by side take
+ * 18 characters.
+ */
+const MARKS_BACK = 18;
+
+/**
+ * Where a part of a long word ends when it starts at `from` and may reach `end`: at `end` or a little before it,
+ * never between the two halves of an emoji, inside a formatting mark or between a backslash and the character it
+ * guards. The cut steps back to stand before the marks at it. A row of marks and backslashes longer than
+ * `MARKS_BACK` is cut inside, between two marks. Stepping back without a limit cut a pasted row of 1,000 equals
+ * signs into parts of one character: the split took seconds and a slide could end between a backslash and its sign.
+ */
+function partEnd(word: string, from: number, end: number): number {
+  const marked = (at: number) => /[\uDC00-\uDFFF]/.test(word[at]) || /[*_~=\\]/.test(word[at - 1]);
+  let at = end;
+  while (at > end - MARKS_BACK && marked(at)) at -= 1;
+  if (!marked(at)) return at;
+  // The row is read as the editor reads it: a backslash takes the character after it, and two equal marks are one
+  // mark. The reading starts where the row starts, or where the part does, which is between two marks as well.
+  const top = /[\uDC00-\uDFFF]/.test(word[end]) ? end - 1 : end;
+  let start = top;
+  while (start > from && /[*_~=\\]/.test(word[start - 1])) start -= 1;
+  for (at = start; at < top; ) {
+    const pair = word[at] === "\\" ? /[*_~=\\]/.test(word[at + 1]) : word[at + 1] === word[at];
+    if (pair && at + 2 > top) break;
+    at += pair ? 2 : 1;
+  }
+  return at;
+}
+
 /** The parts of a word that is longer than a group may be, and the word itself when it is not. */
 function wordParts(word: string): Array<{ from: number; to: number }> {
   const parts: Array<{ from: number; to: number }> = [];
   for (let from = 0; from < word.length; ) {
-    let to = Math.min(word.length, from + GROUP_MAX);
-    // Not between the two halves of an emoji, inside a formatting mark or after a backslash.
-    while (to < word.length && to > from + 1 && (/[\uDC00-\uDFFF]/.test(word[to]) || /[*_~=\\]/.test(word[to - 1]))) to -= 1;
+    const end = from + GROUP_MAX;
+    const to = end < word.length ? partEnd(word, from, end) : word.length;
     parts.push({ from, to });
     from = to;
   }
