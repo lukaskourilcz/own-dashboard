@@ -64,19 +64,27 @@ function length(value: string | null | undefined): { value: number; unit: string
   return number > 0 && Number.isFinite(number) ? { value: number, unit } : null;
 }
 
+/** Pixels in one unit of an absolute length; "" is a plain number or px. Font and page units are not here. */
+const PX_PER_UNIT = new Map<string, number>([["", 1], ["pt", 4 / 3], ["pc", 16], ["in", 96], ["cm", 96 / 2.54], ["mm", 96 / 25.4], ["q", 96 / 101.6]]);
+
 /**
- * The size an SVG draws at, from its root's width, height and viewBox: width over height when both are given in
- * the same unit, otherwise the viewBox's. Many logo files have only a viewBox, which a browser would draw at
- * 300 × 150 or not at all. `viewBox` is what to draw when the file has none. Null when neither tells a size.
+ * The size an SVG draws at, from its root's width, height and viewBox: width over height when both are absolute
+ * lengths or share a unit, otherwise the viewBox's. Many logo files have only a viewBox, which a browser would draw
+ * at 300 × 150 or not at all. `viewBox` is what to draw when the file has none: its width and height in pixels, as
+ * the drawing inside is in pixels, so a file sized in centimetres shows whole. Null when nothing tells a size.
  */
 export function svgBox(attributes: { width?: string | null; height?: string | null; viewBox?: string | null }): { ratio: number; viewBox: string } | null {
   const width = length(attributes.width);
   const height = length(attributes.height);
   const box = attributes.viewBox?.trim().split(/[\s,]+/).map(Number);
   const boxOk = box && box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0;
-  if (width && height && width.unit === height.unit) {
-    return { ratio: width.value / height.value, viewBox: boxOk ? box.join(" ") : `0 0 ${width.value} ${height.value}` };
+  const wide = width && PX_PER_UNIT.get(width.unit);
+  const high = height && PX_PER_UNIT.get(height.unit);
+  if (width && height && wide && high) {
+    const pixels = { width: width.value * wide, height: height.value * high };
+    return { ratio: pixels.width / pixels.height, viewBox: boxOk ? box.join(" ") : `0 0 ${pixels.width} ${pixels.height}` };
   }
+  if (width && height && width.unit === height.unit && boxOk) return { ratio: width.value / height.value, viewBox: box.join(" ") };
   if (boxOk) return { ratio: box[2] / box[3], viewBox: box.join(" ") };
   return null;
 }

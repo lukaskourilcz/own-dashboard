@@ -29,6 +29,20 @@ describe("picture upload helpers", () => {
     expect(svgBox({ width: "2em", height: "40px", viewBox: "0 0 10 20" })?.ratio).toBe(0.5);
   });
 
+  it("draws the whole of an SVG sized in centimetres, millimetres or points that has no viewBox", () => {
+    // Its drawing is in pixels: 10 cm is 378 px, so a viewBox of "0 0 10 5" would show only its corner.
+    const cm = svgBox({ width: "10cm", height: "5cm" })!;
+    expect(cm.ratio).toBeCloseTo(2);
+    expect(cm.viewBox.split(" ").map(Number)).toEqual([0, 0, expect.closeTo(377.95, 2), expect.closeTo(188.98, 2)]);
+    expect(svgBox({ width: "300pt", height: "100pt" })?.viewBox).toBe("0 0 400 133.33333333333331");
+    expect(svgBox({ width: "50mm", height: "2.5cm" })?.ratio).toBeCloseTo(2);
+    expect(svgBox({ width: "1in", height: "48px" })?.ratio).toBe(2);
+    // A size relative to a font or the page tells nothing without a viewBox.
+    expect(svgBox({ width: "2em", height: "1em" })).toBeNull();
+    // With a viewBox the drawing is placed by it, whatever the unit.
+    expect(svgBox({ width: "2em", height: "1em", viewBox: "0 0 40 20" })).toEqual({ ratio: 2, viewBox: "0 0 40 20" });
+  });
+
   it("refuses an SVG that tells no size", () => {
     expect(svgBox({})).toBeNull();
     expect(svgBox({ width: "100%", height: "100%" })).toBeNull();
