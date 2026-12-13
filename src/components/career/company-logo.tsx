@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { companyLogoSources, isPlaceholderFavicon } from "@/lib/jobs/offers";
 import { companyMonogram } from "@/lib/jobs/monogram";
 import type { SavedJobPosition } from "@/lib/types";
@@ -22,7 +22,10 @@ export function CompanyLogo({ name, company_website, logo_url, size = 32, classN
   const sources = companyLogoSources({ company_website, logo_url });
   const [index, setIndex] = useState(0);
   const [shown, setShown] = useState<string | null>(null);
-  const src = sources[index];
+  // The picture is created in the browser only: an image the server sent can finish loading before hydration,
+  // and its load event would never reach the check below.
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
+  const src = hydrated ? sources[index] : undefined;
   const box = size === 24 ? "size-6 text-[10px]" : "size-8 text-xs";
   return (
     <span
@@ -53,3 +56,5 @@ export function CompanyLogo({ name, company_website, logo_url, size = 32, classN
     </span>
   );
 }
+
+const noSubscription = () => () => {};
