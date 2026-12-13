@@ -1,6 +1,12 @@
+// @vitest-environment happy-dom
+import { act, createElement, useMemo, useState, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkDeck } from "@/components/text-carousels/export-dialog";
-import { PHOTO_RETRY_MS, PhotoCache } from "@/components/text-carousels/use-studio-renderer";
+import { checkDeck, ExportDialog } from "@/components/text-carousels/export-dialog";
+import { PhotoDialog } from "@/components/text-carousels/photo-dialog";
+import { PhotoLibrary } from "@/components/text-carousels/photo-library";
+import type { CarouselStore } from "@/components/text-carousels/use-carousel-store";
+import { PHOTO_RETRY_MS, PhotoCache, type StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { archiveName, eachLimited, eitherPhoto, loadPhoto, photoKey, THUMB_WIDTH, type PhotoImage, type PhotoTier } from "@/lib/text-carousels/canvas";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
@@ -8,6 +14,7 @@ import { DEFAULT_DECK_STYLE, type Deck, type Photo, type Slide } from "@/lib/tex
 import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked } from "@/lib/text-carousels/photo-edits";
 
 const t = textCarousels.en;
+const e = t.exporter;
 const BODY = "Vlak zastavil na malé stanici a na peróně stál jen výpravčí s lucernou.";
 const ID = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 
@@ -326,5 +333,313 @@ describe("choosing slides to download", () => {
     expect(holdsEveryVisible(value, new Set())).toBe(false);
     expect(archiveName("Noční vlak", 4, true)).toBe("nocni-vlak.zip");
     expect(archiveName("Noční vlak", 2, false)).toBe("nocni-vlak-2.zip");
+  });
+});
+
+/**
+ * The dialogs in a DOM. Canvases draw nothing here (the drawing context is a stand-in that accepts every call),
+ * so these tests cover what is pressed, shown and handed over, not the pictures.
+ */
+describe("the dialogs in a DOM", () => {
+  let root: Root;
+  let host: HTMLDivElement;
+  /** Names of the files the page offered for download. */
+  let saved: string[];
+  const patched: string[] = [];
+  /** Gives the page's `navigator` the given members for one test. */
+  const browser = (members: Record<string, unknown>) => {
+    for (const [name, value] of Object.entries(members)) {
+      Object.defineProperty(navigator, name, { configurable: true, value });
+      patched.push(name);
+    }
+  };
+
+  /** Lets the component's promises and timers run until `done` holds. */
+  async function until(done: () => boolean) {
+    for (let tries = 0; tries < 400 && !done(); tries += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    expect(done()).toBe(true);
+  }
+  const press = (element: HTMLElement) => act(async () => { element.click(); });
+  const named = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((item) => (item.getAttribute("aria-label") ?? item.textContent ?? "").trim() === name);
+  const button = (scope: ParentNode, name: string) => {
+    const found = named(scope, name);
+    if (!found) throw new Error(`no button named ${name}`);
+    return found;
+  };
+  /** Five slides that are ready to post; the third is hidden. */
+  const story = (change: Partial<Deck> = {}) => {
+    const value = deck(change);
+    value.slides[4] = { ...value.slides[4], body: BODY } as Slide;
+    return value;
+  };
+  /** A photo cache whose photos load only while `online.value` is true; `loads` lists the sizes asked for. */
+  function photoCache(online = { value: true }) {
+    const loads: PhotoTier[] = [];
+    const cache = new PhotoCache(async (_photo, _download, tier) => {
+      loads.push(tier);
+      if (!online.value) throw new Error("offline");
+      return { width: 10, height: 10 } as unknown as PhotoImage;
+    });
+    return { cache, loads, online };
+  }
+  const download = async () => new Blob();
+  /**
+   * The studio's renderer over that cache, as `useStudioRenderer` builds it but with fonts taken as loaded: a new
+   * object whenever a photo arrives or fails, so what is drawn from it follows.
+   */
+  function Studio({ cache, view }: { cache: PhotoCache; view: (renderer: StudioRenderer) => ReactElement }) {
+    const [version, setVersion] = useState(0);
+    const renderer = useMemo<StudioRenderer>(() => {
+      const changed = () => setVersion((value) => value + 1);
+      return {
+        status: "ready",
+        measureFor: metricsMeasureFor,
+        photos: cache.images,
+        thumbs: cache.thumbs,
+        failedPhotos: cache.failed,
+        version,
+        ensure: (list, tier) => cache.ensure(list, download, changed, tier),
+        retry: (list, tier) => cache.retry(list, download, changed, tier),
+        fontsReady: () => true,
+        ensureFonts: async () => undefined,
+      };
+    }, [cache, version]);
+    return view(renderer);
+  }
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    document.documentElement.lang = "en";
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    saved = [];
+    const context = new Proxy({}, { get: () => () => undefined, set: () => true });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback: BlobCallback, type?: string) => callback(new Blob(["obrazek"], { type: type ?? "image/png" })));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    for (const name of patched.splice(0)) delete (navigator as unknown as Record<string, unknown>)[name];
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  describe("ExportDialog", () => {
+    const box = () => document.querySelector<HTMLElement>('[data-testid="carousel-export-dialog"]')!;
+    const summary = () => box().querySelector('[data-testid="carousel-export-summary"]')?.textContent;
+    const alert = () => box().querySelector('[role="alert"]')?.textContent;
+    async function open(value: Deck, initialScope: "all" | "selected" | "current", ticked: string[] = [], cache = photoCache().cache, onOpenChange: (open: boolean) => void = () => undefined) {
+      const selected = new Set(ticked);
+      const view = (renderer: StudioRenderer) => createElement(ExportDialog, { open: true, onOpenChange, deck: value, name: "Noční vlak", activeId: ID(2), selected, renderer, initialScope, onJump: () => undefined, t });
+      await act(async () => { root.render(createElement(Studio, { cache, view })); });
+    }
+
+    it("starts from the ticked slides and lets a small picture change the choice", async () => {
+      await open(story(), "selected", [ID(2), ID(4)]);
+      const scopes = () => [e.all(4), e.selected(2), e.current].map((name) => button(box(), name).getAttribute("aria-pressed"));
+      expect(scopes()).toEqual(["false", "true", "false"]);
+      const thumbs = [...box().querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
+      expect(thumbs.map((item) => item.getAttribute("aria-label"))).toEqual([e.pickSlide(1), e.pickSlide(2), e.pickHidden(3), e.pickSlide(4), e.pickSlide(5)]);
+      expect(thumbs.map((item) => item.getAttribute("aria-pressed"))).toEqual(["false", "true", "false", "true", "false"]);
+      expect(thumbs.map((item) => item.disabled)).toEqual([false, false, true, false, false]);
+      expect(summary()).toBe(e.summary(2, "PNG", "1080 × 1350", true));
+
+      // Ticking by hand leaves no quick button pressed.
+      await press(thumbs[4]);
+      expect(scopes()).toEqual(["false", "false", "false"]);
+      expect(summary()).toBe(e.summary(3, "PNG", "1080 × 1350", true));
+      await press(thumbs[1]);
+      await press(thumbs[3]);
+      expect(summary()).toBe(e.summary(1, "PNG", "1080 × 1350", false));
+      await press(thumbs[4]);
+      expect(box().textContent).toContain(e.nothing);
+
+      await press(button(box(), e.all(4)));
+      expect(thumbs.map((item) => item.getAttribute("aria-pressed"))).toEqual(["true", "true", "false", "true", "true"]);
+      expect(box().textContent).toContain(e.hiddenSkipped(1));
+    });
+
+    it("is one stop for Tab; the arrow keys move between the slides that can be ticked", async () => {
+      await open(story(), "all");
+      const thumbs = [...box().querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
+      const key = (from: HTMLElement, name: string) => act(async () => { from.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })); });
+      expect(thumbs.map((item) => item.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+      await act(async () => { thumbs[1].focus(); });
+      expect(thumbs.map((item) => item.tabIndex)).toEqual([-1, 0, -1, -1, -1]);
+      // The hidden third slide is skipped.
+      await key(thumbs[1], "ArrowRight");
+      expect(document.activeElement).toBe(thumbs[3]);
+      await key(thumbs[3], "End");
+      expect(document.activeElement).toBe(thumbs[4]);
+      await key(thumbs[4], "ArrowRight");
+      expect(document.activeElement).toBe(thumbs[4]);
+      await key(thumbs[4], "Home");
+      expect(document.activeElement).toBe(thumbs[0]);
+    });
+
+    it("stops with the slide numbers when a photo does not load and downloads once it does", async () => {
+      const { cache, loads, online } = photoCache({ value: false });
+      let closed = 0;
+      await open(story({ photo: UPLOAD }), "selected", [ID(2), ID(4)], cache, () => { closed += 1; });
+      expect(box().textContent).toContain(e.checkOk);
+      await press(button(box(), e.download));
+      await until(() => alert() !== undefined);
+      expect(alert()).toBe(e.photosMissing([2, 4]));
+      expect(saved).toEqual([]);
+      expect(closed).toBe(0);
+      // The check now names both slides, so the button warns.
+      expect(box().textContent).toContain(e.checkSlide(2, e.photoFailed));
+      expect(box().textContent).toContain(e.checkSlide(4, e.photoFailed));
+      expect(named(box(), e.download)).toBeUndefined();
+      expect(named(box(), e.downloadAnyway)).toBeDefined();
+
+      // Try again asks for the photo at once, also within the half minute a failed photo is left alone.
+      await press(button(box(), e.tryAgain));
+      await until(() => loads.length === 2 && alert() !== undefined);
+      expect(saved).toEqual([]);
+      // "Download anyway" does not get past a missing photo either.
+      await press(button(box(), e.downloadAnyway));
+      await until(() => loads.length === 3 && alert() !== undefined);
+      expect(saved).toEqual([]);
+
+      online.value = true;
+      await press(button(box(), e.tryAgain));
+      await until(() => saved.length === 1);
+      expect(saved).toEqual(["nocni-vlak-2.zip"]);
+      expect(loads).toEqual(["full", "full", "full", "full"]);
+      expect(closed).toBe(1);
+    });
+
+    it("names the whole carousel's ZIP after it and gives one slide as a picture", async () => {
+      await open(story(), "all");
+      await press(button(box(), e.download));
+      await until(() => saved.length === 1);
+      await press(button(box(), e.current));
+      await press(button(box(), e.download));
+      await until(() => saved.length === 2);
+      expect(saved).toEqual(["nocni-vlak.zip", "nocni-vlak-02.png"]);
+    });
+
+    it("hands the clipboard a promise inside the click and shares on a second press", async () => {
+      const written: unknown[] = [];
+      const shared: File[][] = [];
+      class Item {
+        constructor(readonly parts: Record<string, unknown>) {}
+      }
+      vi.stubGlobal("ClipboardItem", Item);
+      browser({
+        clipboard: { write: async (items: Item[]) => { written.push(items[0].parts["image/png"]); await items[0].parts["image/png"]; } },
+        canShare: () => true,
+        share: async (data: { files: File[] }) => { shared.push(data.files); },
+      });
+      await open(story(), "current");
+
+      const copy = button(box(), e.copy);
+      act(() => { copy.click(); });
+      // Still inside the click, before any slide is drawn.
+      expect(written).toHaveLength(1);
+      expect(written[0]).toBeInstanceOf(Promise);
+      await until(() => box().textContent!.includes(e.copied));
+      expect(await written[0]).toBeInstanceOf(Blob);
+
+      await press(button(box(), e.all(4)));
+      await press(button(box(), e.share));
+      await until(() => named(box(), e.shareReady(4)) !== undefined);
+      // Drawing alone shares nothing; the button that does has the focus.
+      expect(shared).toEqual([]);
+      const ready = button(box(), e.shareReady(4));
+      expect(document.activeElement).toBe(ready);
+      expect(box().textContent).toContain(e.shareHelp);
+      act(() => { ready.click(); });
+      expect(shared).toHaveLength(1);
+      expect(shared[0].map((file) => file.name)).toEqual(["nocni-vlak-01.png", "nocni-vlak-02.png", "nocni-vlak-03.png", "nocni-vlak-04.png"]);
+
+      // Another choice withdraws the pictures drawn for the old one.
+      await press(button(box(), e.current));
+      expect(named(box(), e.shareReady(4))).toBeUndefined();
+      expect(named(box(), e.share)).toBeDefined();
+    });
+  });
+
+  describe("PhotoDialog", () => {
+    it("uploads three files at a time, counts them and stays open meanwhile", async () => {
+      vi.stubGlobal("createImageBitmap", async () => ({ width: 100, height: 80, close: () => undefined }));
+      const p = t.photo;
+      let running = 0;
+      let most = 0;
+      let calls = 0;
+      const release: Array<() => void> = [];
+      const store = {
+        upload: async (): Promise<Photo> => {
+          calls += 1;
+          const call = calls;
+          running += 1;
+          most = Math.max(most, running);
+          await new Promise<void>((resolve) => { release.push(resolve); });
+          running -= 1;
+          if (call === 4) throw new Error("upload-failed");
+          return { kind: "upload", path: `${ID(7)}/${ID(8)}/00000000-0000-4000-8000-00000000001${call}.jpg`, focus: { x: 0.5, y: 0.5 } };
+        },
+      } as unknown as CarouselStore;
+      const added: Photo[][] = [];
+      let closed = 0;
+      await act(async () => {
+        root.render(createElement(PhotoDialog, { open: true, onOpenChange: () => { closed += 1; }, onAdd: (photos: Photo[]) => { added.push(photos); }, store, carouselId: ID(8), added: new Set<string>() }));
+      });
+      const box = () => document.querySelector<HTMLElement>('[data-testid="carousel-photo-dialog"]')!;
+      const input = box().querySelector<HTMLInputElement>('input[type="file"]')!;
+      Object.defineProperty(input, "files", { configurable: true, value: Array.from({ length: 7 }, (_, index) => new File(["fotka"], `les-${index}.jpg`, { type: "image/jpeg" })) });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+      await until(() => release.length === 3);
+      expect(button(box(), p.uploadingCount(0, 7)).disabled).toBe(true);
+      expect(button(box(), p.done).disabled).toBe(true);
+      expect(box().querySelector('[role="status"]')).toBeNull();
+
+      // Neither Escape nor the close button ends the dialog while files are on their way.
+      await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await press(button(box(), "Close"));
+      expect(closed).toBe(0);
+
+      for (let sent = 0; sent < 7; sent += 1) {
+        await until(() => release.length > sent);
+        await act(async () => { release[sent](); });
+        if (sent === 1) await until(() => named(box(), p.uploadingCount(2, 7)) !== undefined);
+      }
+      await until(() => added.length === 1);
+      expect(most).toBe(3);
+      // The photos join together, in the order the files were picked; the fourth file failed.
+      expect(added[0].map((photo) => (photo.kind === "upload" ? photo.path.slice(-6) : ""))).toEqual(["11.jpg", "12.jpg", "13.jpg", "15.jpg", "16.jpg", "17.jpg"]);
+      expect(box().querySelector('[role="status"]')!.textContent).toBe(p.uploadedCount(6));
+      expect(box().querySelector('[role="alert"]')!.textContent).toBe(p.uploadSomeFailed(1));
+      expect(button(box(), p.upload).disabled).toBe(false);
+      await press(button(box(), p.done));
+      expect(closed).toBe(1);
+    });
+  });
+
+  describe("PhotoLibrary", () => {
+    it("asks for small copies of the carousel's photos and loads a failed slide photo again on Try again", async () => {
+      const { cache, loads, online } = photoCache({ value: false });
+      const value = story({ photo: UPLOAD, library: [UPLOAD, PEXELS] });
+      await cache.ensure([UPLOAD], download, () => undefined);
+      expect(cache.failed.has(photoKey(UPLOAD))).toBe(true);
+      online.value = true;
+      const view = (renderer: StudioRenderer) => createElement(PhotoLibrary, { deck: value, slide: value.slides[1], selected: [], onChange: () => undefined, onUploaded: () => undefined, store: {} as CarouselStore, renderer, carouselId: ID(8), t });
+      await act(async () => { root.render(createElement(Studio, { cache, view })); });
+      // The tiles want small copies; the photo that just failed is left alone.
+      await until(() => cache.thumbs.size === 1);
+      expect(loads).toEqual(["full", "thumb"]);
+      expect(host.querySelector('[role="alert"]')!.textContent).toBe(t.photo.loadFailed);
+      await press(button(host, t.photo.tryAgain));
+      await until(() => cache.images.size === 1);
+      expect(loads).toEqual(["full", "thumb", "full"]);
+      expect(cache.failed.size).toBe(0);
+      // The photo is there, so the alert and its button are gone.
+      await until(() => host.querySelector('[role="alert"]') === null);
+      expect(named(host, t.photo.tryAgain)).toBeUndefined();
+    });
   });
 });
