@@ -152,6 +152,12 @@ describe("tidying pasted text", () => {
     // A file name and an address keep their "x".
     const names = "Fotka foto_1920x1080.jpg je na example.com/1920x1080.jpg, mapa-10x15.png a plakat.50x70.pdf.";
     expect(tidyParagraph(names)).toBe(names);
+    // Two formats joined by a slash and a dimension inside underlining or bold are no file names.
+    expect(tidyParagraph("Fotky 10x15/13x18 cm a __1920x1080__.")).toBe("Fotky 10 × 15/13 × 18 cm a __1920 × 1080__.");
+    expect(tidyParagraph("Rozlišení **1920x1080**, ==800x600== a 1920x1080/60 Hz.")).toBe("Rozlišení **1920 × 1080**, ==800 × 600== a 1920 × 1080/60 Hz.");
+    // A slash next to a letter, a backslash and an underscore inside the word still mark a name or an address.
+    const paths = "Složka obrazky/10x15, adresa example.com/1920x1080, disk C:\\foto\\10x15, (foto_10x15.jpg) a „mapa_10x15.png“.";
+    expect(tidyParagraph(paths)).toBe(paths);
     // "Times" also before a closing quotation mark and a colon, and on both ends of a range.
     expect(tidyParagraph("Cvičím 2x-3x týdně.")).toBe("Cvičím 2×-3× týdně.");
     expect(tidyParagraph("„Byl jsem tam 3x“ řekl.")).toBe("„Byl jsem tam 3×“ řekl.");
