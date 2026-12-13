@@ -391,6 +391,19 @@ describe("reading pasted lines", () => {
     expect(leadingTitle(`Proč 5 * 3 není 3x víc\n\n${body}`)?.title).toBe("Proč 5 * 3 není 3× víc");
     expect(leadingTitle(`# Vlak "Jizera" - noční spoj\n\n${body}`)?.title).toBe("Vlak „Jizera“ – noční spoj");
     expect(leadingTitle(`Noční vlak\n_Příběh jedné cesty_\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
+    // A title drops the full stop of a sentence and keeps the one that belongs to an abbreviation.
+    for (const [heading, title] of [
+      ["# Co je s. r. o.", "Co je s. r. o."],
+      ["# Co je s.r.o.", "Co je s. r. o."],
+      ["# Firma a. s.", "Firma a. s."],
+      ["# Hory, lesy atd.", "Hory, lesy atd."],
+      ["# Konec.", "Konec"],
+      ["# Pozor!", "Pozor"],
+      ["# Plán B.", "Plán B"],
+      ["# Rok 1989.", "Rok 1989"],
+    ]) {
+      expect(leadingTitle(`${heading}\n\n${body}`)?.title, heading).toBe(title);
+    }
     // A line without a letter or a digit names nothing, heading or not.
     for (const marks of ["# !!!", "?", "?!", "→ → →", "(…)"]) expect(leadingTitle(`${marks}\n\n${body}`), marks).toBeNull();
     expect(leadingTitle(`2024\n\n${body}`)?.title).toBe("2024");

@@ -449,10 +449,13 @@ function titleText(line: string): { text: string; marked: boolean } | null {
 
 /**
  * The cover shows plain text. The title gets the same cleanup as a paragraph, loses the marks that would format
- * it and keeps the ones that are text ("5 * 3"). A full stop or an exclamation mark at its end goes.
+ * it and keeps the ones that are text ("5 * 3"). A full stop or an exclamation mark at its end goes, unless the
+ * stop belongs to an abbreviation.
  */
 function coverText(text: string): string {
-  return plainText(escapeStrayMarks(tidyParagraph(markdownInline(text)))).replace(/[.!]+$/u, "").trim();
+  const plain = plainText(escapeStrayMarks(tidyParagraph(markdownInline(text)))).trim();
+  // The full stop of an abbreviation belongs to it: "s. r. o.", "atd.".
+  return /(?:^|\s)(?:\p{Ll}\. \p{Ll}|atd|apod|atp|aj)\.$/u.test(plain) ? plain : plain.replace(/[.!]+$/u, "").trim();
 }
 
 /**
