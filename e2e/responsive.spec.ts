@@ -43,14 +43,21 @@ test.describe("responsive chrome", () => {
     await expect(page.locator("header").getByRole("heading", { level: 1, name: "Opportunities" })).toBeVisible();
   });
 
-  test("mobile Career opens readable job details without page overflow", async ({ page }, testInfo) => {
+  test("mobile Dev jobs reads without page overflow and opens job board details", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile", "mobile-only assertion");
     await gotoPreview(page);
     await page.getByRole("button", { name: "More", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "All areas" });
-    await dialog.getByRole("button", { name: "Career", exact: true }).click();
-    await expect(page.locator("header").getByRole("heading", { level: 1, name: "Career" })).toBeVisible();
-    await page.getByRole("button", { name: "Check for new offers", exact: true }).click();
+    await expect(dialog.getByText("Career", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Dev jobs", exact: true }).click();
+    await expect(page.locator("header").getByRole("heading", { level: 1, name: "Dev jobs" })).toBeVisible();
+    const main = page.locator("#main-content");
+    // Every row action is a 44 px target and the offers never widen the page.
+    const markApplied = main.getByRole("button", { name: /^Mark as applied: / }).first();
+    expect((await markApplied.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.body.scrollWidth - document.body.clientWidth)).toBeLessThanOrEqual(1);
+    await main.getByRole("button", { name: "Find offers: research, job boards, companies", exact: true }).click();
+    await main.getByRole("tab", { name: "Job boards", exact: true }).click();
     const overflow = await page.evaluate(
       () => document.body.scrollWidth - document.body.clientWidth,
     );

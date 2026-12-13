@@ -10,8 +10,8 @@ const TABS = [
   "Competition",
   "Opportunities",
   "Clients",
-  "Career",
   "Invoices",
+  "Dev jobs",
   "Money overview",
   "Accounts",
   "Transactions",
@@ -242,17 +242,17 @@ test.describe("dashboard sections", () => {
     const sidebar = page.locator("aside");
     await sidebar.getByRole("button", { name: "Settings" }).click();
 
-    await page.getByRole("switch", { name: "Career", exact: true }).click();
+    await page.getByRole("switch", { name: "Dev jobs", exact: true }).click();
     await page.getByRole("switch", { name: "Communication", exact: true }).click();
     await expect(
-      sidebar.getByRole("button", { name: "Career", exact: true }),
+      sidebar.getByRole("button", { name: "Dev jobs", exact: true }),
     ).toHaveCount(0);
 
     // Re-enter the deterministic preview as a real refresh would re-enter the
     // authenticated catch-all route. The client cache must survive the page.
     await page.goto("/dev-preview");
     await expect(
-      page.locator("aside").getByRole("button", { name: "Career", exact: true }),
+      page.locator("aside").getByRole("button", { name: "Dev jobs", exact: true }),
     ).toHaveCount(0);
     await page
       .locator("aside")
@@ -307,16 +307,22 @@ test.describe("dashboard sections", () => {
     ).toBeLessThan(2);
   });
 
-  test("Career exposes job details and writing tools", async ({ page }, testInfo) => {
+  test("Dev jobs keeps the job boards, companies and letters under More", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === "mobile", "covered once on desktop");
     await gotoPreview(page);
-    const sidebar = page.locator("aside nav");
-    await sidebar.getByRole("button", { name: "Career" }).click();
-    await page.getByRole("button", { name: "Check for new offers", exact: true }).click();
+    const sidebar = page.locator("aside");
+    // Career is its own group after Work and holds Dev jobs.
+    const careerHeading = sidebar.getByText("Career", { exact: true });
+    await expect(careerHeading).toBeVisible();
+    expect((await sidebar.getByText("Work", { exact: true }).boundingBox())!.y).toBeLessThan((await careerHeading.boundingBox())!.y);
+    await sidebar.locator("nav").getByRole("button", { name: "Dev jobs", exact: true }).click();
+    const main = page.locator("#main-content");
+    await expect(main.getByRole("button", { name: "Letters and documents", exact: true })).toBeVisible();
+    await main.getByRole("button", { name: "Find offers: research, job boards, companies", exact: true }).click();
+    await expect(main.getByRole("tab", { name: "Companies", exact: true })).toBeVisible();
+    await main.getByRole("tab", { name: "Job boards", exact: true }).click();
     await expect(page.getByRole("button", { name: "Senior Frontend Engineer (React)", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Senior Frontend Engineer (React)", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Documents", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Career links", exact: true })).toBeVisible();
     await page.getByLabel("Sort").click();
     await page.getByRole("option", { name: "Remote first" }).click();
     await page.getByLabel("Sort").click();
