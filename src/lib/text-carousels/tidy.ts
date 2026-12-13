@@ -5,6 +5,8 @@
  * changes the words; a paragraph that is already clean comes back as it was.
  */
 
+import { plainText } from "./inline";
+
 /**
  * Characters that take no room and only confuse measuring: the soft hyphen, zero-width spaces and joiners between
  * words (U+034F, U+180E, U+200B, U+200C, U+2060 to U+2064, U+FEFF) and direction marks (U+061C, U+200E, U+200F,
@@ -404,24 +406,72 @@ export function isThread(lines: string[]): boolean {
 }
 
 const TITLE_MAX = 60;
+/** A first line with no blank line after it is believed as a title only when it is this short. */
+const TITLE_BARE_MAX = 45;
+/** A line that opens with a quotation mark or a dash is speech. */
+const SPEECH_START = /^["'„“‚«–—-]/u;
+/** "Petr: Ahoj": the speaker of a line in a chat. */
+const SPEAKER = /^\p{Lu}\p{L}{1,15}: \S/u;
+
+/** The text of a line that may be a title or a subtitle: short, no sentence, no speech, no list item. */
+function titleText(line: string): { text: string; marked: boolean } | null {
+  const heading = HEADING.exec(line);
+  const bold = heading ? null : boldLineHeading(line);
+  const text = (heading ? heading[1] : (bold ?? line)).replace(/^\*\*(.+)\*\*$/u, "$1").trim();
+  if (!text || text.length > TITLE_MAX) return null;
+  const marked = heading !== null || bold !== null;
+  if (!marked && (/[.,;:…]$/u.test(text) || SPEECH_START.test(text) || classifyLine(line).kind !== "text" || threadPart(line))) return null;
+  return { text, marked };
+}
 
 /**
- * A first line that reads as a title: short, without a full stop at its end, set apart by a blank line or written
- * as a Markdown heading, and followed by a much longer text. Returns the title and the text without it.
+ * The cover shows plain text. The title gets the same cleanup as a paragraph, loses the marks that would format
+ * it and keeps the ones that are text ("5 * 3"). A full stop or an exclamation mark at its end goes.
  */
-export function leadingTitle(raw: string): { title: string; rest: string } | null {
-  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
-  const at = lines.findIndex((line) => plainSpaces(line).trim());
+function coverText(text: string): string {
+  return plainText(escapeStrayMarks(tidyParagraph(markdownInline(text)))).replace(/[.!]+$/u, "").trim();
+}
+
+/**
+ * A first line that reads as a title: short, without a full stop at its end, no speech, and followed by a much
+ * longer text. It is set apart by a blank line (a line of spacer characters counts as one), written as a Markdown
+ * heading, or it stands right above a line at least twice its length. A second short line before the blank line
+ * is the subtitle. A short first paragraph followed by another short one is a run of opening lines and no title.
+ * Returns the title, the subtitle if there is one, and the text without them.
+ */
+export function leadingTitle(raw: string): { title: string; rest: string; subtitle?: string } | null {
+  const lines = cleanLines(raw);
+  const at = lines.findIndex(Boolean);
   if (at < 0) return null;
-  const first = plainSpaces(lines[at]).trim();
-  const heading = HEADING.exec(first);
-  const text = (heading ? heading[1] : boldLineHeading(first) ?? first).replace(/^\*\*(.+)\*\*$/u, "$1").trim();
-  const rest = lines.slice(at + 1).join("\n");
-  const body = plainSpaces(rest).trim();
-  if (!text || text.length > TITLE_MAX || body.length < Math.max(80, text.length * 2)) return null;
-  if (!heading && !boldLineHeading(first)) {
-    const setApart = !plainSpaces(lines[at + 1] ?? "").trim();
-    if (!setApart || /[.,;:…]$/u.test(text) || classifyLine(first).kind !== "text" || threadPart(first)) return null;
+  const title = titleText(lines[at]);
+  if (!title) return null;
+  const second = lines[at + 1] ?? "";
+  // The first paragraph from a line on: its lines up to the next blank one.
+  const paragraphFrom = (index: number) => {
+    const from = lines.findIndex((line, position) => position >= index && line !== "");
+    const to = from < 0 ? -1 : lines.findIndex((line, position) => position > from && line === "");
+    return from < 0 ? [] : lines.slice(from, to < 0 ? undefined : to);
+  };
+  let skip = 1;
+  let subtitle: string | undefined;
+  if (second) {
+    const below = titleText(second);
+    const chat = SPEAKER.test(lines[at]) && SPEAKER.test(second);
+    if (below && !chat && lines[at + 2] === "" && (paragraphFrom(at + 2)[0]?.length ?? 0) >= 2 * title.text.length) {
+      // Two short lines and then a blank one: a title and its subtitle.
+      subtitle = coverText(below.text);
+      skip = 2;
+    } else if (!title.marked) {
+      // No blank line: a short line right above a long one.
+      if (chat || title.text.length >= TITLE_BARE_MAX || /[!?]$/u.test(title.text) || second.length < 2 * title.text.length) return null;
+    }
   }
-  return { title: text.replace(/[.!]+$/u, "").trim(), rest: rest.replace(/^\n+/u, "") };
+  const rest = lines.slice(at + skip).join("\n").replace(/^\n+/u, "");
+  if (rest.trim().length < Math.max(80, title.text.length * 2)) return null;
+  // "Nikdy jsem nevěřil na náhody", a blank line, "Až do toho dne": the first of several one-line paragraphs.
+  const next = paragraphFrom(at + skip);
+  if (!title.marked && (second === "" || subtitle !== undefined) && next.length === 1 && next[0].length <= TITLE_MAX) return null;
+  const shown = coverText(title.text);
+  if (!shown) return null;
+  return { title: shown, ...(subtitle ? { subtitle } : {}), rest };
 }

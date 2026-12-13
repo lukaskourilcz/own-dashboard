@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SLIDE_BREAK, bodyParagraphs, joinWrapped, normalizeStoryText, storyShape } from "@/lib/text-carousels/normalize";
 import { hasFormatting, plainText } from "@/lib/text-carousels/inline";
-import { cleanLines, escapeStrayMarks, markdownInline, plainSpaces, tidyParagraph } from "@/lib/text-carousels/tidy";
+import { cleanLines, escapeStrayMarks, leadingTitle, markdownInline, plainSpaces, tidyParagraph } from "@/lib/text-carousels/tidy";
 
 // Neutral synthetic Czech texts in the shapes a paste arrives in: typed, copied from a page, an e-mail, a chat,
 // a poem, a list, Markdown, an Instagram caption with spacer lines.
@@ -655,5 +655,34 @@ describe("a paste with every kind of dirt in it", () => {
     expect(Array.from(paragraphs[6]).map((char) => char.codePointAt(0))).toEqual(expect.arrayContaining([0x200d, 0xfe0f, 0x1f3fd]));
     expect(normalizeStoryText(shape("spaces-before-punct"))).toEqual(["Šli jsme ven, ale pršelo. Tak jsme se vrátili! A co teď? Nic."]);
     expect(normalizeStoryText(shape("english-closing-quote"))[0].startsWith("„Ahoj,“ řekl Petr.")).toBe(true);
+  });
+});
+
+describe("the title above a paste", () => {
+  const cabin = read("paste-cabin.txt");
+  const [title, ...story] = cabin.split("\n\n");
+
+  it("is found above the cabin story at every wrap width, with and without blank lines", () => {
+    const missed = WIDTHS.filter((column) => leadingTitle(wrapAt(cabin, column))?.title !== title);
+    // Without a blank line the title is the short line above a line twice its length: from 38 columns on.
+    const missedDense = WIDTHS.filter((column) => leadingTitle(wrapAt(cabin, column).replace(/\n\n/g, "\n"))?.title !== title);
+    expect({ missed, missedDense }).toEqual({ missed: [], missedDense: [30, 32, 34, 36] });
+    // What is left reads as the three paragraphs of the story.
+    const wrong = WIDTHS.filter((column) => JSON.stringify(normalizeStoryText(leadingTitle(wrapAt(cabin, column))?.rest ?? "")) !== JSON.stringify(story));
+    expect(wrong).toEqual([]);
+  });
+
+  it("is not taken from a story, a poem, a chat, a list or a run of opening lines", () => {
+    for (const name of ["hike-story", "trip-numbers", "paste-bakery", "paste-poem", "paste-chat", "paste-chat-punctuated", "paste-list"]) expect(leadingTitle(read(`${name}.txt`)), name).toBeNull();
+    for (const name of ["short-punchy-lines", "message-signoff", "typed-dialogue-short", "poem-4-lines", "poem-3-lines", "email-short-paras-wrapped", "wrapped-colon-list", "ig-spacer-lines"]) expect(leadingTitle(shape(name)), name).toBeNull();
+    for (const [name, lines] of Object.entries(TYPED_LINES)) expect(leadingTitle(lines.join("\n")), name).toBeNull();
+    for (const name of ["thread", "threadWithTotal", "slideLabels", "rules", "starList", "speech", "table", "numbered", "quote"] as const) expect(leadingTitle(MARKED[name]), name).toBeNull();
+  });
+
+  it("is the heading of a Markdown text and of a wrapped page", () => {
+    expect(leadingTitle(read("paste-markdown.txt"))?.title).toBe("Jak upéct chleba doma");
+    expect(leadingTitle(shape("title-then-wrapped"))?.title).toBe("Noc na horské chatě");
+    expect(leadingTitle(shape("wrapped-heading-inside"))?.title).toBe("Jak to začalo");
+    expect(leadingTitle(MARKED.capitals)?.title).toBe("JAK TO ZAČALO");
   });
 });

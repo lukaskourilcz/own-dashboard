@@ -310,10 +310,62 @@ describe("reading pasted lines", () => {
     expect(leadingTitle(`Noční vlak\n\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
     expect(leadingTitle(`# Noční vlak\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
     expect(leadingTitle(`**Noční vlak**\n\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
-    // A first sentence, a first line without a blank line after it, and a short text have no title.
+    // A first sentence, a list item and a short text have no title.
     expect(leadingTitle(`Vlak zastavil.\n\n${body}`)).toBeNull();
-    expect(leadingTitle(`Noční vlak\n${body}`)).toBeNull();
     expect(leadingTitle("Noční vlak\n\nKrátce.")).toBeNull();
     expect(leadingTitle(`- první bod\n\n${body}`)).toBeNull();
+    // Capitals, a question, a line break of Windows and a byte order mark are fine.
+    expect(leadingTitle(`NOČNÍ VLAK\n\n${body}`)).toEqual({ title: "NOČNÍ VLAK", rest: body });
+    expect(leadingTitle(`Kam jede noční vlak?\n\n${body}`)).toEqual({ title: "Kam jede noční vlak?", rest: body });
+    expect(leadingTitle(`\ufeffNoční vlak\r\n\r\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+  });
+
+  it("finds a title that has no blank line after it", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    expect(leadingTitle(`Noční vlak\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    // On top of a wrapped page the title is the short line above the first full one.
+    const page = "Noc na horské chatě\nPřijeli jsme pozdě večer a v oknech se už nesvítilo. Klíč ležel pod\nrohožkou, jak bylo domluveno, a v kamnech byla připravená tříska.";
+    expect(leadingTitle(page)).toEqual({ title: "Noc na horské chatě", rest: page.slice(page.indexOf("\n") + 1) });
+    // The next line has to be twice as long, and the first one short and no question or call.
+    expect(leadingTitle("Nad řekou se zvedá pára\na v rákosí spí vítr\nlabutě plují k jezu\nkde se voda láme a pěna stoupá vzhůru k nebi nad jezem")).toBeNull();
+    expect(leadingTitle(`Tohle je první řádek, který je na titulek moc dlouhý\n${body} ${body}`)).toBeNull();
+    expect(leadingTitle(`Kam jede noční vlak?\n${body}`)).toBeNull();
+    expect(leadingTitle(`Petr: Ahoj\nJana: Ahoj, kdy zítra vyrážíme na ten výlet k přehradě, o kterém jsme mluvili minulý týden?`)).toBeNull();
+  });
+
+  it("takes a line of spacer characters for a blank line", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    expect(leadingTitle(`Noční vlak\n\u2800\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    expect(leadingTitle(`Noční vlak\n\u200b\u3164\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+  });
+
+  it("returns a second short line as the subtitle", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    expect(leadingTitle(`Noční vlak\nPříběh jedné cesty\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
+    expect(leadingTitle(`# Noční vlak\n## Příběh jedné cesty\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
+    // Two lines of a poem or of a chat are no title and subtitle.
+    expect(leadingTitle("Nad řekou se zvedá pára\na v rákosí spí vítr\n\nlabutě plují k jezu\nkde se voda láme\n\nNa břehu stojí vrba s větvemi až k hladině")).toBeNull();
+    expect(leadingTitle(`Petr: Ahoj\nJana: Čau\n\n${body}`)).toBeNull();
+  });
+
+  it("gives the cover plain text in Czech typography", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    // Marks that would format the title go, a star that is text stays.
+    expect(leadingTitle(`# Noční *vlak* do **hor**\n\n${body}`)?.title).toBe("Noční vlak do hor");
+    expect(leadingTitle(`Proč 5 * 3 není 3x víc\n\n${body}`)?.title).toBe("Proč 5 * 3 není 3× víc");
+    expect(leadingTitle(`# Vlak "Jizera" - noční spoj\n\n${body}`)?.title).toBe("Vlak „Jizera“ – noční spoj");
+    expect(leadingTitle(`Noční vlak\n_Příběh jedné cesty_\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
+    // A heading with nothing left to show is no title.
+    expect(leadingTitle(`# !!!\n\n${body}`)).toBeNull();
+  });
+
+  it("leaves speech and a run of opening lines in the story", () => {
+    const body = "Stál jsem na nástupišti a čekal na vlak, který měl zpoždění. Lidé kolem mě se dívali na hodiny a nikdo nic neříkal.";
+    // The first of several one-line paragraphs is an opening line, not a title.
+    expect(leadingTitle(`Nikdy jsem nevěřil na náhody\n\nAž do toho dne\n\n${body}\n\nA pak přišla ona`)).toBeNull();
+    for (const speech of ["„Jdeš už?“", '"Jdeš už?"', "– Jdeš už", "— Jdeš už", "- Jdeš už", "'Jdeš už'"]) expect(leadingTitle(`${speech}\n\n${body}`), speech).toBeNull();
+    // A heading is a title whatever follows it.
+    expect(leadingTitle(`# Noční vlak\n\nAž do toho dne\n\n${body}`)).toEqual({ title: "Noční vlak", rest: `Až do toho dne\n\n${body}` });
+    expect(leadingTitle(`Ahoj Jano,\n\n${body}`)).toBeNull();
   });
 });
