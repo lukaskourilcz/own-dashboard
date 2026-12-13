@@ -337,8 +337,11 @@ export type LineKind =
 const RULE = /^(?:-{3,}|\*{3,}|_{3,}|={3,}|~{3,}|—+|–{2,}|[•·]{3,}|(?:[-*_•·] ){2,}[-*_•·])$/u;
 /** A code fence: a row of ticks with no tick after it, or of tildes with no tilde after it. "```kód``` a text" is a line of text. */
 const FENCE = /^(?:`{3,}[^`]*|~{3,}[^~]*)$/u;
-/** "Slide 3: text", "Snímek č. 4 –", "SLIDE 2". A separator or the end of the line follows the number, so "Snímek 5 byl rozmazaný" is text. */
-const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}(?:\s*[:.)–—-]\s*(.*)|\s*)$/iu;
+/**
+ * "Slide 3: text", "Snímek č. 4 –", "SLIDE 2". A separator or the end of the line follows the number, so "Snímek 5
+ * byl rozmazaný" is text. The separator, the space after it and the text come back as groups 1 to 3.
+ */
+const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}(?:\s*([:.)–—-])(\s*)(.*)|\s*)$/iu;
 /** A page counter alone on its line: "3/7". */
 const PAGE_COUNT = /^(\d{1,2})\s?\/\s?(\d{1,2})$/u;
 const HEADING = /^#{1,6}\s+(.+?)\s*#*$/u;
@@ -367,7 +370,9 @@ export function classifyLine(raw: string): LineKind {
   const count = PAGE_COUNT.exec(line);
   if (RULE.test(line) || (count && Number(count[1]) >= 1 && Number(count[1]) <= Number(count[2]))) return { kind: "break", text: "" };
   const label = SLIDE_LABEL.exec(line);
-  if (label) return { kind: "break", text: (label[1] ?? "").trim() };
+  // "Slide 12-15 ukazuje" holds a range and "Snímek 5. byl" an ordinal: both are sentences.
+  const sentence = label && ((/[–—-]/u.test(label[1] ?? "") && label[2] === "" && /^\d/u.test(label[3])) || (label[1] === "." && /^\p{Ll}/u.test(label[3])));
+  if (label && !sentence) return { kind: "break", text: (label[3] ?? "").trim() };
   const heading = HEADING.exec(line);
   if (heading) return { kind: "heading", text: heading[1].replace(/^\*\*(.+)\*\*$/u, "$1").trim() };
   const row = TABLE_ROW.exec(line);

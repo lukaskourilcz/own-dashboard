@@ -655,6 +655,12 @@ describe("reading what a line is", () => {
     ]);
     // A sentence that only starts like a label keeps its words.
     expect(normalizeStoryText("Snímek 5 byl rozmazaný a šestý taky.\nSlide 10 ukazuje graf prodejů.")).toEqual(["Snímek 5 byl rozmazaný a šestý taky.", "Slide 10 ukazuje graf prodejů."]);
+    // So does a range of slides and a slide named by its ordinal.
+    expect(normalizeStoryText("Slide 12-15 ukazuje grafy prodejů.")).toEqual(["Slide 12-15 ukazuje grafy prodejů."]);
+    expect(normalizeStoryText("První věta.\nSnímek 5. byl nejlepší ze všech.")).toEqual(["První věta.", "Snímek 5. byl nejlepší ze všech."]);
+    // A label may have a title in lower case or one that starts with a number.
+    expect(normalizeStoryText("Slide 3 - úvod do tématu\nText.")).toEqual(["úvod do tématu", "Text."]);
+    expect(normalizeStoryText("Úvod.\nSlide 3 – 5 tipů na výlet\nText.")).toEqual(["Úvod.", SLIDE_BREAK, "5 tipů na výlet", "Text."]);
   });
 
   it("starts a slide at each part of a numbered thread and drops the counters", () => {

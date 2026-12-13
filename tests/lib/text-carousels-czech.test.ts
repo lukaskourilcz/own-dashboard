@@ -274,6 +274,8 @@ describe("reading pasted lines", () => {
     const sentences = [
       "Snímek 5 byl rozmazaný a šestý taky.",
       "Slide 10 ukazuje graf prodejů.",
+      "Slide 12-15 ukazuje grafy prodejů.",
+      "Snímek 5. byl nejlepší ze všech.",
       "13. 12. 2026 jsme odjeli na hory.",
       "5. května jsme se vrátili.",
       "1. 1. začíná nový rok.",
@@ -287,6 +289,12 @@ describe("reading pasted lines", () => {
     expect(classifyLine("5. květnatá louka")).toEqual({ kind: "item", text: "5. květnatá louka" });
     expect(classifyLine("- 500 g hladké mouky")).toEqual({ kind: "item", text: "• 500 g hladké mouky" });
     expect(classifyLine("Snímek 5: Rozmazaný")).toEqual({ kind: "break", text: "Rozmazaný" });
+    // A dash with a space after it and a full stop before a capital or at the end still close a label.
+    expect(classifyLine("Slide 3 - úvod do tématu")).toEqual({ kind: "break", text: "úvod do tématu" });
+    expect(classifyLine("Slide 3 – 5 tipů na výlet")).toEqual({ kind: "break", text: "5 tipů na výlet" });
+    expect(classifyLine("Snímek 5. Úvod")).toEqual({ kind: "break", text: "Úvod" });
+    expect(classifyLine("Slide 4) Závěr")).toEqual({ kind: "break", text: "Závěr" });
+    expect(classifyLine("Slide 7.")).toEqual({ kind: "break", text: "" });
   });
 
   it("turns the rows of a table into lines and drops the rule under its head", () => {
