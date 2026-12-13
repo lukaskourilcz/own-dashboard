@@ -647,6 +647,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
 
   /** The dialog that splits the text again, open on a number of text slides or on automatic (null). */
   const [resplitting, setResplitting] = useState<{ slides: number | null } | null>(null);
+  /** Nothing to split: the slide font is still loading or no text slide has text. Both buttons that open the dialog are off then. */
+  const nothingToSplit = !canMeasure || !deck.slides.some((item) => item.kind === "text" && item.body.trim());
   /**
    * Splits the text again. A split that made the text smaller leaves the size the owner asked for in the deck
    * (`askedSize`) and the next split asks for it again. It travels with the deck, so that also works in a carousel
@@ -894,7 +896,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
         onAdd={() => { withNew(insertTextSlide(deck, deck.slides[deck.slides.length - 1].id)); setView("strip"); }}
         onMove={(id, to) => change((current) => moveSlideTo(current, id, to))}
         onChangeCount={() => setResplitting({ slides: Math.max(1, deck.slides.filter((item) => item.kind === "text").length) })}
-        changeCountDisabled={!canMeasure || !deck.slides.some((item) => item.kind === "text" && item.body.trim())}
+        changeCountDisabled={nothingToSplit}
         t={t}
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
@@ -1125,7 +1127,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                     <TextStyleControls value={deck.style} onChange={changeDeckStyle} markFallback={ACCENT_LAYERS[deck.accent][0]} t={t} />
                   </div>
                   <div className="border-t border-border pt-4">
-                    <Button variant="outline" size="sm" disabled={!canMeasure} onClick={() => setResplitting({ slides: null })}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
+                    <Button variant="outline" size="sm" disabled={nothingToSplit} onClick={() => setResplitting({ slides: null })}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
                   </div>
                 </div>
               )}

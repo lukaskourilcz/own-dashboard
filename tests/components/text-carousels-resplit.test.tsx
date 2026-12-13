@@ -103,9 +103,11 @@ async function openEditor(carousel: Carousel) {
   await wait(20);
 }
 
+const carouselTab = () => [...editor().querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === e.tabs.carousel)!;
+
 /** The dialog as the button on the Carousel tab opens it. */
 async function openFromTab() {
-  await press([...editor().querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === e.tabs.carousel)!);
+  await press(carouselTab());
   await press(button(e.resplit, editor()));
 }
 
@@ -287,7 +289,7 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(count().value).toBe("4");
   });
 
-  it("does not offer another number when the carousel has no text to split", async () => {
+  it("does not offer a new split when the carousel has no text to split", async () => {
     const carousel = carouselOf(EVEN_STORY);
     // Only the cover is left.
     await openEditor({ ...carousel, deck: { ...carousel.deck, slides: carousel.deck.slides.slice(0, 1) } });
@@ -295,14 +297,34 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(button(e.changeCount, editor()).disabled).toBe(true);
     await press(button(e.changeCount, editor()));
     expect(dialog()).toBeNull();
+    // The button on the Carousel tab is off as well.
+    await press(carouselTab());
+    expect(button(e.resplit, editor()).disabled).toBe(true);
+    await press(button(e.resplit, editor()));
+    expect(dialog()).toBeNull();
   });
 
-  it("does not offer another number when every text slide is empty", async () => {
+  it("does not offer a new split when every text slide is empty", async () => {
     const carousel = carouselOf(EVEN_STORY);
-    const slides = carousel.deck.slides.slice(0, 2).map((slide) => (slide.kind === "text" ? { ...slide, body: " " } : slide));
+    const slides = carousel.deck.slides.slice(0, 3).map((slide, index) => (slide.kind === "text" ? { ...slide, body: index === 1 ? " " : "" } : slide));
     await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
-    expect(thumbs()).toBe(2);
+    expect(thumbs()).toBe(3);
     expect(button(e.changeCount, editor()).disabled).toBe(true);
+    // The Carousel tab used to offer the split here and answered "Text split again into 0 slides."
+    await press(carouselTab());
+    expect(button(e.resplit, editor()).disabled).toBe(true);
+    await press(button(e.resplit, editor()));
+    expect(dialog()).toBeNull();
+    expect(notice().textContent).toBe("");
+  });
+
+  it("offers a new split from both places as soon as one text slide has text", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    const slides = carousel.deck.slides.slice(0, 3).map((slide, index) => (slide.kind === "text" && index === 1 ? { ...slide, body: "" } : slide));
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
+    expect(button(e.changeCount, editor()).disabled).toBe(false);
+    await press(carouselTab());
+    expect(button(e.resplit, editor()).disabled).toBe(false);
   });
 
   it("names a changed text size and goes back to the size before when a higher number follows", async () => {
