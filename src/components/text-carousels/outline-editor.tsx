@@ -229,8 +229,8 @@ export function OutlineEditor({ deck, activeId, issues, onActivate, onChangeBody
           const active = slide.id === activeId;
           const issue = issues.get(slide.id);
           if (slide.kind !== "text") {
-            // The cover shows its title; the closing slide its heading, or its line when it has no heading.
-            const title = slide.kind === "cover" ? slide.title.trim() : slide.heading.trim() || slide.caption.trim();
+            // The cover shows its title; the closing slide its heading, else its first line that has text.
+            const title = slide.kind === "cover" ? slide.title.trim() : slide.heading.trim() || slide.caption.trim() || (slide.footer ?? "").trim();
             return (
               <li key={slide.id} aria-current={active ? "true" : undefined} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1">
                 <Chip number={index + 1} active={active} className={slide.hidden ? "opacity-50" : undefined} />

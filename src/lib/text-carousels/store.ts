@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
-import { CHANGED_ELSEWHERE, parseDeck, UPLOAD_PATH, type Carousel, type Deck, type Photo } from "./model";
+import { CHANGED_ELSEWHERE, parseDeck, UPLOAD_PATH, withStoredVersion, type Carousel, type Deck, type Photo } from "./model";
 import type { PexelsSearch } from "./pexels";
 
 /**
@@ -32,9 +32,14 @@ function assertReadable(deck: Deck) {
   if (!parseDeck(deck)) throw new Error("invalid-deck");
 }
 
+/**
+ * Inserts a new carousel. The row is written with the version its content needs (`withStoredVersion`); the deck
+ * that comes back is the one given, so the editor's copy stays the same object.
+ */
 export async function createCarousel(title: string, deck: Deck): Promise<Carousel> {
-  assertReadable(deck);
-  const { data, error } = await createClient().from("design_carousels").insert({ title, deck }).select("id,title,deck,updated_at").single();
+  const stored = withStoredVersion(deck);
+  assertReadable(stored);
+  const { data, error } = await createClient().from("design_carousels").insert({ title, deck: stored }).select("id,title,deck,updated_at").single();
   if (error) throw error;
   const row = data as Row;
   return { id: row.id, title: row.title, deck, updatedAt: row.updated_at };
@@ -44,10 +49,14 @@ export async function createCarousel(title: string, deck: Deck): Promise<Carouse
  * Writes the carousel and returns its new `updated_at`. With `known` the row is written only while it still is
  * that version: a carousel changed since then in another window or on another device is left alone and the save
  * fails with `CHANGED_ELSEWHERE`. Without `known` the row is written whatever it holds.
+ *
+ * A deck with the logo or instant photos is written as version 2 (`withStoredVersion`), so a tab still on the
+ * previous bundle cannot read it and so cannot save it back without them. The deck given is left as it is.
  */
 export async function saveCarousel(id: string, title: string, deck: Deck, known: string | null): Promise<string> {
-  assertReadable(deck);
-  const update = createClient().from("design_carousels").update({ title, deck }).eq("id", id);
+  const stored = withStoredVersion(deck);
+  assertReadable(stored);
+  const update = createClient().from("design_carousels").update({ title, deck: stored }).eq("id", id);
   const { data, error } = await (known ? update.eq("updated_at", known) : update).select("updated_at").maybeSingle();
   if (error) throw error;
   if (!data) throw new Error(CHANGED_ELSEWHERE);

@@ -31,7 +31,9 @@ export function closingDemoSlide(): ClosingSlide {
     id: "3d4e5f6a-7b8c-4d9e-8fa0-2b3c4d5e6f70",
     kind: "closing",
     heading: "Noční vlak",
-    caption: textCarousels.cs.closing.defaultCaption,
+    // A made-up credit line under the covers and the default line under the logos.
+    caption: "napsala: Eva Vzorová | čte: Adam Vzor",
+    footer: textCarousels.cs.closing.defaultCaption,
     book: BOOK,
     audiobook: AUDIOBOOK,
     logos: [{ name: "Obchod A" }, { name: "Aplikace B" }, { name: "Čtečka C", picture: MARK }],

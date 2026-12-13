@@ -6,6 +6,7 @@ import {
   MAX_LOGOS,
   MAX_SLIDES,
   closingPictures,
+  instantPhotos,
   newId,
   pictureKey,
   picturePhoto,
@@ -18,11 +19,13 @@ import {
   type Picture,
   type Slide,
 } from "./model";
+import { showsLogo } from "./logo";
 
 /**
  * The closing slide (owner request, 13 December 2026): the last slide of a carousel, with the book cover, the
  * audiobook cover, a line under them and the shops and apps that sell them. Everything here is pure. It imports
- * only model.ts, so layout.ts, canvas.ts and the editor can all import it without a cycle.
+ * only model.ts and logo.ts, which imports only model.ts, so layout.ts, canvas.ts and the editor can all import it
+ * without a cycle.
  */
 
 export { closingPictures, pictureKey, picturePhoto };
@@ -34,13 +37,17 @@ export function isClosing(slide: Slide | undefined): slide is ClosingSlide {
   return slide?.kind === "closing";
 }
 
-/** A new closing slide: no heading, the given line, no covers, no logos, white plates and a glow background. */
-export function newClosingSlide(caption: string): ClosingSlide {
+/**
+ * A new closing slide: no heading, an empty line under the covers, the given line under the logos, no covers, no
+ * logos, white plates and a glow background.
+ */
+export function newClosingSlide(footer: string): ClosingSlide {
   return {
     id: newId(),
     kind: "closing",
     heading: "",
-    caption: caption.slice(0, CLOSING_CAPTION_MAX),
+    caption: "",
+    footer: footer.slice(0, CLOSING_CAPTION_MAX),
     book: null,
     audiobook: null,
     logos: [],
@@ -63,10 +70,14 @@ export function shownPhoto(deck: Deck, slide: Slide): Photo | null {
   return slidePhoto(deck, slide);
 }
 
-/** Everything a slide needs loaded before it can be drawn: its photo, then its covers and logo files. */
+/**
+ * Everything a slide needs loaded before it can be drawn: its photo, its covers and logo files, the photos in its
+ * instant frames, then the carousel's logo where the slide shows it.
+ */
 export function slideImages(deck: Deck, slide: Slide): Photo[] {
   const photo = shownPhoto(deck, slide);
-  return [...(photo ? [photo] : []), ...closingPhotos(slide)];
+  const logo = deck.logo && showsLogo(deck, slide) ? [picturePhoto(deck.logo.picture)] : [];
+  return [...(photo ? [photo] : []), ...closingPhotos(slide), ...instantPhotos(slide), ...logo];
 }
 
 /** Where the closing slide stands; -1 when there is none. */
@@ -92,6 +103,13 @@ export function slidesMissingPicture(slides: ReadonlyArray<Slide>, photos: { has
   return slides.filter((slide) => closingPictures(slide).some((picture) => !photos.has(pictureKey(picture))));
 }
 
+/** The slides that show the carousel's logo while its picture is not loaded: drawn now, they would show a placeholder. */
+export function slidesMissingLogo(deck: Deck, slides: ReadonlyArray<Slide>, photos: { has(key: string): boolean }): Slide[] {
+  const logo = deck.logo;
+  if (!logo || photos.has(pictureKey(logo.picture))) return [];
+  return slides.filter((slide) => showsLogo(deck, slide));
+}
+
 /** The closing slide of the most recently saved other carousel, to start a new one from. `carousels` is newest first. */
 export function newestClosing(carousels: ReadonlyArray<Carousel>, exceptId: string): ClosingSlide | null {
   for (const carousel of carousels) {
@@ -102,11 +120,15 @@ export function newestClosing(carousels: ReadonlyArray<Carousel>, exceptId: stri
   return null;
 }
 
+/** The optional fields a copy keeps when the source has them: the line under the logos, font sizes and shifts. */
+const CARRIED = ["footer", "headingScale", "captionScale", "footerScale", "bookShift", "audiobookShift"] as const;
+
 /**
  * A copy of a closing slide for another carousel, with a new id. Pictures whose path is in `paths` get the new
  * path, the copy uploaded into the other carousel's folder; the others are left out, so the copy never points
  * into a folder it does not own. A logo without its file keeps its name. The copy is shown even when the source
- * was hidden. Its own photo is left out too, since it belongs to the other carousel; "no photo" is kept.
+ * was hidden. Its own photo is left out too, since it belongs to the other carousel; "no photo" is kept, and so are
+ * the slide's own logo switch and logo colour.
  */
 export function copyClosing(source: ClosingSlide, paths: ReadonlyMap<string, string>): ClosingSlide {
   const moved = (picture: Picture | null | undefined): Picture | null => {
@@ -117,17 +139,22 @@ export function copyClosing(source: ClosingSlide, paths: ReadonlyMap<string, str
     const picture = moved(logo.picture);
     return picture ? { name: logo.name, picture } : { name: logo.name };
   });
+  // Only fields the source has set, so a copy of a slide saved before them stays as it was.
+  const carried: Partial<Pick<ClosingSlide, (typeof CARRIED)[number]>> = Object.fromEntries(CARRIED.flatMap((key) => (source[key] === undefined ? [] : [[key, source[key]]])));
   const copy: ClosingSlide = {
     id: newId(),
     kind: "closing",
     heading: source.heading,
     caption: source.caption,
+    ...carried,
     book: moved(source.book),
     audiobook: moved(source.audiobook),
     logos,
     plates: source.plates,
     background: { ...source.background, palette: [...source.background.palette] },
   };
+  if (source.showLogo !== undefined) copy.showLogo = source.showLogo;
+  if (source.logoInk !== undefined) copy.logoInk = source.logoInk;
   return source.photo === null ? { ...copy, photo: null } : copy;
 }
 

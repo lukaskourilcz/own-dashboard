@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
-import { CHANGED_ELSEWHERE, MAX_BODY_CHARS, type Deck } from "@/lib/text-carousels/model";
+import { newDeckLogo } from "@/lib/text-carousels/logo";
+import { CHANGED_ELSEWHERE, MAX_BODY_CHARS, type CoverSlide, type Deck } from "@/lib/text-carousels/model";
 import { createCarousel, saveCarousel, uploadPhoto, uploadType } from "@/lib/text-carousels/store";
 
 /** The Supabase client stood in for by one that records the request it is asked to build. */
@@ -80,6 +81,40 @@ describe("saveCarousel", () => {
     await expect(createCarousel("Název", unreadable)).rejects.toThrow("invalid-deck");
 
     expect(request.calls).toEqual([]);
+  });
+});
+
+describe("the stored version", () => {
+  const folder = "00000000-0000-4000-8000-0000000000aa/00000000-0000-4000-8000-0000000000bb";
+  const logo: Deck = { ...deck, logo: newDeckLogo({ path: `${folder}/1060a000-0000-4000-8000-000000000001.png`, width: 520, height: 150, alpha: true }, true) };
+  const framed: Deck = {
+    ...deck,
+    slides: deck.slides.map((slide, index) => (index === 0 ? ({ ...slide, instants: [{ id: "1a57a0f0-0000-4000-8000-000000000001", photo: { kind: "upload", path: `${folder}/1a57a000-0000-4000-8000-000000000001.jpg`, focus: { x: 0.5, y: 0.5 } }, note: "Nástupiště 3" }] } as CoverSlide) : slide)),
+  };
+  const sent = () => (request.payload as { deck: Deck }).deck;
+
+  it("is 2 for a deck with the logo or an instant photo, and the deck given is left as it is", async () => {
+    await saveCarousel("c", "Název", logo, null);
+    expect(sent()).toEqual({ ...logo, version: 2 });
+    expect(logo.version).toBe(1);
+
+    await saveCarousel("c", "Název", framed, null);
+    expect(sent()).toEqual({ ...framed, version: 2 });
+
+    const created = await createCarousel("Název", framed);
+    expect(sent().version).toBe(2);
+    // The editor keeps the very deck it gave.
+    expect(created.deck).toBe(framed);
+  });
+
+  it("stays 1 for a deck without them, sent as it is", async () => {
+    await saveCarousel("c", "Název", deck, null);
+    expect(sent()).toBe(deck);
+    await createCarousel("Název", { ...deck, logo: null });
+    expect(sent().version).toBe(1);
+    // A deck stamped 2 whose logo was removed goes back to 1.
+    await saveCarousel("c", "Název", { ...logo, version: 2, logo: null }, null);
+    expect(sent().version).toBe(1);
   });
 });
 

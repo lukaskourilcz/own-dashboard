@@ -109,14 +109,14 @@ function storyOf(text: string, title: string, subtitle: string): string {
  * the owner last asked for (`askedSizeOf`), so text an earlier split made smaller goes back to that size when the
  * new text fits. The new deck keeps `askedSize` while its text is smaller than the size asked for.
  *
- * The carousel keeps its format, accent, style, photo library, carousel photo and caption. Every slide that is not
+ * The carousel keeps its format, accent, style, photo library, carousel photo, caption and logo. Every slide that is not
  * a text slide (the cover) keeps its look and its side of the text: one before the text stays first, one after it
  * stays last, one between text slides stays after as many of them as before. The closing slide always ends up last,
  * also in a carousel that had no text slide. The first cover takes the title and subtitle given. A carousel
  * without a cover gets none, and no line of its text is taken for a title.
  *
- * New text slide i keeps from old text slide i its id, its own photo with its framing, its own look and its band
- * place. Its text, pull quote, own size and hidden state come from the new split: empty quote, no own size, shown.
+ * New text slide i keeps from old text slide i its id, its own photo with its framing, its own look, its band
+ * place and its own logo switch and colour. Its text, pull quote, own size and hidden state come from the new split: empty quote, no own size, shown.
  * Added slides get new ids; old text slides left over go.
  *
  * A first line equal to the title (and a line under it equal to the subtitle) is not put into the story again, so
@@ -158,7 +158,19 @@ export function replaceStory(deck: Deck, input: StoryInput, measureFor: MeasureF
   const fresh = split.bodies.map((body, index): TextSlide => {
     const old = oldText[index];
     const slide: TextSlide = old
-      ? { id: old.id, kind: "text", body, quote: "", size: null, band: old.band, ...(old.style ? { style: { ...old.style } } : {}), ...(old.photo !== undefined ? { photo: old.photo } : {}) }
+      ? {
+          id: old.id,
+          kind: "text",
+          body,
+          quote: "",
+          size: null,
+          band: old.band,
+          ...(old.style ? { style: { ...old.style } } : {}),
+          ...(old.photo !== undefined ? { photo: old.photo } : {}),
+          // The slide's own logo switch and colour stay with it, as its band and look do.
+          ...(old.showLogo !== undefined ? { showLogo: old.showLogo } : {}),
+          ...(old.logoInk !== undefined ? { logoInk: old.logoInk } : {}),
+        }
       : emptyTextSlide(body);
     return split.continues[index] ? { ...slide, continues: true } : slide;
   });

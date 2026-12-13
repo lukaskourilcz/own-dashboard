@@ -17,7 +17,7 @@ type Strings = (typeof textCarousels)["en"];
 export const HEADING = "text-[11px] font-semibold uppercase tracking-wider text-foreground-muted";
 
 /** A small preview of a photo, cut to fill its box. */
-function PhotoThumb({ image, className }: { image: PhotoImage | undefined; className?: string }) {
+export function PhotoThumb({ image, className }: { image: PhotoImage | undefined; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;

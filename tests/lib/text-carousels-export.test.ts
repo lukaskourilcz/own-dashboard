@@ -41,7 +41,8 @@ const UPLOAD: Photo = { kind: "upload", path: `${ID(7)}/${ID(8)}/${ID(9)}.jpg`, 
 const PEXELS_FILE = "https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg";
 const PEXELS: Photo = { kind: "pexels", id: 1234, src: PEXELS_FILE, page: "https://www.pexels.com/photo/les-1234/", photographer: "", alt: "", focus: { x: 0.5, y: 0.5 } };
 
-const ready = { measureFor: metricsMeasureFor, fontsReady: () => true, failedPhotos: new Set<string>() };
+/** A renderer with fonts and photos ready; `photos` is there for checks that read what lies under the logo. */
+const ready = { measureFor: metricsMeasureFor, fontsReady: () => true, failedPhotos: new Set<string>(), photos: new Map() };
 const visible = (value: Deck) => value.slides.filter((slide) => !slide.hidden);
 
 describe("checkDeck", () => {
@@ -66,7 +67,7 @@ describe("checkDeck", () => {
 
   it("knows a failed photo before the fonts are in", () => {
     const value = deck({ photo: PEXELS });
-    const issues = checkDeck(value, [value.slides[1]], { measureFor: null, fontsReady: () => false, failedPhotos: new Set([photoKey(PEXELS)]) }, t);
+    const issues = checkDeck(value, [value.slides[1]], { ...ready, measureFor: null, fontsReady: () => false, failedPhotos: new Set([photoKey(PEXELS)]) }, t);
     expect(issues).toEqual([{ level: "error", text: `Slide 2: ${t.exporter.photoFailed}`, slideId: ID(2) }]);
   });
 });

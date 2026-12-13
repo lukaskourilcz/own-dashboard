@@ -1,10 +1,10 @@
 import { photoKey } from "./canvas";
 import { shownPhoto } from "./closing";
-import type { Deck, Slide } from "./model";
+import { instantPhotos, type Deck, type Slide } from "./model";
 
 /**
  * Pure questions the download dialog asks of a deck: which number a slide carries, which slides a choice stands
- * for and which slides would be drawn without their photo. Nothing here touches the browser, so the tests run it
+ * for and which slides would be drawn without their photo or the photos in their instant frames. Nothing here touches the browser, so the tests run it
  * as it is.
  */
 
@@ -50,4 +50,9 @@ export function slidesMissingPhoto(deck: Deck, slides: ReadonlyArray<Slide>, pho
     const photo = shownPhoto(deck, slide);
     return photo !== null && !photos.has(photoKey(photo));
   });
+}
+
+/** The slides with an instant frame whose photo is not among the given ones: drawn now, the frame would stay empty. */
+export function slidesMissingInstant(slides: ReadonlyArray<Slide>, photos: { has(key: string): boolean }): Slide[] {
+  return slides.filter((slide) => instantPhotos(slide).some((photo) => !photos.has(photoKey(photo))));
 }

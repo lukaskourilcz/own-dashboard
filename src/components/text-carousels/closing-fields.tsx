@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Tooltip } from "@/components/ui/tooltip";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { addLogo, BUILT_IN_LOGOS, logoIndex, moveLogo } from "@/lib/text-carousels/closing";
+import { layoutClosing } from "@/lib/text-carousels/layout";
 import {
   BACKGROUND_KINDS,
   BACKGROUND_STYLES,
@@ -16,12 +17,16 @@ import {
   CLOSING_CAPTION_MAX,
   CLOSING_COVERS,
   CLOSING_HEADING_MAX,
+  CLOSING_SCALE_MAX,
+  CLOSING_SCALE_MIN,
+  COVER_SHIFT_MAX,
   LOGO_NAME_MAX,
   MAX_LOGOS,
   pictureKey,
   picturePhoto,
   type BackgroundStyle,
   type ClosingCover,
+  type ClosingPart,
   type ClosingSlide,
   type Deck,
   type Photo,
@@ -32,7 +37,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
 import { COVER_ACCEPT, COVER_SIDE, imageSample, LOGO_ACCEPT, LOGO_SIDE, NOT_IMAGE, preparePicture, type PreparedCover, type PreparedPicture } from "./picture-upload";
-import { BAND_SWATCHES, Choice, Legend, SwitchField } from "./style-controls";
+import { BAND_SWATCHES, Choice, Legend, RangeField, SwitchField } from "./style-controls";
 import type { CarouselStore } from "./use-carousel-store";
 import type { StudioRenderer } from "./use-studio-renderer";
 
@@ -95,6 +100,26 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
   );
 }
 
+type ChangeSlide = (next: Partial<ClosingSlide>, key?: string) => void;
+
+/**
+ * The font size of one of the closing slide's texts, as a share of the size the layout gives it, with a button
+ * back to 100 %. A drag merges into one Undo step; going back is a step of its own.
+ */
+function TextSize({ part, name, slide, onChange, t }: { part: ClosingPart; name: string; slide: ClosingSlide; onChange: ChangeSlide; t: Strings }) {
+  const c = t.closing;
+  const key = `${part}Scale` as const;
+  const percent = Math.round((slide[key] ?? 1) * 100);
+  return (
+    <div className="flex items-end gap-1 pt-1">
+      <div className="min-w-0 flex-1">
+        <RangeField label={c.textSize} name={c.sizeOf(name)} value={percent} min={Math.round(CLOSING_SCALE_MIN * 100)} max={Math.round(CLOSING_SCALE_MAX * 100)} step={5} display={t.style.percent(percent)} onChange={(next) => onChange({ [key]: next / 100 }, key)} />
+      </div>
+      <IconButton label={c.sizeBack(name)} disabled={percent === 100} onClick={() => onChange({ [key]: undefined }, `${key}Reset`)}><RotateCcw aria-hidden="true" /></IconButton>
+    </div>
+  );
+}
+
 /**
  * Shows a prepared cover with and without its plain backdrop before it is uploaded. The cut is offered first,
  * unless it fell apart into separate shapes, as a cover file on a white ground does.
@@ -140,7 +165,8 @@ function BackdropCheck({ draft, onUse, onCancel, t }: { draft: Draft | null; onU
 
 /**
  * The closing slide's fields on the Text tab, in the order the slide shows them: the heading, the two covers,
- * the line under them, the shops and apps, and the background. Covers and logos are prepared in the browser and
+ * the line under them, the shops and apps, the line under those, and the background. Each text has a font size
+ * and each cover a shift left or right. Covers and logos are prepared in the browser and
  * uploaded into the carousel's folder; each upload is reported with `onUploaded`, so the editor can remove the
  * files the carousel stops using. A cover on a plain backdrop is shown cut out first, and the owner chooses.
  */
@@ -153,7 +179,7 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
   carouselId: string;
   renderer: StudioRenderer;
   /** Changes the slide. Typing in one field with the same key is one step of the history. */
-  onChange: (next: Partial<ClosingSlide>, key?: string) => void;
+  onChange: ChangeSlide;
   onUploaded: (photos: Photo[]) => void;
   t: Strings;
 }) {
@@ -334,6 +360,10 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
 
   const hasCover = Boolean(slide.book || slide.audiobook);
   const background = slide.background;
+  // How far each cover can move: the layout knows where it stands and how wide it is drawn. Text is measured only
+  // once the carousel's faces are in, as everywhere else: the measurer keeps every width it returns.
+  const measureFor = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
+  const shifts = useMemo(() => (measureFor ? layoutClosing(slide, deck, measureFor).shifts : undefined), [slide, deck, measureFor]);
 
   return (
     <div className="space-y-5">
@@ -343,6 +373,7 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
         <Label htmlFor={`${fieldId}-title`}>{c.heading}</Label>
         <Input id={`${fieldId}-title`} value={slide.heading} maxLength={CLOSING_HEADING_MAX} className={PHONE_TEXT} aria-describedby={`${fieldId}-title-help`} onChange={(event) => onChange({ heading: event.target.value }, "heading")} />
         <p id={`${fieldId}-title-help`} className="text-xs text-foreground-muted">{c.headingHelp}</p>
+        <TextSize part="heading" name={c.heading} slide={slide} onChange={onChange} t={t} />
       </div>
 
       <fieldset className="space-y-2">
@@ -352,6 +383,11 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
           const picture = slide[cover];
           const state = busy[cover];
           const broken = !state && failed(picture);
+          // A missing cover keeps its shift but cannot be moved. A shift that no longer fits shows where it stops.
+          const key = `${cover}Shift` as const;
+          const stored = slide[key] ?? 0;
+          const range = shifts?.[cover] ?? { min: -COVER_SHIFT_MAX, max: COVER_SHIFT_MAX };
+          const shift = picture ? Math.min(range.max, Math.max(range.min, stored)) : stored;
           return (
             <div key={cover} role="group" aria-label={c[cover]} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border px-3 py-2">
               <div className="flex min-w-0 basis-full items-baseline gap-2 md:basis-0 md:flex-1">
@@ -367,15 +403,24 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
                 {broken && picture && <Button type="button" variant="outline" size="sm" onClick={() => retry(picture)}><RotateCcw aria-hidden="true" />{c.retry}</Button>}
                 {picture && <Button type="button" variant="ghost" size="sm" disabled={Boolean(state)} onClick={() => setCover(cover, null)}><Trash2 aria-hidden="true" />{c.remove}</Button>}
               </div>
+              <div className="flex basis-full items-end gap-1 pt-1">
+                <div className="min-w-0 flex-1">
+                  <RangeField label={c.shift} name={c.shiftOf(c[cover])} value={shift} min={range.min} max={range.max} step={1} display={c.shiftValue(shift)} disabled={!picture} onChange={(next) => onChange({ [key]: next }, key)} />
+                </div>
+                <IconButton label={c.shiftBack(c[cover])} disabled={!picture || stored === 0} onClick={() => onChange({ [key]: undefined }, `${key}Reset`)}><RotateCcw aria-hidden="true" /></IconButton>
+              </div>
             </div>
           );
         })}
+        <p className="text-xs text-foreground-muted">{c.shiftHelp}</p>
         <p aria-live="polite" className="text-xs text-foreground-muted">{coverNote}</p>
       </fieldset>
 
       <div className="space-y-1">
         <Label htmlFor={`${fieldId}-caption`}>{c.caption}</Label>
-        <Input id={`${fieldId}-caption`} value={slide.caption} maxLength={CLOSING_CAPTION_MAX} className={PHONE_TEXT} onChange={(event) => onChange({ caption: event.target.value }, "caption")} />
+        <Input id={`${fieldId}-caption`} value={slide.caption} maxLength={CLOSING_CAPTION_MAX} className={PHONE_TEXT} aria-describedby={`${fieldId}-caption-help`} onChange={(event) => onChange({ caption: event.target.value }, "caption")} />
+        <p id={`${fieldId}-caption-help`} className="text-xs text-foreground-muted">{c.captionHelp}</p>
+        <TextSize part="caption" name={c.caption} slide={slide} onChange={onChange} t={t} />
       </div>
 
       <fieldset className="space-y-3">
@@ -443,6 +488,13 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
         </p>
         <SwitchField label={c.plates} checked={slide.plates} onChange={(plates) => onChange({ plates })} help={c.platesHelp} />
       </fieldset>
+
+      <div className="space-y-1">
+        <Label htmlFor={`${fieldId}-footer`}>{c.footer}</Label>
+        <Input id={`${fieldId}-footer`} value={slide.footer ?? ""} maxLength={CLOSING_CAPTION_MAX} className={PHONE_TEXT} aria-describedby={`${fieldId}-footer-help`} onChange={(event) => onChange({ footer: event.target.value }, "footer")} />
+        <p id={`${fieldId}-footer-help`} className="text-xs text-foreground-muted">{c.footerHelp}</p>
+        <TextSize part="footer" name={c.footer} slide={slide} onChange={onChange} t={t} />
+      </div>
 
       <div className="space-y-3 border-t border-border pt-4">
         <Choice legend={c.background} options={BACKGROUND_KINDS} value={background.kind} labels={c.kinds} onChange={(kind) => onChange({ background: { ...background, kind } })} />

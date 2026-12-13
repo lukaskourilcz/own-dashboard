@@ -7,11 +7,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { archiveName, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
-import { closingPictures, pictureKey, shownPhoto, slideImages, slidesMissingPicture } from "@/lib/text-carousels/closing";
+import { archiveName, logoContrastWarning, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
+import { closingPictures, pictureKey, shownPhoto, slideImages, slidesMissingLogo, slidesMissingPicture } from "@/lib/text-carousels/closing";
+import { showsLogo } from "@/lib/text-carousels/logo";
 import { layoutSlide, type SlidePosition } from "@/lib/text-carousels/layout";
-import { CAPTION_MAX, SLIDE_WIDTH, slideHeight, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
-import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked, type SlideScope } from "@/lib/text-carousels/photo-edits";
+import { CAPTION_MAX, instantPhotos, SLIDE_WIDTH, slideHeight, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
+import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingInstant, slidesMissingPhoto, togglePicked, type SlideScope } from "@/lib/text-carousels/photo-edits";
 import { zipStore } from "@/lib/text-carousels/zip";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
@@ -56,18 +57,28 @@ type Action = "download" | "share" | "copy";
 /** Why no picture came out; `again` is the action "Try again" repeats. */
 type Failure = { text: string; again: Action | null };
 
-/** Whether a slide draws something that did not load: its photo, or a cover or logo of a closing slide. */
-function failedPicture(deck: Deck, slide: Slide, failed: ReadonlySet<string>): { photo: boolean; picture: boolean } {
+/**
+ * Whether a slide draws something that did not load: its photo, a cover or logo of a closing slide, the photo of
+ * an instant frame, or the carousel's logo where the slide shows it.
+ */
+function failedPicture(deck: Deck, slide: Slide, failed: ReadonlySet<string>): { photo: boolean; picture: boolean; instant: boolean; logo: boolean } {
   const photo = shownPhoto(deck, slide);
-  return { photo: photo !== null && failed.has(photoKey(photo)), picture: closingPictures(slide).some((picture) => failed.has(pictureKey(picture))) };
+  return {
+    photo: photo !== null && failed.has(photoKey(photo)),
+    picture: closingPictures(slide).some((picture) => failed.has(pictureKey(picture))),
+    instant: instantPhotos(slide).some((framed) => failed.has(photoKey(framed))),
+    logo: Boolean(deck.logo && showsLogo(deck, slide) && failed.has(pictureKey(deck.logo.picture))),
+  };
 }
 
+const stuck = (failed: ReturnType<typeof failedPicture>) => failed.photo || failed.picture || failed.instant || failed.logo;
+
 /**
- * What to fix before posting: a photo, cover or logo that did not load, slides that overflow or are empty, a
- * closing slide without covers, a slide left without a photo, caption limits. A slide carries the number it has
+ * What to fix before posting: a photo, cover, logo or instant photo that did not load, slides that overflow or are
+ * empty, a closing slide without covers, a slide left without a photo, a logo hard to see, caption limits. A slide carries the number it has
  * in the strip, the pager and Find (hidden slides counted), so "Slide 4" is the fourth thumbnail.
  */
-export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady" | "failedPhotos">, t: Strings): Issue[] {
+export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady" | "failedPhotos" | "photos">, t: Strings): Issue[] {
   const issues: Issue[] = [];
   const positions = slidePositions(deck);
   const numbers = slideNumbers(deck);
@@ -81,9 +92,13 @@ export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRend
     const failed = failedPicture(deck, slide, renderer.failedPhotos);
     if (failed.photo) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.exporter.photoFailed), slideId: slide.id });
     if (failed.picture) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.closing.pictureFailed), slideId: slide.id });
+    if (failed.instant) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.instants.photoFailed), slideId: slide.id });
+    if (failed.logo) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.logo.failed), slideId: slide.id });
     if (!measureFor) continue;
     const layout = layoutSlide(slide, deck, measureFor, positions.get(slide.id));
-    for (const warning of layout.warnings) {
+    // A logo hard to see over the photo is only information: the owner may want it faint.
+    const contrast = logoContrastWarning(layout, renderer.photos);
+    for (const warning of contrast ? [...layout.warnings, contrast] : layout.warnings) {
       issues.push({ level: warningLevel(warning), text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
     }
     if (withPhoto > 0 && !photo && slide.kind !== "closing") issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto), slideId: slide.id });
@@ -203,12 +218,9 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   };
   const issues = useMemo(() => (open ? checkDeck(deck, chosen, renderer, t) : []), [open, deck, chosen, renderer, t]);
   const blocking = issues.some((issue) => issue.level === "error");
-  // A photo, cover or logo that did not load cannot be downloaded "anyway": the press tries it again and stops
-  // if it fails.
-  const photoStuck = chosen.some((slide) => {
-    const failed = failedPicture(deck, slide, renderer.failedPhotos);
-    return failed.photo || failed.picture;
-  });
+  // A photo, cover, logo or instant photo that did not load cannot be downloaded "anyway": the press tries it
+  // again and stops if it fails.
+  const photoStuck = chosen.some((slide) => stuck(failedPicture(deck, slide, renderer.failedPhotos)));
   const caption = deck.caption.trim();
   const zipped = chosen.length > 1 || (withCaption && caption.length > 0 && chosen.length > 0 && scope !== "current");
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function" && typeof File !== "undefined" && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] });
@@ -232,8 +244,8 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
 
   /**
    * Draws the chosen slides at full size, one at a time, so the progress shows and Stop works between slides.
-   * Stops before drawing when a photo, cover or logo did not load: a slide never comes out with the dark ground
-   * or an empty box in its place.
+   * Stops before drawing when a photo, cover, logo or instant photo did not load: a slide never comes out with the
+   * dark ground, an empty box or an empty frame in its place.
    */
   const render = async (as: ExportType, action: Action): Promise<Array<{ name: string; blob: Blob }> | null> => {
     const measureFor = renderer.measureFor;
@@ -263,6 +275,16 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
       const missingPictures = slidesMissingPicture(chosen, renderer.photos);
       if (missingPictures.length) {
         setFailure({ text: t.closing.picturesMissing(missingPictures.map((slide) => numbers.get(slide.id) ?? 0)), again: action });
+        return null;
+      }
+      const missingInstants = slidesMissingInstant(chosen, renderer.photos);
+      if (missingInstants.length) {
+        setFailure({ text: t.instants.photosMissing(missingInstants.map((slide) => numbers.get(slide.id) ?? 0)), again: action });
+        return null;
+      }
+      const missingLogo = slidesMissingLogo(deck, chosen, renderer.photos);
+      if (missingLogo.length) {
+        setFailure({ text: t.logo.missing(missingLogo.map((slide) => numbers.get(slide.id) ?? 0)), again: action });
         return null;
       }
       const files: Array<{ name: string; blob: Blob }> = [];

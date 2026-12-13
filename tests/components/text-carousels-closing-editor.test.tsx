@@ -170,7 +170,8 @@ describe("the closing slide in the editor", { timeout: 20_000 }, () => {
     const heading = editor().querySelector<HTMLInputElement>('input[id$="-title"]')!;
     expect(heading.closest("div")!.textContent).toContain(t.closing.heading);
     expect(document.activeElement).toBe(heading);
-    expect(editor().querySelector<HTMLInputElement>('input[id$="-caption"]')!.value).toBe(t.closing.defaultCaption);
+    expect(editor().querySelector<HTMLInputElement>('input[id$="-caption"]')!.value).toBe("");
+    expect(editor().querySelector<HTMLInputElement>('input[id$="-footer"]')!.value).toBe(t.closing.defaultCaption);
     // It cannot move or be copied, and the button above the strip now opens it.
     expect(button(e.moveLeft)!.disabled).toBe(true);
     expect(button(e.moveRight)!.disabled).toBe(true);
@@ -180,7 +181,7 @@ describe("the closing slide in the editor", { timeout: 20_000 }, () => {
 
     const deck = await lastSaved();
     expect(deck.slides.map((slide) => slide.kind)).toEqual(["cover", "text", "text", "closing"]);
-    expect(deck.slides.at(-1)).toMatchObject({ kind: "closing", caption: t.closing.defaultCaption, book: null, audiobook: null, logos: [] });
+    expect(deck.slides.at(-1)).toMatchObject({ kind: "closing", caption: "", footer: t.closing.defaultCaption, book: null, audiobook: null, logos: [] });
     expect(uploads).toEqual([]);
 
     // On the slide before it, moving right is off; a slide added from there goes in before it.
@@ -250,7 +251,7 @@ describe("the closing slide in the editor", { timeout: 20_000 }, () => {
     await press(button(t.closing.open)!);
     await wait(20);
     expect(thumbs()).toHaveLength(4);
-    expect(editor().querySelector<HTMLInputElement>('input[id$="-caption"]')!.value).toBe(t.closing.defaultCaption);
+    expect(editor().querySelector<HTMLInputElement>('input[id$="-footer"]')!.value).toBe(t.closing.defaultCaption);
     await wait(950);
     expect(saved).toEqual([]);
   });

@@ -462,7 +462,21 @@ export function styleSlides(deck: Deck, ids: ReadonlyArray<string>, change: Part
   };
 }
 
-/** Copies a slide's look (style, size and band for text; style, band and title size for a cover) to other slides of its kind. */
+/** The slide with another slide's own logo switch and colour; one the other slide does not have is removed. */
+function withLogoSettings<T extends Slide>(slide: T, source: Slide): T {
+  const next = { ...slide };
+  if (source.showLogo === undefined) delete next.showLogo;
+  else next.showLogo = source.showLogo;
+  if (source.logoInk === undefined) delete next.logoInk;
+  else next.logoInk = source.logoInk;
+  return next;
+}
+
+/**
+ * Copies a slide's look to other slides of its kind: style, size and band for text; style, band, title size and
+ * the look of the instant photos for a cover, never the photos themselves, which are content. Every kind also
+ * passes on its own logo switch and logo colour.
+ */
 export function copyFormat(deck: Deck, fromId: string, ids: ReadonlyArray<string>): Deck {
   const source = deck.slides.find((slide) => slide.id === fromId);
   if (!source) return deck;
@@ -471,9 +485,14 @@ export function copyFormat(deck: Deck, fromId: string, ids: ReadonlyArray<string
     ...deck,
     slides: deck.slides.map((slide) => {
       if (!set.has(slide.id) || slide.id === source.id || slide.kind !== source.kind) return slide;
-      if (source.kind === "text" && slide.kind === "text") return { ...slide, style: source.style ? { ...source.style } : undefined, size: source.size, band: source.band };
-      if (source.kind === "cover" && slide.kind === "cover") return { ...slide, style: source.style ? { ...source.style } : undefined, band: source.band, titleSize: source.titleSize };
-      return slide;
+      if (source.kind === "text" && slide.kind === "text") return withLogoSettings({ ...slide, style: source.style ? { ...source.style } : undefined, size: source.size, band: source.band }, source);
+      if (source.kind === "cover" && slide.kind === "cover") {
+        const cover: CoverSlide = { ...slide, style: source.style ? { ...source.style } : undefined, band: source.band, titleSize: source.titleSize };
+        if (source.instantLook) cover.instantLook = { ...source.instantLook };
+        else delete cover.instantLook;
+        return withLogoSettings(cover, source);
+      }
+      return withLogoSettings(slide, source);
     }),
   };
 }
@@ -585,9 +604,9 @@ export function mergeUp(deck: Deck, id: string): { deck: Deck; id: string | null
   return { deck: merged.deck, id: deck.slides[index - 1].id, offset: merged.at };
 }
 
-/** A new text slide with the look of another one, as a split makes it. */
+/** A new text slide with the look of another one, its own logo switch and colour included, as a split makes it. */
 function slideLike(slide: TextSlide, body: string, continues: boolean): TextSlide {
-  return continuing({ ...emptyTextSlide(body), style: slide.style ? { ...slide.style } : undefined, size: slide.size, band: slide.band }, continues);
+  return continuing(withLogoSettings({ ...emptyTextSlide(body), style: slide.style ? { ...slide.style } : undefined, size: slide.size, band: slide.band }, slide), continues);
 }
 
 /** Whether a text slide holds its text at its size without shrinking. */
@@ -771,7 +790,7 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
   };
 }
 
-export type Match = { slideId: string; field: "title" | "subtitle" | "body" | "quote"; count: number };
+export type Match = { slideId: string; field: "title" | "subtitle" | "body" | "quote" | "footer"; count: number };
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -787,7 +806,7 @@ export function findInDeck(deck: Deck, query: string, matchCase = false): Match[
   if (!pattern) return [];
   const matches: Match[] = [];
   for (const slide of deck.slides) {
-    const fields: Array<[Match["field"], string]> = slide.kind === "closing" ? [["title", slide.heading], ["body", slide.caption]] : slide.kind === "cover" ? [["title", slide.title], ["subtitle", slide.subtitle]] : [["body", slide.body], ["quote", slide.quote]];
+    const fields: Array<[Match["field"], string]> = slide.kind === "closing" ? [["title", slide.heading], ["body", slide.caption], ["footer", slide.footer ?? ""]] : slide.kind === "cover" ? [["title", slide.title], ["subtitle", slide.subtitle]] : [["body", slide.body], ["quote", slide.quote]];
     for (const [field, value] of fields) {
       const count = value.match(pattern)?.length ?? 0;
       if (count) matches.push({ slideId: slide.id, field, count });
@@ -837,8 +856,12 @@ export function replaceInDeckCounted(deck: Deck, query: string, replacement: str
   };
   const slides = deck.slides.map((slide) => {
     if (set && !set.has(slide.id)) return slide;
-    // The closing slide's heading and line keep their own limits; its shop names are not searched.
-    if (slide.kind === "closing") return { ...slide, heading: swap(slide.heading, CLOSING_HEADING_MAX), caption: swap(slide.caption, CLOSING_CAPTION_MAX) };
+    // The closing slide's heading and lines keep their own limits; its shop names are not searched. A slide saved
+    // before the line under the logos gets none.
+    if (slide.kind === "closing") {
+      const footer = slide.footer === undefined ? {} : { footer: swap(slide.footer, CLOSING_CAPTION_MAX) };
+      return { ...slide, heading: swap(slide.heading, CLOSING_HEADING_MAX), caption: swap(slide.caption, CLOSING_CAPTION_MAX), ...footer };
+    }
     if (slide.kind === "cover") return { ...slide, title: swap(slide.title, MAX_TITLE_CHARS), subtitle: swap(slide.subtitle, MAX_TITLE_CHARS) } satisfies CoverSlide;
     return { ...slide, body: swap(slide.body, MAX_BODY_CHARS), quote: swap(slide.quote, MAX_QUOTE_CHARS) } satisfies TextSlide;
   });
