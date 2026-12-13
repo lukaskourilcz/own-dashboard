@@ -62,6 +62,7 @@ import {
   splitSlideAt,
   updateSlide,
 } from "@/lib/text-carousels/deck";
+import { eitherPhoto, readUnderLogo } from "@/lib/text-carousels/canvas";
 import { appendClosing, slideImages } from "@/lib/text-carousels/closing";
 import { instantAt } from "@/lib/text-carousels/instant-layout";
 import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
@@ -104,6 +105,7 @@ import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
 import { InstantFields, instantNoteId } from "./instant-fields";
+import { LogoFields, SlideLogoFields, type AutoPick } from "./logo-fields";
 import { LookPresets, LookScopeSwitch } from "./look-presets";
 import { OutlineEditor } from "./outline-editor";
 import { PhotoLibrary } from "./photo-library";
@@ -451,6 +453,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   }, [activePhoto, slide, deck, photoVersion, ensure]);
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
+  // What Auto draws on the open slide, read on what the preview shows (full photos, else small copies).
+  const autoPick: AutoPick = useMemo(() => (layout?.logo ? readUnderLogo(layout, eitherPhoto(renderer.photos, renderer.thumbs))?.auto ?? null : null), [layout, renderer]);
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
   // Every slide is laid out again to find the ones to fix; deferred, so typing in a long carousel stays quick.
   const checkedDeck = useDeferredValue(deck);
@@ -1163,6 +1167,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                 </>
               )}
 
+              {tab === "look" && <SlideLogoFields deck={deck} slide={slide} autoPick={autoPick} onChange={change} t={t} />}
               {tab === "look" && (
                 <LookPresets deck={deck} onApply={(preset) => change((current) => applyLook(current, preset))} onResetOwn={() => change(resetOwnLooks)} t={t} />
               )}
@@ -1224,6 +1229,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                     <AccentPicker value={deck.accent} onChange={(accent) => change((current) => ({ ...current, accent }))} t={t} />
                     <SizeStepper legend={e.bodySize} value={deck.bodySize} onChange={(bodySize) => change((current) => resizeText(current, bodySize), "deck:bodySize")} t={t} />
                   </div>
+                  <LogoFields deck={deck} carouselId={carousel.id} store={store} renderer={renderer} autoPick={autoPick} onChange={change} onUploaded={recordUploads} t={t} />
                   <div className="space-y-3 border-t border-border pt-4">
                     <h3 className="text-sm font-semibold text-foreground">{t.style.deckLook}</h3>
                     <TextStyleControls value={deck.style} onChange={changeDeckStyle} markFallback={ACCENT_LAYERS[deck.accent][0]} t={t} />
