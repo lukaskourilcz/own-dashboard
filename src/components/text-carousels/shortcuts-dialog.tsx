@@ -17,6 +17,9 @@ export const SHORTCUT_KEYS: Record<ShortcutKey, string> = {
   merge: "Cmd/Ctrl + Shift + Enter",
   duplicate: "Cmd/Ctrl + D",
   selectAll: "Cmd/Ctrl + A",
+  thumbStep: "← → Home End",
+  thumbTick: "Space",
+  thumbDelete: "Delete",
   bold: "Cmd/Ctrl + B",
   italic: "Cmd/Ctrl + I",
   underline: "Cmd/Ctrl + U",
@@ -34,7 +37,7 @@ export const SHORTCUT_KEYS: Record<ShortcutKey, string> = {
 };
 
 const GROUPS: Array<{ group: keyof Strings["shortcuts"]["groups"]; keys: ShortcutKey[] }> = [
-  { group: "slides", keys: ["previous", "next", "arrows", "moveEarlier", "moveLater", "split", "merge", "duplicate", "selectAll"] },
+  { group: "slides", keys: ["previous", "next", "arrows", "moveEarlier", "moveLater", "split", "merge", "duplicate", "selectAll", "thumbStep", "thumbTick", "thumbDelete"] },
   { group: "text", keys: ["bold", "italic", "underline", "strike", "highlight", "undo", "redo", "find"] },
   { group: "view", keys: ["guides", "proof", "download", "save", "clear", "help"] },
 ];
