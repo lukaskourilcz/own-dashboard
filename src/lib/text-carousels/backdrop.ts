@@ -57,6 +57,8 @@ const FRINGE_STEP = 10;
 /** How deep the fringe goes: this share of the picture's longer side, at least FRINGE_MIN pixels. */
 const FRINGE_SHARE = 1 / 160;
 const FRINGE_MIN = 3;
+/** On a backdrop darker than this no shadow shows, and its noise would come out as black grain: it all goes. */
+const DARK = 64;
 /** Below this darkness against the backdrop a pixel is clear; twice as dark keeps its full shadow. */
 const CLEAR = 0.04;
 /** Too little was taken away to be worth it, or too little was left: the picture stays as it is. */
@@ -218,6 +220,7 @@ export function removeBackdrop(pixels: Pixels, backdrop: Backdrop): Cutout | nul
     const y = (index - x) / width;
     if (!filled[index] && !edge[index] && touches(x, y, (near) => edge[near] === 1)) edge[index] = 2;
   }
+  const dark = Math.max(...b) < DARK;
   const alpha = new Float32Array(count);
   for (let index = 0; index < count; index += 1) {
     const own = data[index * 4 + 3] / 255;
@@ -250,9 +253,10 @@ export function removeBackdrop(pixels: Pixels, backdrop: Backdrop): Cutout | nul
       if (cells) color = [sum[0] / cells, sum[1] / cells, sum[2] / cells];
     }
     // In the fill a pixel is backdrop or its shadow: a grey shadow comes out black at the opacity of its
-    // darkness. Faint differences in the paper are noise, not shadow: they become fully clear. The inner edge row
-    // keeps at least half, so the book's outline stays firm.
-    const kept = filled[index] ? part * Math.min(1, Math.max(0, (part - CLEAR) / CLEAR)) : edge[index] === 2 ? (1 + part) / 2 : part;
+    // darkness. Faint differences in the paper are noise, not shadow: they become fully clear, and on a dark
+    // backdrop all of it does. The inner edge row keeps at least half, so the book's outline stays firm.
+    const shadow = dark ? 0 : part * Math.min(1, Math.max(0, (part - CLEAR) / CLEAR));
+    const kept = filled[index] ? shadow : edge[index] === 2 ? (1 + part) / 2 : part;
     alpha[index] = kept * own;
     out[index * 4] = color[0];
     out[index * 4 + 1] = color[1];
@@ -293,14 +297,14 @@ export function removeBackdrop(pixels: Pixels, backdrop: Backdrop): Cutout | nul
     soft[index] = Math.min(alpha[index], sum / cells) * 0.5 + alpha[index] * 0.5;
   }
 
-  // The kept part is what is at least half opaque: the book, without the faint shadow around it.
+  // The kept part is what the fill did not take and is at least half opaque: the book, without its shadow.
   let left = width;
   let top = height;
   let right = -1;
   let bottom = -1;
   let solid = 0;
   for (let index = 0; index < count; index += 1) {
-    if (soft[index] < 0.5) continue;
+    if (soft[index] < 0.5 || filled[index]) continue;
     solid += 1;
     const x = index % width;
     const y = (index - x) / width;

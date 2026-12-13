@@ -214,4 +214,27 @@ describe("removeBackdrop on photos that are not tidy", () => {
       if (x < BOOK.left - 2 || y < BOOK.top - 2) expect(rgba[3]).toBe(0);
     }
   });
+
+  it("takes a noisy black backdrop away completely and crops to the book", () => {
+    // A red book on black cloth. The cloth's noise reaches from 6 to 22, as a JPEG leaves it: on so dark a
+    // backdrop a pixel of 6 is more than half as dark again as the cloth.
+    const grain = (x: number, y: number) => (((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0) % 9) - 4 + Math.round(4 * Math.sin(x / 5) * Math.cos(y / 7));
+    const photo = picture(420, 440, (x, y) => {
+      if (x >= 100 && x <= 299 && y >= 60 && y <= 359) return x >= 140 && x <= 260 && y >= 100 && y <= 180 ? [244, 238, 222, 255] : [150, 40, 40, 255];
+      const cloth = 14 + grain(x, y);
+      return [cloth, cloth, cloth, 255];
+    });
+    const cut = cutOf(photo);
+
+    expect(detectBackdrop(photo)!.color).toEqual([14, 14, 14]);
+    // The book is 200 × 300 px, so the margin is 6 px; its outermost pixels may go to the edge.
+    expect(Math.abs(cut.crop.x - 94)).toBeLessThanOrEqual(2);
+    expect(Math.abs(cut.crop.y - 54)).toBeLessThanOrEqual(2);
+    expect(Math.abs(cut.crop.width - 212)).toBeLessThanOrEqual(4);
+    expect(Math.abs(cut.crop.height - 312)).toBeLessThanOrEqual(4);
+    expect(pixel(cut, 200 - cut.crop.x, 300 - cut.crop.y)).toEqual([150, 40, 40, 255]);
+    for (const { x, y, rgba } of cutPixels(cut)) {
+      if (x < 98 || x > 301 || y < 58 || y > 361) expect(rgba[3]).toBe(0);
+    }
+  });
 });
