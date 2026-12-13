@@ -93,7 +93,8 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   const [copied, setCopied] = useState(false);
   const cancelled = useRef(false);
 
-  const visible = deck.slides.filter((slide) => !slide.hidden);
+  // Kept between renders, so the chosen slides and their check are not worked out again on every progress tick.
+  const visible = useMemo(() => deck.slides.filter((slide) => !slide.hidden), [deck.slides]);
   const chosen = useMemo(() => {
     if (scope === "current") return deck.slides.filter((slide) => slide.id === activeId);
     if (scope === "selected") return visible.filter((slide) => selected.has(slide.id));
