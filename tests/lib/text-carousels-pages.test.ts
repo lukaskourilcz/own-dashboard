@@ -830,6 +830,28 @@ describe("cutting and joining bodies", () => {
     }
     expect(cuts).toBeGreaterThan(80);
   });
+
+  it("does not double the star of italics that close at the start of the next sentence", () => {
+    // Italics typed into a slide so that the closing star stands in front of the next sentence. Opening the italics
+    // again in front of that star made "**", which was drawn as two stars.
+    const typed = "Řekl *to potichu. *Pak odešel.";
+    const styles = (text: string) => parseInline(text).flatMap((run) => [...run.text].filter((char) => char.trim()).map((char) => `${char}${run.style.italic ? "i" : ""}${run.style.bold ? "b" : ""}`)).join(" ");
+    const cut = cutBody(typed, 1);
+    expect(cut).toMatchObject({ head: "Řekl *to potichu.*", tail: "Pak odešel.", continues: true });
+    expect(styles(joinBodies(cut.head, cut.tail, cut.continues))).toBe(styles(typed));
+    // Two sentences of a line each on slides one line tall: the overflow and the split cut between them.
+    const longer = "Řekl *to potichu a díval se z okna. *Pak odešel domů a už se nikdy nevrátil.";
+    const halves = ["Řekl *to potichu a díval se z okna.*", "Pak odešel domů a už se nikdy nevrátil."];
+    expect(heightOfBody(longer, 36)).toBeGreaterThan(60);
+    expect(splitOverflow(longer, 36, measureFor, 60)).toMatchObject({ head: halves[0], tail: halves[1] });
+    expect(paginateStory([longer], { size: 36, measureFor, height: 60 }).bodies).toEqual(halves);
+    // Bold that goes on over the cut is opened again, the italics are not.
+    const both = "Řekl **tučně *a potichu. *Pak odešel.** Konec.";
+    expect(cutBody(both, 1)).toMatchObject({ head: "Řekl **tučně *a potichu.***", tail: "**Pak odešel.** Konec." });
+    expect(styles(joinBodies(cutBody(both, 1).head, cutBody(both, 1).tail, true))).toBe(styles(both));
+    // Bold that opens where the italics go on is another matter: both are open on the next slide.
+    expect(plainText(cutBody("Řekl *to potichu. **Pak** odešel.* Konec.", 1).tail)).toBe("Pak odešel. Konec.");
+  });
 });
 
 describe("the smallest size", () => {

@@ -121,13 +121,23 @@ function unitsOf(paragraphs: string[]): Unit[] {
 }
 
 /**
+ * A unit that continues a paragraph at the top of a slide, with the marks open before it opened again. A unit that
+ * starts with the star that closes italics has them closed already, at the end of the slide before: that star goes
+ * and the italics are not opened, because the two stars together would read as a bold mark with no partner.
+ */
+function reopened(unit: Unit): string {
+  if (unit.open.includes("italic") && /^\*(?!\*)/u.test(unit.text)) return wrapOpenMarks(unit.text.slice(1), unit.open.filter((mark) => mark !== "italic"), []);
+  return wrapOpenMarks(unit.text, unit.open, []);
+}
+
+/**
  * The body made of these units. A paragraph cut by the slide boundary closes its open marks at the end of this
  * slide (`next` is the unit that follows) and its first unit here opens again the marks open before it.
  */
 function bodyOf(units: Unit[], next?: Unit): string {
   let body = "";
   units.forEach((unit, index) => {
-    const text = index === 0 && !unit.startsParagraph ? wrapOpenMarks(unit.text, unit.open, []) : unit.text;
+    const text = index === 0 && !unit.startsParagraph ? reopened(unit) : unit.text;
     body += index === 0 ? text : unit.startsParagraph ? `\n${text}` : ` ${text}`;
   });
   return next && !next.startsParagraph && next.open.length ? wrapOpenMarks(body, [], next.open) : body;
