@@ -13,6 +13,7 @@ import type { Photo } from "@/lib/text-carousels/model";
 import { pexelsPhoto, type PexelsResult } from "@/lib/text-carousels/pexels";
 import { cn } from "@/lib/utils";
 import type { CarouselStore } from "./use-carousel-store";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 type SearchState = { query: string; page: number; photos: PexelsResult[]; hasMore: boolean };
 /** Files shrunk and sent side by side. Each is decoded at full size first, so only a few go at a time. */
@@ -33,6 +34,7 @@ export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, adde
 }) {
   const { lang } = useLang();
   const t = textCarousels[lang].photo;
+  const returnFocus = useReturnFocus(open);
   const file = useRef<HTMLInputElement>(null);
   /** How many of the picked files are through, while an upload runs. */
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -88,7 +90,7 @@ export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, adde
   return (
     // The dialog stays open while files upload: closed, it could leave a file in storage that no carousel uses.
     <Dialog open={open} onOpenChange={(next) => { if (!uploading) onOpenChange(next); }}>
-      <DialogContent className="max-w-3xl" data-testid="carousel-photo-dialog">
+      <DialogContent className="max-w-3xl" data-testid="carousel-photo-dialog" onCloseAutoFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle>{t.dialogTitle}</DialogTitle>
           <DialogDescription>{t.dialogHelp}</DialogDescription>
@@ -111,7 +113,7 @@ export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, adde
           >
             <Label htmlFor="carousel-photo-search">{t.search}</Label>
             <div className="flex gap-2">
-              <Input id="carousel-photo-search" value={text} onChange={(event) => setText(event.target.value)} placeholder={t.searchPlaceholder} maxLength={80} autoComplete="off" />
+              <Input id="carousel-photo-search" value={text} onChange={(event) => setText(event.target.value)} placeholder={t.searchPlaceholder} maxLength={80} autoComplete="off" className="max-md:text-base" />
               <Button type="submit" variant="outline" disabled={busy || !text.trim()}>
                 <Search aria-hidden="true" />{busy ? t.searching : t.searchSubmit}
               </Button>
@@ -132,7 +134,7 @@ export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, adde
                         <button
                           type="button"
                           className={cn("group relative block w-full overflow-hidden rounded-md border-2 text-left focus-ring", isAdded ? "border-primary" : "border-border")}
-                          aria-label={t.pick(photo.photographer || "Pexels")}
+                          aria-label={photo.alt ? `${t.pick(photo.photographer || "Pexels")}: ${photo.alt}` : t.pick(photo.photographer || "Pexels")}
                           aria-pressed={isAdded}
                           disabled={isAdded}
                           onClick={() => onAdd([chosen])}
