@@ -41,6 +41,8 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
   const query = useQuery({ queryKey: qk.textCarousels, queryFn: fetchCarousels, enabled: !isPreview, staleTime: 60_000 });
   const [previewList, setPreviewList] = useState<Carousel[]>(() => [demoCarousel()]);
   const previewFiles = useRef(new Map<string, Blob>());
+  /** How many saves each carousel has started, so an older save that returns late is told apart from the newest. */
+  const saveTurns = useRef(new Map<string, number>());
 
   const put = useCallback((change: (list: Carousel[]) => Carousel[]) => {
     if (isPreview) setPreviewList((current) => sorted(change(current)));
@@ -54,8 +56,15 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
   }, [isPreview, put]);
 
   const save = useCallback(async (id: string, title: string, deck: Deck) => {
+    const turn = (saveTurns.current.get(id) ?? 0) + 1;
+    saveTurns.current.set(id, turn);
+    const write = (updatedAt?: string) => put((list) => list.map((item) => (item.id === id ? { ...item, title, deck, ...(updatedAt ? { updatedAt } : {}) } : item)));
+    // The list holds the edit before the save returns, so a carousel reopened at once starts from this deck. A
+    // failed save keeps it: the editor says so and saves again.
+    write();
     const updatedAt = isPreview ? new Date().toISOString() : await saveCarousel(id, title, deck);
-    put((list) => list.map((item) => (item.id === id ? { ...item, title, deck, updatedAt } : item)));
+    // A later save of the same carousel has put its own values in the list by now; this one must not undo them.
+    if (saveTurns.current.get(id) === turn) write(updatedAt);
   }, [isPreview, put]);
 
   const remove = useCallback(async (id: string) => {
