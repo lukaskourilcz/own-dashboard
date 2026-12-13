@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ClipboardList,
   CircleDollarSign,
+  CodeXml,
   CreditCard,
   FolderInput,
   FileText,
@@ -65,7 +66,7 @@ type NavItem = {
   icon: LucideIcon;
 };
 
-type NavGroupId = "work" | "money" | "planning" | "library";
+type NavGroupId = "work" | "career" | "money" | "planning" | "library";
 type NavGroup = { id: NavGroupId; items: NavItem[] };
 
 const HOME_ITEM: NavItem = { value: "home", icon: LayoutDashboard };
@@ -93,9 +94,13 @@ const ALL_NAV_GROUPS: NavGroup[] = [
       { value: "competition", icon: Swords },
       { value: "opportunities", icon: FolderInput },
       { value: "clients", icon: Users },
-      { value: "career", icon: Network },
       { value: "invoices", icon: Receipt },
     ],
+  },
+  // Career (owner request, 13 December 2026): Dev jobs, the offers not applied for and the sent applications.
+  {
+    id: "career",
+    items: [{ value: "career", icon: CodeXml }],
   },
   {
     id: "money",
