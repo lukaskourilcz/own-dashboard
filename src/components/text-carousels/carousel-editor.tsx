@@ -10,6 +10,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ClipboardCopy,
+  ClipboardPaste,
   Copy,
   Download,
   Eye,
@@ -100,6 +101,7 @@ import { LookPresets, LookScopeSwitch } from "./look-presets";
 import { OutlineEditor } from "./outline-editor";
 import { PhotoLibrary } from "./photo-library";
 import { ProofDialog } from "./proof-dialog";
+import { ReplaceTextDialog } from "./replace-text-dialog";
 import { ResplitDialog } from "./resplit-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { issuesBySlide, slideIssues, warningText } from "./slide-issues";
@@ -674,6 +676,16 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     change(() => result);
     say(t.find.replaced(count), result);
   };
+  /** The dialog that loads a whole new text into the carousel. */
+  const [replacing, setReplacing] = useState(false);
+  /** The text was replaced: one step for Undo, the first text slide open, and a line that says what came out. */
+  const replaceText = (next: Deck, notice: string) => {
+    setReplacing(false);
+    change(() => next);
+    setActiveId((next.slides.find((item) => item.kind === "text") ?? next.slides[0]).id);
+    setChecked(new Set());
+    say(notice, next);
+  };
 
   const line = said && ("deck" in said ? said.deck === deck : said.slides === deck.slides.length) ? said : null;
   useEffect(() => {
@@ -986,6 +998,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
 
             <div role="tabpanel" id={`${fieldId}-panel`} aria-labelledby={`${fieldId}-tab-${tab}`} className="space-y-4">
               {tab === "text" && (
+                <Button variant="outline" size="sm" onClick={() => setReplacing(true)}><ClipboardPaste aria-hidden="true" />{t.replaceText.open}</Button>
+              )}
+              {tab === "text" && (
                 <Choice legend={t.outline.view} options={["slide", "outline"] as const} value={outline ? "outline" : "slide"} labels={t.outline.views} onChange={(next) => setOutline(next === "outline")} />
               )}
               {tab === "text" && outline && (
@@ -1124,8 +1139,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                     <h3 className="text-sm font-semibold text-foreground">{t.style.deckLook}</h3>
                     <TextStyleControls value={deck.style} onChange={changeDeckStyle} markFallback={ACCENT_LAYERS[deck.accent][0]} t={t} />
                   </div>
-                  <div className="border-t border-border pt-4">
+                  <div className="flex flex-wrap gap-1.5 border-t border-border pt-4">
                     <Button variant="outline" size="sm" disabled={!canMeasure} onClick={() => setResplitting({ slides: null })}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
+                    <Button variant="outline" size="sm" onClick={() => setReplacing(true)}><ClipboardPaste aria-hidden="true" />{t.replaceText.open}</Button>
                   </div>
                 </div>
               )}
@@ -1203,6 +1219,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
           t={t}
         />
       )}
+      <ReplaceTextDialog open={replacing} onOpenChange={setReplacing} deck={deck} measureFor={canMeasure} fontsFailed={renderer.status === "failed" || fontError} onConfirm={replaceText} t={t} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
       {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
       <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { editText(id, true); setFinding(false); }} t={t} />
