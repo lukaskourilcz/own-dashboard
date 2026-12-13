@@ -191,3 +191,28 @@ describe("Pasting into a slide's text in the outline", { timeout: 20_000 }, () =
     expect(outlineField(5).value).toBe(before);
   });
 });
+
+describe("Pasting while the slide font is not ready", { timeout: 20_000 }, () => {
+  const loading: StudioRenderer = { ...ready, fontsReady: () => false };
+  /** One line, longer than a field holds. Nothing can be split without the font. */
+  const TOO_LONG = paragraph(1, 40);
+
+  it("does not let the browser cut a paste that is longer than the field, in the slide's field and in the outline", async () => {
+    const deck = threeParts();
+    await openEditor(deck, loading);
+    await openSlide(deck.slides[1].id);
+    const field = editor().querySelector<HTMLTextAreaElement>("textarea")!;
+    expect(field.value).toBe("První část o vlaku.");
+    expect(TOO_LONG.length).toBeGreaterThan(MAX_BODY_CHARS);
+    // Left to the browser, the field's maxlength would keep the first 2,000 characters and say nothing.
+    expect((await pasteAt(field, 5, TOO_LONG)).defaultPrevented).toBe(true);
+    expect(notice()).toBe(e.pasteNoFont);
+    expect(thumbs()).toBe(4);
+    // A text that fits the field is the browser's, as before.
+    expect((await pasteAt(field, 5, paragraph(1, 5))).defaultPrevented).toBe(false);
+    await openOutline();
+    expect((await pasteAt(outlineField(3), 5, TOO_LONG)).defaultPrevented).toBe(true);
+    expect(notice()).toBe(e.pasteNoFont);
+    expect(outlineFields().map((item) => item.value)).toEqual(["První část o vlaku.", "Druhá část o lese.", "Třetí část o sněhu."]);
+  });
+});

@@ -583,7 +583,12 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     const target = deck.slides.find((item) => item.id === id);
     if (target?.kind !== "text") return false;
     const fitsField = target.body.length - Math.abs(end - start) + text.length <= MAX_BODY_CHARS;
-    if (!canMeasure) return false;
+    if (!canMeasure) {
+      // Nothing can be split before the font is there. The browser would cut a text longer than the field at the
+      // field's limit and say nothing, so that paste is not made and a line says why.
+      if (!fitsField) setSaid({ text: e.pasteNoFont, slides: deck.slides.length });
+      return !fitsField;
+    }
     if (fitsField && text.length < PASTE_FLOW_CHARS && !LINE_BREAK.test(text.trim())) return false;
     const result = pasteIntoSlide(deck, id, start, end, text, canMeasure);
     if (result.deck === deck) {
