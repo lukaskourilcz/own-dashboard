@@ -172,16 +172,18 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
     const focused = document.activeElement;
     if (thumb && focused !== thumb && focused instanceof HTMLElement && focused.id.startsWith(THUMB_ID) && list.current?.contains(focused)) thumb.focus();
   }, [activeId]);
-  // The thumbnail of the slide being edited stays in view. In the strip only the strip scrolls, never the page, so
-  // stepping through slides from the text field leaves the field where it is.
+  // The thumbnail of the slide being edited stays in view: when another slide is opened and when the open one is
+  // moved along the row. In the strip only the strip scrolls, never the page, so stepping through slides from the
+  // text field leaves the field where it is.
   const scroller = useRef<HTMLDivElement>(null);
+  const activeAt = deck.slides.findIndex((slide) => slide.id === activeId);
   useEffect(() => {
     const thumb = document.getElementById(`${THUMB_ID}${activeId}`);
     const box = scroller.current;
     if (!thumb || !box) return;
     if (view === "grid") thumb.scrollIntoView({ block: "nearest", inline: "nearest" });
     else box.scrollLeft += scrollShift(box.getBoundingClientRect(), thumb.getBoundingClientRect());
-  }, [activeId, view]);
+  }, [activeId, activeAt, view]);
   const helpId = useId();
   const grid = view === "grid";
   return (
