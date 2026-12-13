@@ -442,38 +442,52 @@ export function splitSlideAt(deck: Deck, id: string, offset: number): { deck: De
   return { deck: { ...deck, slides }, id: next.id };
 }
 
-/** Joins the text slide at `index` with the text slide after it. `at` is where the second one's text starts. */
-function mergeAt(deck: Deck, index: number): { deck: Deck; at: number } | null {
+/**
+ * Why two text slides are not joined. "long": together they are longer than a body may be (2,000 characters).
+ * "quotes": both have a pull quote and a slide shows one, so the second would be lost.
+ */
+export type JoinRefusal = "long" | "quotes";
+
+/**
+ * Joins the text slide at `index` with the text slide after it. `at` is where the second one's text starts.
+ * Null when the two are not text slides side by side; `refused` when they are and cannot be joined.
+ */
+function mergeAt(deck: Deck, index: number): { deck: Deck; at: number; refused?: undefined } | { refused: JoinRefusal } | null {
   const slide = deck.slides[index];
   const next = deck.slides[index + 1];
   if (!slide || slide.kind !== "text" || next?.kind !== "text") return null;
+  if (slide.quote.trim() && next.quote.trim()) return { refused: "quotes" };
   const { body, at } = joinAt(slide.body, next.body, next.continues === true);
-  if (body.length > MAX_BODY_CHARS) return null;
+  if (body.length > MAX_BODY_CHARS) return { refused: "long" };
   const slides = [...deck.slides];
-  slides[index] = { ...slide, body, quote: slide.quote || next.quote };
+  // The one quote between the two stays; a quote of spaces alone is none.
+  slides[index] = { ...slide, body, quote: slide.quote.trim() ? slide.quote : next.quote };
   slides.splice(index + 1, 1);
   return { deck: { ...deck, slides }, at };
 }
 
 /**
  * Joins a text slide with the next text slide; the joined text keeps both slides' paragraphs. A paragraph that was
- * cut across the two is one paragraph again. Returns the deck unchanged when the joined text would be longer than a
- * body may be (2,000 characters).
+ * cut across the two is one paragraph again. Returns the deck unchanged when the two cannot be joined (see
+ * `JoinRefusal`).
  */
 export function mergeWithNext(deck: Deck, id: string): Deck {
-  return mergeAt(deck, deck.slides.findIndex((slide) => slide.id === id))?.deck ?? deck;
+  const merged = mergeAt(deck, deck.slides.findIndex((slide) => slide.id === id));
+  return merged && !merged.refused ? merged.deck : deck;
 }
 
 /**
  * Joins a text slide into the text slide before it, as Backspace at the start of its text does. `id` is the slide
  * that now holds both texts and `offset` is where the joined text starts in its body: the place for the caret.
- * `id` is null and the deck unchanged when there is no text slide right before it, or when the two are too long
- * for one body.
+ * `id` is null and the deck unchanged when there is no text slide right before it, or when the two cannot be
+ * joined; `reason` then says why (see `JoinRefusal`).
  */
-export function mergeUp(deck: Deck, id: string): { deck: Deck; id: string | null; offset: number } {
+export function mergeUp(deck: Deck, id: string): { deck: Deck; id: string | null; offset: number; reason?: JoinRefusal } {
   const index = deck.slides.findIndex((slide) => slide.id === id);
   const merged = index > 0 ? mergeAt(deck, index - 1) : null;
-  return merged ? { deck: merged.deck, id: deck.slides[index - 1].id, offset: merged.at } : { deck, id: null, offset: 0 };
+  if (!merged) return { deck, id: null, offset: 0 };
+  if (merged.refused) return { deck, id: null, offset: 0, reason: merged.refused };
+  return { deck: merged.deck, id: deck.slides[index - 1].id, offset: merged.at };
 }
 
 /** A new text slide with the look of another one, as a split makes it. */
@@ -492,7 +506,8 @@ function holds(deck: Deck, slide: Slide, measureFor: MeasureFor): boolean {
  * sentence to the end of this one, and takes the next slide away when that was all it held. Formatting open at
  * the cut is closed on one slide and opened again on the other, and a paragraph cut by the move stays one
  * paragraph. `moved` is false and the deck unchanged when there is nothing to move: this slide holds a single
- * sentence (push), no text slide follows (pull), the carousel is full, or a body would pass 2,000 characters.
+ * sentence (push), no text slide follows (pull), the carousel is full, a body would pass 2,000 characters, or the
+ * pull would take the next slide away with a pull quote this slide has no place for.
  * With `measureFor`, `fits` tells whether the slide that took the sentence still holds its text at its size.
  */
 export function shiftSentence(deck: Deck, id: string, direction: "push" | "pull", measureFor?: MeasureFor): { deck: Deck; moved: boolean; fits: boolean } {
@@ -520,7 +535,7 @@ export function shiftSentence(deck: Deck, id: string, direction: "push" | "pull"
   if (!head) return none;
   if (!tail) {
     const merged = mergeAt(deck, index);
-    return merged ? done(merged.deck, index) : none;
+    return merged && !merged.refused ? done(merged.deck, index) : none;
   }
   const body = joinBodies(slide.body, head, next.continues === true);
   if (body.length > MAX_BODY_CHARS) return none;

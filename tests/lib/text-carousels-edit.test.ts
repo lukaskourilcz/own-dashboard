@@ -338,7 +338,29 @@ describe("joining into the slide before", () => {
     const long = paragraph(1, 20);
     const two = insertTextSlide(updateSlide(deck, slide.id, { body: long }), slide.id, long);
     expect(long.length * 2).toBeGreaterThan(MAX_BODY_CHARS);
-    expect(mergeUp(two.deck, two.id as string)).toEqual({ deck: two.deck, id: null, offset: 0 });
+    expect(mergeUp(two.deck, two.id as string)).toEqual({ deck: two.deck, id: null, offset: 0, reason: "long" });
+  });
+
+  it("does not join two slides that both have a pull quote, so neither quote is lost", () => {
+    const deck = story();
+    const [first, second] = texts(deck);
+    const quoted = updateSlide(updateSlide(deck, first.id, { quote: "Citát první" }), second.id, { quote: "Citát druhý" });
+    // Before, the joined slide kept the first quote and the second one was nowhere in the carousel.
+    expect(mergeUp(quoted, second.id)).toEqual({ deck: quoted, id: null, offset: 0, reason: "quotes" });
+    expect(mergeWithNext(quoted, first.id)).toBe(quoted);
+    // An empty slide that holds only a quote is not swallowed by the quoted slide above it.
+    const added = insertTextSlide(quoted, first.id, "");
+    const only = updateSlide(added.deck, added.id as string, { quote: "Jen velký citát" });
+    expect(mergeUp(only, added.id as string)).toEqual({ deck: only, id: null, offset: 0, reason: "quotes" });
+    // The last sentence of a quoted slide is not pulled up either: the slide would go, and its quote with it.
+    expect(shiftSentence(quoted, first.id, "pull")).toEqual({ deck: quoted, moved: false, fits: true });
+    // One quote between the two moves to the joined slide, from either side; spaces alone are no quote.
+    const lower = mergeUp(updateSlide(quoted, first.id, { quote: "  " }), second.id);
+    expect(lower.id).toBe(first.id);
+    expect(texts(lower.deck)[0]).toMatchObject({ body: `${first.body}\n${second.body}`, quote: "Citát druhý" });
+    const upper = mergeUp(updateSlide(quoted, second.id, { quote: "" }), second.id);
+    expect(texts(upper.deck)[0].quote).toBe("Citát první");
+    expect(upper.reason).toBeUndefined();
   });
 });
 

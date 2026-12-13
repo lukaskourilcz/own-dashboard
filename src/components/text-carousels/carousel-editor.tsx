@@ -549,13 +549,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     const caret = body.current?.caret();
     if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret));
   };
-  /** Joins a text slide into the one before it and says so when the two are too long for one slide. Returns the slide that holds both. */
+  /** Joins a text slide into the one before it and says why when the two cannot be joined. Returns the slide that holds both. */
   const joinUp = (id: string): { id: string; offset: number } | null => {
     const at = deck.slides.findIndex((item) => item.id === id);
     if (deck.slides[at]?.kind !== "text" || deck.slides[at - 1]?.kind !== "text") return null;
     const result = mergeUp(deck, id);
     if (!result.id) {
-      setSaid({ text: e.mergeTooLong, slides: deck.slides.length });
+      setSaid({ text: result.reason === "quotes" ? e.mergeBothQuotes : e.mergeTooLong, slides: deck.slides.length });
       return null;
     }
     change(() => result.deck);
