@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -147,6 +147,8 @@ function readPreviewSize(): PreviewSize {
 /** Keys with their own meaning in the focused control, so one-key shortcuts and slide arrows leave them alone. */
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="tablist"], [role="slider"], [role="radiogroup"], [role="listbox"]';
 const PRESSABLE = 'button, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"]';
+/** An open dialog; the app's dialogs leave the page when they close. */
+const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 function IconButton({ label, onClick, disabled, pressed, children }: { label: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: React.ReactNode }) {
   return (
@@ -231,6 +233,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [fontError, setFontError] = useState(false);
   const [captionCopied, setCaptionCopied] = useState<"ok" | "failed" | null>(null);
   const body = useRef<FormattedFieldHandle>(null);
+  const root = useRef<HTMLDivElement>(null);
 
   // Autosave: the latest values, one save at a time, and another pass when edits arrived during a save.
   const latest = useRef<Snapshot>({ title, deck });
@@ -460,10 +463,18 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     }
   };
 
-  /** The shortcuts listed in `shortcuts-dialog.tsx`. Keys pressed inside a dialog belong to that dialog. */
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (target.closest('[role="dialog"]')) return;
+  /**
+   * The shortcuts listed in `shortcuts-dialog.tsx`, heard on the window so they also work when focus has fallen
+   * to the page: after a click on the preview, or when the focused button went away. Left alone are keys pressed
+   * while a dialog is open, keys another control has already used, and keys typed into a field outside the editor.
+   */
+  const onShortcut = (event: globalThis.KeyboardEvent) => {
+    const editor = root.current;
+    // No box means the editor is hidden or no longer on the page.
+    if (event.defaultPrevented || !editor || editor.getClientRects().length === 0) return;
+    const target = event.target instanceof HTMLElement ? event.target : document.body;
+    if (target.closest(DIALOG) || document.querySelector(DIALOG)) return;
+    if (target.closest(TYPING) && !editor.contains(target)) return;
     const mod = event.metaKey || event.ctrlKey;
     const key = event.key;
     const letter = key.toLowerCase();
@@ -498,6 +509,16 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     else if (key === "Escape" && selected.length) run(() => setChecked(new Set()));
     else if (key === " " && !target.closest(PRESSABLE)) run(() => setProofing(true));
   };
+  // One listener for the editor's life; it calls the handler of the latest render.
+  const shortcut = useRef(onShortcut);
+  useLayoutEffect(() => {
+    shortcut.current = onShortcut;
+  });
+  useEffect(() => {
+    const listen = (event: globalThis.KeyboardEvent) => shortcut.current(event);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = TABS.indexOf(tab);
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -525,7 +546,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   };
 
   return (
-    <div className="space-y-4" data-testid="carousel-editor" onKeyDown={onKeyDown}>
+    <div ref={root} className="space-y-4" data-testid="carousel-editor">
       <div className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
         <IconButton label={e.back} onClick={onBack}><ArrowLeft aria-hidden="true" /></IconButton>
         <Input
