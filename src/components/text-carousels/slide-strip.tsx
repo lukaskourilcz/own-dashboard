@@ -211,7 +211,8 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
             <BookOpen aria-hidden="true" />{closingBusy ? t.closing.copying : hasClosing ? t.closing.open : t.closing.add}
           </Button>
         )}
-        <p id={helpId} title={e.selectionHelp} className="hidden min-w-0 flex-1 truncate text-xs text-foreground-muted lg:block">{e.selectionHelp}</p>
+        {/* Not shown on screen (owner request): it still tells screen reader users how to use the slide list. */}
+        <p id={helpId} className="sr-only">{e.selectionHelp}</p>
         {/* Empty while nothing is ticked, so adding or deleting a slide does not read out "0 of N selected". */}
         <p className="sr-only" aria-live="polite">{selected.size ? e.selection(selected.size, deck.slides.length) : ""}</p>
         <div role="group" aria-label={e.view} className="ml-auto flex items-center gap-0.5">
