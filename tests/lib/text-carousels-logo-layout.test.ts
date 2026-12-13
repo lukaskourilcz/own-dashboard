@@ -310,20 +310,33 @@ function closing(options: { format?: Format; place: (typeof CLOSING_LOGO_PLACES)
 }
 
 describe("the logo on the closing slide", () => {
-  it("puts the logo under the shops as the last part of the stack, inside the stack's room", () => {
-    const want: Record<Format, number> = { "4:5": 1139.04, "3:4": 1197.04, "1:1": 942.16 };
+  it("puts the logo under the shops and the line under them as the last part of the stack, inside the stack's room", () => {
+    const want: Record<Format, number> = { "4:5": 1185.24, "3:4": 1247.24, "1:1": 969.16 };
     const bottom: Record<Format, number> = { "4:5": 1254, "3:4": 1344, "1:1": 1016 };
-    // The gap above the shops' logos, which the owner's logo keeps under them too.
+    // The gap above the shops' logos, which the owner's logo keeps above it too.
     const gap: Record<Format, number> = { "4:5": 40, "3:4": 48, "1:1": 32 };
     const coverHeights = (item: SlideLayout) => item.ops.filter((op) => op.kind === "image" && op.picture.path !== PICTURE).map((op) => (op.kind === "image" ? op.h : 0));
+    /** The covers and the shops' plates and logos drawn before the owner's logo. */
+    const boxesAbove = (item: SlideLayout) => item.ops.slice(0, item.logo!.at).filter((op): op is Extract<DrawOp, { kind: "image" | "rect" }> => (op.kind === "image" || op.kind === "rect") && op.w < 1080);
     for (const format of FORMATS) {
       const { layout } = closing({ format, place: "under-shops" });
-      expect(layout.logo!.y).toBeCloseTo(want[format], 6);
+      expect(layout.logo!.y, format).toBeCloseTo(want[format], 6);
       expect(layout.logo).toMatchObject({ x: 438, w: 204, h: 46 });
       expect(layout.logo!.y + layout.logo!.h).toBeLessThanOrEqual(bottom[format]);
-      const above = layout.ops.slice(0, layout.logo!.at).filter((op): op is Extract<DrawOp, { kind: "image" | "rect" }> => (op.kind === "image" || op.kind === "rect") && op.w < 1080);
+      const above = boxesAbove(layout);
       for (const op of above) expect(op.y + op.h, format).toBeLessThanOrEqual(layout.logo!.y - gap[format] + E);
-      expect(Math.max(...above.map((op) => op.y + op.h))).toBeCloseTo(layout.logo!.y - gap[format], 6);
+      // The line under the shops stands between them and the logo, which keeps the shops' gap under it.
+      const shopsBottom = Math.max(...above.map((op) => op.y + op.h));
+      const line = layout.ops.slice(0, layout.logo!.at).filter((op): op is Extract<DrawOp, { kind: "text" }> => op.kind === "text" && op.y > shopsBottom);
+      // Drawn in capitals, with the Czech ties as no-break spaces.
+      const plainText = (text: string) => text.toLocaleLowerCase("cs").replace(/\s+/gu, " ");
+      expect(line.map((op) => plainText(op.text)), format).toEqual([plainText(demoClosing.footer!)]);
+      // Its descenders end a quarter of its size under the baseline.
+      expect(line[0].y + line[0].font.size * 0.25, format).toBeLessThanOrEqual(layout.logo!.y - gap[format] + E);
+      // Without that line the logo moves up under the shops, with the same gap.
+      const bare = closing({ format, place: "under-shops", slide: { footer: "" } }).layout;
+      expect(Math.max(...boxesAbove(bare).map((op) => op.y + op.h)), format).toBeCloseTo(bare.logo!.y - gap[format], 6);
+      expect(bare.logo!.y, format).toBeLessThan(layout.logo!.y);
       // The covers never grow for the logo; on a full slide they give up the height it takes.
       const plain = layoutSlide(demoClosing, { ...demo, format }, measureFor, { index: 3, total: 4 });
       coverHeights(layout).forEach((height, index) => expect(height).toBeLessThanOrEqual(coverHeights(plain)[index]));

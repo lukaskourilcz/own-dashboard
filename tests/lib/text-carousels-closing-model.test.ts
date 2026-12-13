@@ -170,6 +170,21 @@ describe("find and replace on the closing slide", () => {
     expect(replaced.logos).toEqual(closing.logos);
   });
 
+  it("finds and replaces in the line under the logos too, within its 120 characters", () => {
+    const closing = finished({ caption: "napsala: Eva Vzorová", footer: "Dostupná na všech platformách" });
+    const deck = { ...withClosing(closing), slides: [closing] };
+    expect(findInDeck(deck, "všech")).toEqual([{ slideId: closing.id, field: "footer", count: 1 }]);
+    const replaced = replaceInDeckCounted(deck, "všech", "mnoha");
+    expect((replaced.deck.slides[0] as ClosingSlide).footer).toBe("Dostupná na mnoha platformách");
+    expect([replaced.replaced, replaced.skipped]).toEqual([1, 0]);
+    const skipped = replaceInDeckCounted(deck, "všech", "b".repeat(120));
+    expect((skipped.deck.slides[0] as ClosingSlide).footer).toBe("Dostupná na všech platformách");
+    expect([skipped.replaced, skipped.skipped]).toEqual([0, 1]);
+    // A slide saved before the line under the logos is left without one.
+    const old = finished();
+    expect("footer" in (replaceInDeck({ ...demoDeck(), slides: [old] }, "vlak", "rychlík").slides[0] as ClosingSlide)).toBe(false);
+  });
+
   it("keeps the heading and the line within their limits", () => {
     const closing = finished({ heading: "a", caption: "a" });
     // A replacement longer than the field may be leaves the field as it was and counts the match as skipped.
@@ -186,7 +201,7 @@ describe("find and replace on the closing slide", () => {
 });
 
 describe("the outline with a closing slide", () => {
-  it("shows the closing slide as a row with its heading, or its line when there is none", () => {
+  it("shows the closing slide as a row with its heading, or its first line with text when there is none", () => {
     const render = (slide: ClosingSlide, t: typeof en) => {
       const deck = withClosing(slide);
       const outline = createElement(OutlineEditor, { deck, activeId: deck.slides[0].id, issues: new Map(), onActivate: () => {}, onChangeBody: () => {}, onSplit: () => {}, onMergeUp: () => {}, onRemove: () => {}, t });
@@ -195,6 +210,7 @@ describe("the outline with a closing slide", () => {
     expect(render(finished(), en)).toContain("Closing · </span><span class=\"font-medium text-foreground\">Noční vlak</span>");
     expect(render(finished({ heading: " " }), cs)).toContain("Závěr · </span><span class=\"font-medium text-foreground\">Dostupná na všech platformách</span>");
     expect(render(blank(), en)).toContain(`Closing · </span><span class="text-foreground-subtle">${en.outline.untitled}</span>`);
+    expect(render({ ...blank(), footer: "Available on all platforms" }, en)).toContain("Closing · </span><span class=\"font-medium text-foreground\">Available on all platforms</span>");
   });
 });
 
@@ -240,20 +256,20 @@ describe("making and placing the closing slide", () => {
     expect(closingPhotos(demoDeck().slides[1])).toEqual([]);
   });
 
-  it("starts with the line, white plates and a glow in the carousel's colours", () => {
+  it("starts with the line under the logos, white plates and a glow in the carousel's colours", () => {
     const slide = newClosingSlide(en.closing.defaultCaption);
-    expect(slide).toMatchObject({ kind: "closing", heading: "", caption: "Available on all platforms", book: null, audiobook: null, logos: [], plates: true });
+    expect(slide).toMatchObject({ kind: "closing", heading: "", caption: "", footer: "Available on all platforms", book: null, audiobook: null, logos: [], plates: true });
     expect(slide.background).toEqual({ kind: "generated", style: "glow", palette: [], variant: 0 });
     expect(slide.photo).toBeUndefined();
     expect(slide.hidden).toBeUndefined();
-    expect(newClosingSlide(cs.closing.defaultCaption).caption).toBe("Dostupná na všech platformách");
-    expect({ ...newClosingSlide("Řádek"), id: "x" }).toEqual({ ...blank("Řádek"), id: "x" });
+    expect(newClosingSlide(cs.closing.defaultCaption).footer).toBe("Dostupná na všech platformách");
+    expect({ ...newClosingSlide("Řádek"), id: "x" }).toEqual({ ...blank(), footer: "Řádek", id: "x" });
     // Two new slides never share a palette, and the default stays empty.
     const other = newClosingSlide("");
     other.background.palette.push("#000000");
     expect(slide.background.palette).toEqual([]);
     expect(DEFAULT_CLOSING_BACKGROUND.palette).toEqual([]);
-    expect(newClosingSlide("x".repeat(200)).caption).toHaveLength(120);
+    expect(newClosingSlide("x".repeat(200)).footer).toHaveLength(120);
     expect(DeckSchema.safeParse(stored(withClosing(slide))).success).toBe(true);
   });
 

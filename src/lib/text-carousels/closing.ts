@@ -37,13 +37,17 @@ export function isClosing(slide: Slide | undefined): slide is ClosingSlide {
   return slide?.kind === "closing";
 }
 
-/** A new closing slide: no heading, the given line, no covers, no logos, white plates and a glow background. */
-export function newClosingSlide(caption: string): ClosingSlide {
+/**
+ * A new closing slide: no heading, an empty line under the covers, the given line under the logos, no covers, no
+ * logos, white plates and a glow background.
+ */
+export function newClosingSlide(footer: string): ClosingSlide {
   return {
     id: newId(),
     kind: "closing",
     heading: "",
-    caption: caption.slice(0, CLOSING_CAPTION_MAX),
+    caption: "",
+    footer: footer.slice(0, CLOSING_CAPTION_MAX),
     book: null,
     audiobook: null,
     logos: [],
@@ -116,6 +120,9 @@ export function newestClosing(carousels: ReadonlyArray<Carousel>, exceptId: stri
   return null;
 }
 
+/** The optional fields a copy keeps when the source has them: the line under the logos, font sizes and shifts. */
+const CARRIED = ["footer", "headingScale", "captionScale", "footerScale", "bookShift", "audiobookShift"] as const;
+
 /**
  * A copy of a closing slide for another carousel, with a new id. Pictures whose path is in `paths` get the new
  * path, the copy uploaded into the other carousel's folder; the others are left out, so the copy never points
@@ -132,11 +139,14 @@ export function copyClosing(source: ClosingSlide, paths: ReadonlyMap<string, str
     const picture = moved(logo.picture);
     return picture ? { name: logo.name, picture } : { name: logo.name };
   });
+  // Only fields the source has set, so a copy of a slide saved before them stays as it was.
+  const carried: Partial<Pick<ClosingSlide, (typeof CARRIED)[number]>> = Object.fromEntries(CARRIED.flatMap((key) => (source[key] === undefined ? [] : [[key, source[key]]])));
   const copy: ClosingSlide = {
     id: newId(),
     kind: "closing",
     heading: source.heading,
     caption: source.caption,
+    ...carried,
     book: moved(source.book),
     audiobook: moved(source.audiobook),
     logos,

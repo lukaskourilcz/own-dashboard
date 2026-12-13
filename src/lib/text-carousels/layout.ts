@@ -17,6 +17,7 @@ import {
   textStyle,
   type Accent,
   type ClosingCover,
+  type ClosingPart,
   type ClosingSlide,
   type CoverLogoPlace,
   type CoverSlide,
@@ -181,8 +182,8 @@ export type SlideWarning =
   | { kind: "covers-missing" }
   /** A closing slide with one cover: the other one is missing. */
   | { kind: "cover-missing"; cover: ClosingCover }
-  /** The closing slide's heading or line takes more than two lines, or its logos more than three rows. */
-  | { kind: "too-long"; part: "heading" | "caption" | "logos" }
+  /** A text of the closing slide takes more than two lines, or its logos more than three rows. */
+  | { kind: "too-long"; part: ClosingPart | "logos" }
   /** A cover drawn taller than 0.8 of its own pixels may look blurry; `height` is the height to upload it at. */
   | { kind: "soft"; cover: ClosingCover; height: number }
   /** The narrowest instant photo frame shown is under 240 px wide; `width` is its width, rounded. */
@@ -215,8 +216,20 @@ export type ClosingSlot = { part: ClosingCover; x: number; y: number; w: number;
 export type LogoSlot = { y: number; h: number };
 /** Where the logo is drawn: `at` is its image op's index in `ops`, `mode` the slide's logo colour. */
 export type SlideLogo = { at: number; x: number; y: number; w: number; h: number; mode: LogoInk };
+/** How far a closing slide's cover can move left (`min`, below 0) and right (`max`) before it reaches a side margin. */
+export type ShiftRange = { min: number; max: number };
 
-export type SlideLayout = { width: number; height: number; ops: DrawOp[]; warnings: SlideWarning[]; slots?: ClosingSlot[]; logoSlot?: LogoSlot; logo?: SlideLogo };
+export type SlideLayout = {
+  width: number;
+  height: number;
+  ops: DrawOp[];
+  warnings: SlideWarning[];
+  slots?: ClosingSlot[];
+  /** The shift range of each cover a closing slide shows, for the editor's sliders. */
+  shifts?: Partial<Record<ClosingCover, ShiftRange>>;
+  logoSlot?: LogoSlot;
+  logo?: SlideLogo;
+};
 /** Where a slide sits in its carousel, for the slide number. */
 export type SlidePosition = { index: number; total: number };
 
@@ -611,6 +624,8 @@ export function layoutText(slide: TextSlide, deck: Deck, measureFor: MeasureFor)
  * clear of the handle pill (40 + 52) and of the bottom edge. Text sizes are maxima; `one` is the smallest size a
  * heading or line keeps on one line before it may take two. `cap` is the tallest a cover may be drawn. A logo
  * plate is P tall: its logo file is 0.6 P tall and at most 4.5 P wide, a name is 0.4 P, with 0.35 P on each side.
+ * `caption` is the line under the covers, about 0.8 the size of `footer`, the line under the logos. Each gap is the
+ * room above its block; the first block under the covers takes the caption's gap.
  */
 export const CLOSING = {
   left: 72,
@@ -626,9 +641,9 @@ export const CLOSING = {
   captionLineHeight: 1.2,
   plate: { inner: 0.6, text: 0.4, padX: 0.35, gap: 0.25, rowGap: 0.25, maxWide: 4.5 },
   formats: {
-    "4:5": { top: 120, bottom: 1254, heading: { max: 88, one: 64, min: 48, gap: 48 }, coverGap: 48, cap: 640, caption: { max: 44, one: 36, min: 28, gap: 56 }, logos: { max: 84, min: 56, gap: 40 } },
-    "3:4": { top: 120, bottom: 1344, heading: { max: 88, one: 64, min: 48, gap: 56 }, coverGap: 48, cap: 700, caption: { max: 44, one: 36, min: 28, gap: 64 }, logos: { max: 84, min: 56, gap: 48 } },
-    "1:1": { top: 112, bottom: 1016, heading: { max: 72, one: 56, min: 44, gap: 36 }, coverGap: 40, cap: 480, caption: { max: 38, one: 32, min: 26, gap: 40 }, logos: { max: 72, min: 48, gap: 32 } },
+    "4:5": { top: 120, bottom: 1254, heading: { max: 88, one: 64, min: 48, gap: 48 }, coverGap: 48, cap: 640, caption: { max: 36, one: 28, min: 24, gap: 56 }, logos: { max: 84, min: 56, gap: 40 }, footer: { max: 44, one: 36, min: 28, gap: 40 } },
+    "3:4": { top: 120, bottom: 1344, heading: { max: 88, one: 64, min: 48, gap: 56 }, coverGap: 48, cap: 700, caption: { max: 36, one: 28, min: 24, gap: 64 }, logos: { max: 84, min: 56, gap: 48 }, footer: { max: 44, one: 36, min: 28, gap: 48 } },
+    "1:1": { top: 112, bottom: 1016, heading: { max: 72, one: 56, min: 44, gap: 36 }, coverGap: 40, cap: 480, caption: { max: 30, one: 26, min: 22, gap: 40 }, logos: { max: 72, min: 48, gap: 32 }, footer: { max: 38, one: 32, min: 26, gap: 32 } },
   },
 } as const;
 
@@ -669,6 +684,14 @@ function fitClosingText(text: string, font: Omit<FontSpec, "size">, sizes: { max
   const lines = fitted.lines.slice(0, 2);
   const measure = measureFor({ ...font, size: fitted.size });
   return { lines, size: fitted.size, height: lines.length * fitted.size * lineHeight, width: Math.max(...lines.map((line) => measure(line))), fits: fitted.fits };
+}
+
+type TextSizes = { max: number; one: number; min: number };
+
+/** A text's sizes times the owner's font size. At 1 the table's own stay, so a slide without one draws as before. */
+function scaledSizes(sizes: TextSizes, scale = 1): TextSizes {
+  if (scale === 1) return sizes;
+  return { max: Math.round(sizes.max * scale), one: Math.round(sizes.one * scale), min: Math.round(sizes.min * scale) };
 }
 
 /** Each logo's plate width at plate height `size`, and the box its logo file is shown in. */
@@ -768,11 +791,12 @@ type CoverPlace = { part: ClosingCover; picture: Picture | null; x: number; y: n
 
 /**
  * The closing slide (owner request, 13 December 2026): an optional heading, the book and audiobook covers side by
- * side, a line under them and the shops' logos, stacked in that order inside the margins. The text blocks are
- * measured first and the covers take the height left, up to a cap; the stack sits a little above the middle.
+ * side, a line under them, the shops' logos and a line under those, stacked in that order inside the margins. The
+ * text blocks are measured first and the covers take the height left, up to a cap; the stack sits a little above
+ * the middle. Each text can be drawn larger or smaller and each cover moved left or right within the margins.
  * Text takes a colour that reads on the background under it, on a soft scrim where no colour does. The owner's
- * logo, when the slide shows it, is the last part of the stack under the shops, or stands in the pills' row above
- * the stack; `logoSlot` says where.
+ * logo, when the slide shows it, is the last part of the stack, under the shops and the line under them, or stands
+ * in the pills' row above the stack; `logoSlot` says where.
  */
 export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: MeasureFor, logo?: DeckLogoBox): SlideLayout {
   const height = slideHeight(deck);
@@ -783,13 +807,21 @@ export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: Measu
   // The text blocks first: the covers take the height they leave.
   const titleFont = { family: deck.style.titleFont, weight: TITLE_WEIGHTS[deck.style.titleFont] };
   const boldFont = { family: look.bodyFont, weight: BODY_WEIGHTS[look.bodyFont].bold };
-  const heading = fitClosingText(slide.heading, titleFont, format.heading, CLOSING.headingLineHeight, measureFor);
-  const caption = fitClosingText(slide.caption, boldFont, format.caption, CLOSING.captionLineHeight, measureFor);
+  const heading = fitClosingText(slide.heading, titleFont, scaledSizes(format.heading, slide.headingScale), CLOSING.headingLineHeight, measureFor);
+  // A slide saved before the line under the logos holds its availability line under the covers. That line keeps
+  // the size it was drawn at, which is now the size of the line under the logos.
+  const captionSizes = slide.footer === undefined ? format.footer : format.caption;
+  const caption = fitClosingText(slide.caption, boldFont, scaledSizes(captionSizes, slide.captionScale), CLOSING.captionLineHeight, measureFor);
   const logos = fitLogos(slide.logos, format.logos, boldFont, measureFor);
+  const footer = fitClosingText(slide.footer ?? "", boldFont, scaledSizes(format.footer, slide.footerScale), CLOSING.captionLineHeight, measureFor);
   const logosHeight = logos ? logos.rows.length * logos.size + (logos.rows.length - 1) * CLOSING.plate.rowGap * logos.size : 0;
-  // The owner's logo under the shops is the last part of the stack, so the covers give up the height it takes.
+  // The first block under the covers keeps the caption's gap.
+  const logosGap = caption ? format.logos.gap : format.caption.gap;
+  const footerGap = caption || logos ? format.footer.gap : format.caption.gap;
+  // The owner's logo under the shops is the last part of the stack, under the line under them too, and keeps the
+  // shops' gap above it. The covers give up the height it takes.
   const under = logo?.place === "under-shops" ? format.logos.gap + logo.h : 0;
-  const fixed = (heading ? heading.height + format.heading.gap : 0) + (caption ? format.caption.gap + caption.height : 0) + (logos ? (caption ? format.logos.gap : format.caption.gap) + logosHeight : 0) + under;
+  const fixed = (heading ? heading.height + format.heading.gap : 0) + (caption ? format.caption.gap + caption.height : 0) + (logos ? logosGap + logosHeight : 0) + (footer ? footerGap + footer.height : 0) + under;
   const room = format.bottom - format.top - fixed;
 
   // The covers: a pair, the audiobook 0.8 as tall as the book, as large as the room, the cap and the pair's width
@@ -815,13 +847,24 @@ export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: Measu
   const audioSize = pair || audiobook ? { w: Math.round(audioHeight * audioRatio), h: audioHeight } : null;
   const groupWidth = (bookSize?.w ?? 0) + (bookSize && audioSize ? format.coverGap : 0) + (audioSize?.w ?? 0);
   const covers: CoverPlace[] = [];
+  const shifts: Partial<Record<ClosingCover, ShiftRange>> = {};
   let left = Math.round((SLIDE_WIDTH - groupWidth) / 2);
-  if (bookSize) {
-    covers.push({ part: "book", picture: book, x: left, y: coverBottom - bookSize.h, ...bookSize });
-    left += bookSize.w + format.coverGap;
-  }
-  if (audioSize) covers.push({ part: "audiobook", picture: audiobook, x: left, y: coverBottom - audioSize.h, ...audioSize });
-  const coverArea: Box = { x: covers[0].x, y: coverTop, w: groupWidth, h: coverHeight };
+  const place = (part: ClosingCover, picture: Picture | null, size: { w: number; h: number }) => {
+    let x = left;
+    // A cover the owner moved stays inside the side margins: a shift that no longer fits, after a change of
+    // format, cover or text, stops at the margin. The audiobook is drawn after the book, so it lies on top.
+    if (picture) {
+      const range = { min: CLOSING.left - left, max: CLOSING.left + CLOSING.width - left - size.w };
+      shifts[part] = range;
+      x += Math.min(range.max, Math.max(range.min, slide[`${part}Shift` as const] ?? 0));
+    }
+    covers.push({ part, picture, x, y: coverBottom - size.h, ...size });
+    left += size.w + format.coverGap;
+  };
+  if (bookSize) place("book", book, bookSize);
+  if (audioSize) place("audiobook", audiobook, audioSize);
+  const coverLeft = Math.min(...covers.map((cover) => cover.x));
+  const coverArea: Box = { x: coverLeft, y: coverTop, w: Math.max(...covers.map((cover) => cover.x + cover.w)) - coverLeft, h: coverHeight };
 
   // The background, then a text colour for each block that reads on what lies under it.
   const ground = closingGround(slide, deck, { x: SLIDE_WIDTH / 2, y: coverTop + coverHeight / 2 });
@@ -848,8 +891,10 @@ export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: Measu
   const textBox = (block: ClosingText, top: number): Box => ({ x: (SLIDE_WIDTH - block.width) / 2, y: top, w: block.width, h: block.height });
   const captionTop = coverBottom + format.caption.gap;
   const logosTop = caption ? captionTop + caption.height + format.logos.gap : coverBottom + format.caption.gap;
+  const footerTop = logos ? logosTop + logosHeight + footerGap : caption ? captionTop + caption.height + footerGap : coverBottom + footerGap;
   const headingInk = heading ? inkFor(textBox(heading, stackTop), heading.size) : look.textColor;
   const captionInk = caption ? inkFor(textBox(caption, captionTop), caption.size) : look.textColor;
+  const footerInk = footer ? inkFor(textBox(footer, footerTop), footer.size) : look.textColor;
   const coverUnder = ground.under(coverArea);
   const coverLight = isLight(averageColor(coverUnder));
   // The faint box a cover shows while it loads takes the same colour as text over the covers.
@@ -905,10 +950,14 @@ export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: Measu
   }
   if (logos && !logos.fits) warnings.push({ kind: "too-long", part: "logos" });
   ops.push(...logoOps);
+  if (footer) {
+    if (!footer.fits) warnings.push({ kind: "too-long", part: "footer" });
+    ops.push(...textLines(footer.lines, footerTop, footer.size, CLOSING.captionLineHeight, { ...boldFont, size: footer.size }, SLIDE_WIDTH / 2, "center", footerInk));
+  }
 
   let logoSlot: LogoSlot | undefined;
   if (logo && under) {
-    const stackBottom = logos ? logosTop + logosHeight : caption ? captionTop + caption.height : coverBottom;
+    const stackBottom = footer ? footerTop + footer.height : logos ? logosTop + logosHeight : caption ? captionTop + caption.height : coverBottom;
     logoSlot = { y: stackBottom + format.logos.gap, h: logo.h };
   } else if (logo) {
     // A logo in the pills' row stays clear of the stack and of a scrim above the heading. When it would come
@@ -918,7 +967,7 @@ export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: Measu
     if (h < logo.minH) warnings.push({ kind: "logo-no-room" });
     logoSlot = h < logo.minH ? { y: LOGO.margin, h: 0 } : { y: topRowY(h), h };
   }
-  const layout: SlideLayout = { width: SLIDE_WIDTH, height, ops, warnings, ...(logoSlot ? { logoSlot } : {}) };
+  const layout: SlideLayout = { width: SLIDE_WIDTH, height, ops, warnings, ...(book || audiobook ? { shifts } : {}), ...(logoSlot ? { logoSlot } : {}) };
   if (book || audiobook) return layout;
   return { ...layout, slots: covers.map((cover) => ({ part: cover.part, x: cover.x, y: cover.y, w: cover.w, h: cover.h, radius: CLOSING.radius, light: coverLight })) };
 }

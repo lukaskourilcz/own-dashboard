@@ -229,6 +229,17 @@ export const TextSlideSchema = z.object({
 export const MAX_LOGOS = 12;
 export const CLOSING_HEADING_MAX = 80;
 export const CLOSING_CAPTION_MAX = 120;
+/** The three texts of the closing slide, top to bottom: over the covers, under them and under the logos. */
+export const CLOSING_TEXTS = ["heading", "caption", "footer"] as const;
+export type ClosingPart = (typeof CLOSING_TEXTS)[number];
+/** A closing text's font size is 0.6 to 1.6 times the size the layout gives it. */
+export const CLOSING_SCALE_MIN = 0.6;
+export const CLOSING_SCALE_MAX = 1.6;
+/**
+ * A stored shift is at most the slide's width either way. The layout stops a cover at the side margins, and a
+ * narrow cover beside a wide one can travel further than half the slide, so the limit only refuses nonsense.
+ */
+export const COVER_SHIFT_MAX = SLIDE_WIDTH;
 export const LOGO_NAME_MAX = 40;
 /**
  * Characters that take no room on a slide: soft hyphen, zero-width space, joiners, direction marks, word joiner and
@@ -301,17 +312,33 @@ export type ClosingBackground = z.infer<typeof ClosingBackgroundSchema>;
 /** A new closing slide's background: a glow, in the carousel's colours until a cover gives its own. */
 export const DEFAULT_CLOSING_BACKGROUND: Readonly<ClosingBackground> = { kind: "generated", style: "glow", palette: [], variant: 0 };
 
+const TextScale = z.number().min(CLOSING_SCALE_MIN).max(CLOSING_SCALE_MAX).optional();
+const CoverShift = z.number().int().min(-COVER_SHIFT_MAX).max(COVER_SHIFT_MAX).optional();
+
 /**
- * The last slide (owner request, 13 December 2026): the book cover and the audiobook cover, a line under them and
- * the shops and apps that sell them. It stays last in the carousel.
+ * The last slide (owner request, 13 December 2026): the book cover and the audiobook cover, a line under them, the
+ * shops and apps that sell them and a line under those. It stays last in the carousel.
  */
 export const ClosingSlideSchema = z.object({
   ...SlideBase,
   kind: z.literal("closing"),
   heading: z.string().max(CLOSING_HEADING_MAX),
+  /** The line under the covers, such as who wrote the book and who reads it. */
   caption: z.string().max(CLOSING_CAPTION_MAX),
+  /**
+   * The line under the logos, such as "Available on all platforms". A slide saved before it has none: its line
+   * under the covers then keeps the size it was drawn at.
+   */
+  footer: z.string().max(CLOSING_CAPTION_MAX).optional(),
+  /** Font size of each text times the layout's own; unset is 1. */
+  headingScale: TextScale,
+  captionScale: TextScale,
+  footerScale: TextScale,
   book: PictureSchema.nullable(),
   audiobook: PictureSchema.nullable(),
+  /** How far each cover moves right (or left, below 0) in slide pixels; unset is 0. A missing cover ignores it. */
+  bookShift: CoverShift,
+  audiobookShift: CoverShift,
   logos: z.array(LogoSchema).max(MAX_LOGOS),
   /** Logos sit on white plates; off for white logos made for a dark ground. */
   plates: z.boolean(),
@@ -465,7 +492,7 @@ export function slideText(slide: Slide): string {
     slide.kind === "cover"
       ? [slide.title, slide.subtitle, ...(slide.instants ?? []).map((instant) => instantNote(instant.note))]
       : slide.kind === "closing"
-        ? [slide.heading, slide.caption, slide.logos.map((logo) => logo.name.trim()).join(", ")]
+        ? [slide.heading, slide.caption, slide.logos.map((logo) => logo.name.trim()).join(", "), slide.footer ?? ""]
         : [plainText(slide.body), plainText(slide.quote)];
   // Each part ends a sentence for a screen reader, without doubling punctuation the owner already wrote.
   return parts.map((part) => part.trim()).filter(Boolean).map((part, index, all) => (index < all.length - 1 && !/[.!?…:]$/u.test(part) ? `${part}.` : part)).join(" ");

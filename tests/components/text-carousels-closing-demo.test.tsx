@@ -8,6 +8,8 @@ import { useCarouselStore, type CarouselStore } from "@/components/text-carousel
 import { closingDemoCarousel, drawDemoPicture } from "@/lib/demo/text-carousel-closing-demo";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { closingPictures } from "@/lib/text-carousels/closing";
+import { layoutSlide } from "@/lib/text-carousels/layout";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { DeckSchema, UPLOAD_PATH } from "@/lib/text-carousels/model";
 
 /** The preview store: the closing-slide fixture behind `?studioFixture=closing`, its drawn pictures and PNG uploads. */
@@ -48,6 +50,10 @@ describe("The closing-slide preview fixture", () => {
     const pictures = closingPictures(carousel.deck.slides[3]);
     expect(pictures).toHaveLength(3);
     for (const picture of pictures) expect(picture.path).toMatch(UPLOAD_PATH);
+    // A made-up credit line under the covers and the default line under the logos, which fit without a warning.
+    const closing = carousel.deck.slides[3];
+    expect(closing.kind === "closing" && [closing.caption, closing.footer]).toEqual(["napsala: Eva Vzorová | čte: Adam Vzor", "Dostupná na všech platformách"]);
+    for (const format of ["4:5", "3:4", "1:1"] as const) expect(layoutSlide(closing, { ...carousel.deck, format }, metricsMeasureFor).warnings, format).toEqual([]);
     // The plain demo carousel the other tests use stays as it was.
     expect(demoCarousel().deck.slides).toHaveLength(3);
   });

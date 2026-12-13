@@ -136,7 +136,7 @@ describe("Closing slide fields", () => {
 
     expect(heading.maxLength).toBe(80);
     expect(caption.maxLength).toBe(120);
-    expect(caption.value).toBe(c.defaultCaption);
+    expect(caption.value).toBe("");
     await act(async () => { type(heading, "Noční vlak"); });
     await act(async () => { type(caption, "Všude"); });
     expect(changes).toEqual([{ next: { heading: "Noční vlak" }, key: "heading" }, { next: { caption: "Všude" }, key: "caption" }]);
