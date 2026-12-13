@@ -30,7 +30,7 @@ Unfinished work is kept in the browser tab (`sessionStorage`, key `od.coverLette
 
 ### Data
 
-`cover_letters` holds the title, company, role, language (`en` or `cs`), text, sent date, tags and an optional `saved_position_id`. The policies are own-only, and a letter can point only at the owner's own saved offer. When Mark as applied removes a saved offer, its letters keep their text and lose the link (`on delete set null`). Mark as applied writes `sent_on` on the letter that went out. Dev jobs reads only the ids and offer links of letters, never their text. See [Career pipeline](career-pipeline.md).
+`cover_letters` holds the title, company, role, language (`en` or `cs`), text, sent date, tags and an optional `saved_position_id`. The policies are own-only, and a letter can point only at the owner's own saved offer. When Mark as applied removes a saved offer, its letters keep their text and lose the link (`on delete set null`). Mark as applied writes `sent_on` on the letter that went out, unless the letter already has one. Dev jobs reads only the ids and offer links of letters, never their text. See [Career pipeline](career-pipeline.md).
 
 ## CV
 
