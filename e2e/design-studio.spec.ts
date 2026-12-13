@@ -94,6 +94,35 @@ for (const lang of ["en", "cs"] as const) {
     await editor.getByRole("button", { name: cs ? "Jeden slide" : "One slide", exact: true }).click();
     await expect(body).toBeVisible();
 
+    // A long paste into a slide flows on to new slides, with the caret after it; Undo in the status line takes it back.
+    const pasted = Array.from({ length: 12 }, () => "Ráno jsme vyšli z chaty ještě za tmy a v údolí se držela hustá mlha. Cesta vedla podél potoka a po chvíli se stočila k lesu, kde jsme u staré lávky potkali hajného se psem.").join("\n\n");
+    await body.evaluate((element: HTMLTextAreaElement, text) => {
+      element.focus();
+      element.setSelectionRange(element.value.length, element.value.length);
+      const clipboard = new DataTransfer();
+      clipboard.setData("text/plain", `\n${text}`);
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }));
+    }, pasted);
+    const notice = editor.getByTestId("carousel-notice");
+    await expect(notice).toContainText(cs ? "Vložený text přetekl na" : "The pasted text went on to");
+    expect(await slides.count()).toBeGreaterThan(4);
+    await expect(body).toBeFocused();
+    await notice.getByRole("button", { name: cs ? "Zpět" : "Undo" }).click();
+    await expect(slides).toHaveCount(3);
+
+    // Backspace at the start of a slide's text joins it into the slide before; a split at the same place undoes it.
+    await slides.nth(2).getByRole("button").click();
+    await body.evaluate((element: HTMLTextAreaElement) => {
+      element.focus();
+      element.setSelectionRange(0, 0);
+    });
+    await page.keyboard.press("Backspace");
+    await expect(slides).toHaveCount(2);
+    await expect(body).toBeFocused();
+    await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+Enter`);
+    await expect(slides).toHaveCount(3);
+    await slides.nth(1).getByRole("button").click();
+
     // A ready-made look takes one click, and Undo brings the old look back.
     await editor.getByRole("tab", { name: cs ? "Vzhled" : "Look" }).click();
     const looks = editor.getByTestId("carousel-looks");
