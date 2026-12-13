@@ -14,7 +14,7 @@ import { coverLetters as letterStrings } from "@/lib/i18n/sections/cover-letters
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import { fetchLettersForOffer, fillPlaceholders, lettersForOffer, markLetterSent, type CoverLetter } from "@/lib/cover-letters";
 import { previewCoverLetters } from "@/lib/demo/career-letters-demo";
-import { formatOfferDate, pragueToday } from "@/lib/jobs/offers";
+import { applicationNoteFromOffer, formatOfferDate, pragueToday } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
 import { qk } from "@/lib/queries/keys";
 import { createClient } from "@/lib/supabase/client";
@@ -70,8 +70,8 @@ export function MarkAppliedDialog({
   const letter = picked ?? (linkedLetter ? `letter:${linkedLetter.id}` : "drive");
   const chosenLetter = letter.startsWith("letter:") ? libraryLetters.find((item) => `letter:${item.id}` === letter) : undefined;
   const [link, setLink] = useState(offer.cover_letter_url ?? "");
-  // The save deletes the saved row, so its notes (the agents' score and advice) start the application's note.
-  const [note, setNote] = useState(offer.notes ?? "");
+  // The save deletes the saved row, so its score and notes start the application's note.
+  const [note, setNote] = useState(() => applicationNoteFromOffer(offer));
   const [attempted, setAttempted] = useState(false);
   // A ref, not state: the dialog unmounts in the same render that would show a saved state.
   const saved = useRef(false);

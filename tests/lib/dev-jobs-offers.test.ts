@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applicationNoteFromOffer,
   companyLogoSources,
   dismissedOffers,
   formatScorePercent,
@@ -124,6 +125,24 @@ describe("company logo sources", () => {
     expect(isPlaceholderFavicon("https://www.google.com/s2/favicons?domain=example.com&sz=64", 16)).toBe(true);
     expect(isPlaceholderFavicon("https://www.google.com/s2/favicons?domain=example.com&sz=64", 64)).toBe(false);
     expect(isPlaceholderFavicon("https://cdn.example/logo.png", 16)).toBe(false);
+  });
+});
+
+describe("the note Mark as applied starts from", () => {
+  it("keeps notes that already start with the score sentence", () => {
+    expect(applicationNoteFromOffer({ match_score: 90, notes: "74% match. Lead with the design system work." })).toBe("74% match. Lead with the design system work.");
+    expect(applicationNoteFromOffer({ match_score: null, notes: "74% match." })).toBe("74% match.");
+  });
+
+  it("puts a score that lives only in match_score in front of the notes", () => {
+    expect(applicationNoteFromOffer({ match_score: 60, notes: "Lead with the booking product." })).toBe("60% match. Lead with the booking product.");
+    expect(applicationNoteFromOffer({ match_score: 88, notes: null })).toBe("88% match.");
+    expect(applicationNoteFromOffer({ match_score: 0, notes: "  " })).toBe("0% match.");
+  });
+
+  it("leaves the notes alone without a valid score", () => {
+    expect(applicationNoteFromOffer({ match_score: null, notes: "Strong match, 80%." })).toBe("Strong match, 80%.");
+    expect(applicationNoteFromOffer({ match_score: 120, notes: null })).toBe("");
   });
 });
 

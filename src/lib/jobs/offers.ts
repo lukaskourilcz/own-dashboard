@@ -17,11 +17,22 @@ export function parseNotesScore(notes: string | null | undefined): number | null
   return value >= 0 && value <= 100 ? value : null;
 }
 
+const isScore = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100;
+
 /** The offer's chance, 0 to 100: the column when set, else the notes. Null when neither holds one. */
 export function offerScore(row: Pick<SavedJobPosition, "match_score" | "notes">): number | null {
-  const stored = row.match_score;
-  if (typeof stored === "number" && Number.isInteger(stored) && stored >= 0 && stored <= 100) return stored;
-  return parseNotesScore(row.notes);
+  return isScore(row.match_score) ? row.match_score : parseNotesScore(row.notes);
+}
+
+/**
+ * The note Mark as applied starts from, so the score survives the saved row: the notes as they are when they
+ * already start with "NN% match.", else the `match_score` as that sentence in front of the notes, else the notes.
+ */
+export function applicationNoteFromOffer(row: Pick<SavedJobPosition, "match_score" | "notes">): string {
+  const notes = row.notes ?? "";
+  if (NOTES_SCORE.test(notes) || !isScore(row.match_score)) return notes;
+  const score = `${row.match_score}% match.`;
+  return notes.trim() ? `${score} ${notes.trimStart()}` : score;
 }
 
 /** The agents' advice without the leading score sentence, or an empty string. */

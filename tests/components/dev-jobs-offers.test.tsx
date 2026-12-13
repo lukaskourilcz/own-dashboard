@@ -487,6 +487,18 @@ describe("Mark as applied", () => {
     expect(payload.notes).toBe("74% match. Lead with the design system work.");
   });
 
+  it("keeps a score that lives only in match_score in the note", async () => {
+    open({ ...QUIET, match_score: 61, notes: "Lead with the booking product." });
+    expect(field("Note (optional)").value).toBe("61% match. Lead with the booking product.");
+    act(() => root.unmount());
+    root = createRoot(container);
+    open(EXAMPLE);
+    expect(field("Note (optional)").value).toBe("88% match.");
+    act(() => setValue(field("Google Drive link"), EXAMPLE.cover_letter_url!));
+    await submit(dialog()!.querySelector("form")!);
+    expect((calls[0].payload as { p_payload: Record<string, unknown> }).p_payload.notes).toBe("88% match.");
+  });
+
   it("sends an empty letter and no link for No letter", async () => {
     open(QUIET);
     act(() => setValue(dialog()!.querySelector("select")!, "none"));
