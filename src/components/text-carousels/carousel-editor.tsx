@@ -85,7 +85,7 @@ import {
 } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
-import { slideAfterHistoryStep, unusedUploads } from "./editor-helpers";
+import { scrollShift, slideAfterHistoryStep, unusedUploads } from "./editor-helpers";
 import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
@@ -626,6 +626,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setTab(next);
     document.getElementById(`${fieldId}-tab-${next}`)?.focus();
   };
+  // Where the tabs are one scrolling row, the open tab stays in view, also when a button elsewhere opened it.
+  const tabList = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabList.current;
+    const open = document.getElementById(`${fieldId}-tab-${tab}`);
+    if (row && open) row.scrollLeft += scrollShift(row.getBoundingClientRect(), open.getBoundingClientRect());
+  }, [tab, fieldId]);
 
   const status = saveState === "saving" ? e.saving : saveState === "dirty" ? e.unsaved : saveState === "failed" ? e.saveFailed : e.saved;
   const warnings = layout?.warnings ?? [];
@@ -768,7 +775,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
             the picture (its height and padding, and where it sticks), not behind it. */}
         <Card className="max-lg:mt-4 max-lg:[&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[calc(38dvh+1.5rem+var(--picture-top))]">
           <CardContent className="space-y-4 pt-3">
-            <div role="tablist" aria-label={e.deckSettings} className="flex flex-wrap gap-1 border-b border-border pb-2" onKeyDown={onTabKey}>
+            {/* One row that scrolls sideways on a narrow window; the padding keeps the focus ring, which a
+                scrolling box cuts off at its edge, in view. On a wide window the tabs wrap. */}
+            <div ref={tabList} role="tablist" aria-label={e.deckSettings} className="flex gap-1 border-b border-border pb-2 max-lg:-mx-1 max-lg:-mt-1 max-lg:overflow-x-auto max-lg:px-1 max-lg:pt-1 lg:flex-wrap" onKeyDown={onTabKey}>
               {TABS.map((key) => (
                 <button
                   key={key}
@@ -779,7 +788,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                   aria-controls={`${fieldId}-panel`}
                   tabIndex={tab === key ? 0 : -1}
                   onClick={() => setTab(key)}
-                  className={cn("min-h-11 rounded-md px-3 text-[13px] font-medium focus-ring md:min-h-8", tab === key ? "bg-accent text-foreground" : "text-foreground-muted hover:bg-surface-hover hover:text-foreground")}
+                  className={cn("min-h-11 shrink-0 whitespace-nowrap rounded-md px-3 text-[13px] font-medium focus-ring md:min-h-8", tab === key ? "bg-accent text-foreground" : "text-foreground-muted hover:bg-surface-hover hover:text-foreground")}
                 >
                   {e.tabs[key]}
                 </button>
