@@ -210,7 +210,7 @@ describe("a chosen number of slides", () => {
         expect(before.endsWith(held.bodies[at - 1].split("\n").pop()!)).toBe(true);
       }
     }
-    // The story alone is 2,880 px of text at 36 px and the notice 971 px. Six 4:5 slides: four and two.
+    // Set as one body at 36 px the story is 2,792 px tall and the notice 971 px. Six 4:5 slides: four and two.
     const six = paginateStory(paragraphs, { ...options("4:5"), slides: 6 });
     expect(six.count).toEqual({ asked: 6, outcome: "met" });
     expect(six.bodies.findIndex((body) => second.startsWith(body.split("\n")[0]))).toBe(4);
@@ -268,14 +268,18 @@ describe("a chosen number of slides", () => {
   });
 
   it("splits the longest story into nineteen slides in well under two seconds", () => {
-    // Measured: 60 to 170 ms per split.
+    // Measured: 20 to 55 ms per split into nineteen slides. A number the story cannot have costs the most, 35 to
+    // 180 ms, because every size is tried before the fewest slides are known.
     for (const text of [LONGEST, DIALOGUE]) {
       const paragraphs = normalizeStoryText(text);
       for (const format of FORMATS) {
-        const started = performance.now();
-        const held = paginateStory(paragraphs, { size: 36, measureFor: metricsMeasureFor, height: sizes(format).usual, maxHeight: sizes(format).most, slides: 19 });
-        expect(performance.now() - started).toBeLessThan(2_000);
-        expect(held.bodies).toHaveLength(19);
+        for (const slides of [19, 5]) {
+          const started = performance.now();
+          const held = paginateStory(paragraphs, { size: 36, measureFor: metricsMeasureFor, height: sizes(format).usual, maxHeight: sizes(format).most, slides });
+          expect(performance.now() - started).toBeLessThan(2_000);
+          if (slides === 19) expect(held.bodies).toHaveLength(19);
+          else expect(held.count).toEqual({ asked: 5, outcome: "more" });
+        }
       }
     }
   });
