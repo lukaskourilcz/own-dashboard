@@ -364,6 +364,40 @@ const en = {
     close: "Close",
   },
 
+  looks: {
+    title: "Ready-made looks",
+    help: "One click sets the font, colours, band and highlight of the whole carousel. Undo brings the old look back.",
+    names: { classic: "Classic", editorial: "Editorial", paper: "Paper", contrast: "Contrast", clean: "Clean", night: "Night", forest: "Forest" },
+    ownKept: (count: number) => (count === 1 ? "1 slide has its own look and keeps it." : `${count} slides have their own look and keep it.`),
+    resetOwn: "Use the carousel look on all",
+    scope: "Applies to",
+    scopes: { slide: "This slide", selected: (count: number) => `Selected (${count})`, all: "Whole carousel" },
+    scopeHelp: { slide: "Only the slide you are editing.", selected: "The slide you are editing and the ticked ones.", all: "Every text slide, also those with their own look." },
+  },
+
+  outline: {
+    view: "Text view",
+    views: { slide: "One slide", outline: "Outline" },
+    list: "Outline",
+    help: "The text of every slide in one column. Cmd/Ctrl + Enter splits a slide at the cursor.",
+    field: (index: number) => `Text of slide ${index}`,
+    untitled: "No title",
+    split: "Split at the cursor",
+    splitSlide: (index: number) => `Split slide ${index} at the cursor`,
+    mergeUp: "Join with the slide above",
+    mergeUpSlide: (index: number) => `Join slide ${index} with the slide above`,
+    remove: "Delete slide",
+    removeSlide: (index: number) => `Delete slide ${index}`,
+    totals: (slides: number, characters: number) => `${slides === 1 ? "1 slide" : `${slides} slides`} · ${characters === 1 ? "1 character" : `${characters.toLocaleString("en")} characters`}`,
+  },
+
+  captionPreview: {
+    title: "Roughly how the caption shows in the feed",
+    more: "… more",
+    hidden: "Shown after tapping more",
+    empty: "No caption yet.",
+  },
+
   photo: {
     none: "No photo yet",
     choose: "Choose photo",
@@ -762,6 +796,40 @@ const cs: typeof en = {
     replaceAll: "Nahradit vše",
     replaced: (count: number) => (count === 1 ? "Nahrazen 1 výskyt." : `Nahrazeno výskytů: ${count}.`),
     close: "Zavřít",
+  },
+
+  looks: {
+    title: "Hotové vzhledy",
+    help: "Jedním kliknutím nastavíš písmo, barvy, pás a zvýraznění celého karuselu. Tlačítko Zpět vrátí původní vzhled.",
+    names: { classic: "Klasika", editorial: "Magazín", paper: "Papír", contrast: "Kontrast", clean: "Čistý", night: "Noc", forest: "Les" },
+    ownKept: (count: number) => (count === 1 ? "1 slide má vlastní vzhled a nechá si ho." : count < 5 ? `${count} slidy mají vlastní vzhled a nechají si ho.` : `${count} slidů má vlastní vzhled a nechá si ho.`),
+    resetOwn: "Dát všem vzhled karuselu",
+    scope: "Platí pro",
+    scopes: { slide: "Tenhle slide", selected: (count: number) => `Vybrané (${count})`, all: "Celý karusel" },
+    scopeHelp: { slide: "Jen slide, který upravuješ.", selected: "Slide, který upravuješ, a zaškrtnuté slidy.", all: "Všechny textové slidy, i ty s vlastním vzhledem." },
+  },
+
+  outline: {
+    view: "Zobrazení textu",
+    views: { slide: "Jeden slide", outline: "Osnova" },
+    list: "Osnova",
+    help: "Text všech slidů pod sebou. Cmd/Ctrl + Enter rozdělí slide u kurzoru.",
+    field: (index: number) => `Text na slidu ${index}`,
+    untitled: "Bez titulku",
+    split: "Rozdělit u kurzoru",
+    splitSlide: (index: number) => `Rozdělit slide ${index} u kurzoru`,
+    mergeUp: "Spojit se slidem nad ním",
+    mergeUpSlide: (index: number) => `Spojit slide ${index} se slidem nad ním`,
+    remove: "Smazat slide",
+    removeSlide: (index: number) => `Smazat slide ${index}`,
+    totals: (slides: number, characters: number) => `${slides === 1 ? "1 slide" : slides < 5 ? `${slides} slidy` : `${slides} slidů`} · ${characters === 1 ? "1 znak" : characters > 1 && characters < 5 ? `${characters} znaky` : `${characters.toLocaleString("cs")} znaků`}`,
+  },
+
+  captionPreview: {
+    title: "Zhruba takhle se popisek ukáže ve feedu",
+    more: "… více",
+    hidden: "Po rozkliknutí",
+    empty: "Zatím bez popisku.",
   },
 
   photo: {
