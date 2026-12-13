@@ -20,11 +20,12 @@ export type MadeClosing = {
  * A new closing slide for a carousel. It copies the closing slide of the most recently saved other carousel, so
  * the covers and logos are uploaded once and reused: each of its pictures is downloaded and uploaded again into
  * this carousel's folder, so deleting the other carousel never takes them away. A picture that fails is left out
- * and counted. With no closing slide anywhere it is a new one with the given line under the covers.
+ * and counted. A copy of a slide saved before the line under the logos gets that line from the slide's only line.
+ * With no closing slide anywhere it is a new one with the given line under the logos.
  */
-export async function makeClosingSlide(store: Pick<CarouselStore, "carousels" | "download" | "upload">, carouselId: string, caption: string): Promise<MadeClosing> {
+export async function makeClosingSlide(store: Pick<CarouselStore, "carousels" | "download" | "upload">, carouselId: string, footer: string): Promise<MadeClosing> {
   const source = newestClosing(store.carousels, carouselId);
-  if (!source) return { slide: newClosingSlide(caption), uploads: [], copied: false, failed: 0 };
+  if (!source) return { slide: newClosingSlide(footer), uploads: [], copied: false, failed: 0 };
   // A file used twice, such as one logo for two names, is copied once.
   const paths = [...new Set(closingPictures(source).map((picture) => picture.path))];
   const copies = await eachLimited(paths, COPIES_AT_ONCE, async (path) => {
@@ -40,5 +41,15 @@ export async function makeClosingSlide(store: Pick<CarouselStore, "carousels" | 
     moved.set(paths[index], photo.path);
     uploads.push(photo);
   });
-  return { slide: copyClosing(source, moved), uploads, copied: true, failed: paths.length - uploads.length };
+  return { slide: newShape(copyClosing(source, moved)), uploads, copied: true, failed: paths.length - uploads.length };
+}
+
+/**
+ * A copy of a slide saved before the line under the logos, in today's shape: its one line moves under the logos
+ * with the size it was drawn at, and the line under the covers starts empty. The stored slide is not changed.
+ */
+function newShape(copy: ClosingSlide): ClosingSlide {
+  if (copy.footer !== undefined) return copy;
+  const { captionScale, ...rest } = copy;
+  return { ...rest, caption: "", footer: copy.caption, ...(captionScale === undefined ? {} : { footerScale: captionScale }) };
 }

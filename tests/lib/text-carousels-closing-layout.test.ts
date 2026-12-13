@@ -289,8 +289,9 @@ describe("the closing slide's layout in every format and state", () => {
     expect(texts(heading).filter((op) => op.font.family === "figtree" && op.font.weight === 900)).toHaveLength(2);
     const caption = lay(closing({ caption: "Dostupná na všech platformách, v knihkupectvích, v aplikacích pro poslech, ve čtečkách i v knihovnách po celé republice" }));
     expect(caption.warnings).toEqual([{ kind: "too-long", part: "caption" }]);
-    // The line is drawn at its smallest size; the names on the plates are larger.
-    expect(texts(caption).filter((op) => op.font.weight === 800 && op.font.size === CLOSING.formats["4:5"].caption.min)).toHaveLength(2);
+    // The line is drawn at its smallest size; the names on the plates are larger. A slide saved before the line
+    // under the logos keeps its line under the covers at that line's sizes.
+    expect(texts(caption).filter((op) => op.font.weight === 800 && op.font.size === CLOSING.formats["4:5"].footer.min)).toHaveLength(2);
     // Two lines are fine.
     expect(lay(closing({ heading: LONG_HEADING, caption: LONG_CAPTION })).warnings).toEqual([]);
   });
