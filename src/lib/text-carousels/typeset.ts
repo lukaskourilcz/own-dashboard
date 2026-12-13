@@ -334,6 +334,117 @@ export function typeset(paragraphs: string[], measure: Measure, width: number, o
 }
 
 /**
+ * Makes counters of the lines of a paragraph that grows a part at a time. Each call of a counter adds a part, which
+ * follows the parts before it after a space, and returns how many lines `typeset` sets the parts so far in. Where
+ * the lines before a word end does not depend on what follows it, only the last line does, so a call costs the new
+ * words and one line, not the whole paragraph again. Each part is read by itself, so its formatting marks must pair
+ * inside it. The counters share what they have measured: a part is turned into tokens once for all of them.
+ */
+export function lineCounters(measure: Measure, width: number, options: TypesetOptions = {}): () => (part: string) => number {
+  const justify = (options.align ?? "justify") === "justify";
+  const scale = justify ? 1 : RAGGED_SCALE;
+  // Widths are remembered the way `typeset` remembers them: by text, for the regular and the bold weight.
+  const widths = [new Map<string, number>(), new Map<string, number>()];
+  const measureRun = (run: Run) => {
+    const known = widths[run.style.bold ? 1 : 0];
+    let value = known.get(run.text);
+    if (value === undefined) {
+      value = (options.measureStyle ? options.measureStyle(run.style) : measure)(run.text);
+      known.set(run.text, value);
+    }
+    return value;
+  };
+  const measureRuns = (runs: Run[]) => runs.reduce((sum, run) => sum + measureRun(run), 0);
+  const space = measureRun({ text: " ", style: PLAIN_STYLE });
+  /** The tokens of a part and its last two words, by the part and the words before it. */
+  const parts = new Map<string, { tokens: Token[]; words: string[] }>();
+  /**
+   * A part is set behind the two words before it and in front of one more word, so its first words get their bonds
+   * and its last word is not taken for the end of the paragraph. The tokens of those three words are left out.
+   */
+  const partAfter = (context: string[], part: string) => {
+    const text = [...context, part, "x"].join(" ");
+    // The number of words before the part tells "a" before "b c" from "a b" before "c".
+    const key = `${context.length} ${text}`;
+    let found = parts.get(key);
+    if (!found) {
+      found = { tokens: [], words: runWords(parseInline(part)).map(runText).slice(-2) };
+      let word = -1;
+      for (const token of tokens(text, measureRuns, width, options.uppercase ?? false).tokens.slice(0, -1)) {
+        if (token.glue !== "none") word += 1;
+        if (word >= context.length) found.tokens.push(token);
+      }
+      parts.set(key, found);
+    }
+    return found;
+  };
+  return () => {
+    const list: Token[] = [];
+    // What the best lines before each token cost when the paragraph goes on after them, and how many they are.
+    const best = [0];
+    const depth = [0];
+    /** The best last line of the tokens before `end`, chosen as `breakParagraph` chooses it. `last`: it ends the paragraph. */
+    const lineBefore = (end: number, last: boolean): { start: number; cost: number } => {
+      let found = end - 1;
+      let least = Number.POSITIVE_INFINITY;
+      let words = 0;
+      let spaces = 0;
+      let groups = 1;
+      for (let start = end - 1; start >= 0; start -= 1) {
+        words += list[start].width;
+        if (start < end - 1 && list[start + 1].glue !== "none") spaces += 1;
+        if (start < end - 1 && list[start + 1].glue === "space") groups += 1;
+        const lead = start > 0 && list[start].repeat ? measureRun({ text: "-", style: list[start].runs[0]?.style ?? PLAIN_STYLE }) : 0;
+        const tight = words + lead + spaces * space * (justify ? MIN_SPACE : 1);
+        if (tight > width && end - start > 1) break;
+        const natural = words + lead + spaces * space;
+        let cost: number;
+        if (end - start === 1 && words + lead > width) cost = 1_000;
+        else if (!justify) cost = last ? 0 : (10 * (width - natural) / width) ** 2;
+        else if (last) cost = natural <= width ? 0 : 300 * (1 - (width - words - lead) / (spaces * space)) ** 2;
+        else if (spaces === 0) cost = UNJUSTIFIABLE_LINE_COST;
+        else {
+          const ratio = (width - words - lead) / (spaces * space);
+          cost = ratio >= 1 ? Math.min(LOOSE_LINE_CAP, 100 * (ratio - 1) ** 2) : 300 * (1 - ratio) ** 2;
+        }
+        if (start > 0 && list[start].glue === "tie") cost += TIE_BREAK_COST;
+        if (!last) cost += list[end].penalty * scale;
+        if (last && start > 0 && (groups === 1 || natural < STUB_SHARE * width)) cost += ORPHAN_COST * scale;
+        if (best[start] + cost < least) {
+          least = best[start] + cost;
+          found = start;
+        }
+      }
+      // Nothing fits (one token wider than the line): the token goes on a line of its own.
+      return Number.isFinite(least) ? { start: found, cost: least } : { start: end - 1, cost: best[end - 1] + 1_000 };
+    };
+    /** The last two words so far, which the bonds of the next word read. */
+    let before: string[] = [];
+    let lines = 0;
+    return (part) => {
+      const added = partAfter(before.map((word) => word.replace(/[*_~=\\]/gu, "\\$&")), part);
+      if (!added.tokens.length) return lines;
+      const known = list.length;
+      for (const token of added.tokens) list.push(token);
+      before = [...before, ...added.words].slice(-2);
+      // A line may now end before every token that has another one after it.
+      for (let end = Math.max(1, known); end < list.length; end += 1) {
+        const line = lineBefore(end, false);
+        best[end] = line.cost;
+        depth[end] = depth[line.start] + 1;
+      }
+      // A bare "s" that ends the paragraph for now is seconds, as in `tokens`.
+      const final = list.length - 1;
+      const kept = list[final];
+      if (endsInSeconds(before, before.length - 1)) list[final] = { ...kept, glue: "tie" };
+      lines = depth[lineBefore(list.length, true).start] + 1;
+      list[final] = kept;
+      return lines;
+    };
+  };
+}
+
+/**
  * Words of a paragraph with ties applied: a tied group is joined by no-break spaces. With a measure and a width
  * (titles and pull quotes), a preposition or a conjunction also stays with the next word when the pair fits a line.
  */

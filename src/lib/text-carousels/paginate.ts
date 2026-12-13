@@ -1,8 +1,9 @@
 import { bondAfter } from "./czech";
-import { INLINE_MARKS, marksOpenAt, parseInline, wrapOpenMarks, type InlineMark } from "./inline";
+import { INLINE_MARKS, marksOpenAt, parseInline, wrapOpenMarks, type InlineMark, type InlineStyle } from "./inline";
 import { BODY_SIZE_MIN, DEFAULT_TEXT_STYLE, MAX_BODY_CHARS, MAX_SLIDES, type TextStyle } from "./model";
-import { BODY, bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, type MeasureFor } from "./layout";
-import { SLIDE_BREAK } from "./normalize";
+import { BODY, bodyFont, bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, TEXT_WIDTH, type MeasureFor } from "./layout";
+import { bodyParagraphs, SLIDE_BREAK } from "./normalize";
+import { lineCounters } from "./typeset";
 
 /**
  * Splits a story into slide bodies. Breaks fall between sentences and, where possible, at a paragraph end; a
@@ -232,8 +233,12 @@ type Options = {
    * shrinks only after that. Left out, the story takes as many slides as it needs at `height`.
    */
   slides?: number;
-  /** False sets every candidate slide whole and tries every size. Slow; for the test that proves both ways agree. */
-  cache?: boolean;
+  /**
+   * How candidate slides are measured. False sets every candidate slide whole and tries every size. "texts" sets
+   * each text a slide cuts out of a paragraph by itself, as the split did before the lines of a cut paragraph were
+   * counted in one pass. Both are slow and kept for the tests that prove the three ways agree.
+   */
+  cache?: boolean | "texts";
 };
 
 /** How many times the allowed height grows on the way from `height` to `maxHeight`. */
@@ -382,12 +387,15 @@ function groups(paragraphs: string[]): string[][] {
 /** Counts the lines of one set paragraph, remembering every text it has seen. */
 type LineCount = (text: string) => number;
 
+/** Starts a count of the lines of a paragraph that grows a part at a time (see `lineCounters`). */
+type StartCount = () => (part: string) => number;
+
 /**
  * How a story is being set: the size, the look and the height a slide may take. With `linesOf`, paragraphs are set
  * one at a time and remembered; without it every candidate slide is set whole, which is slow and kept for the test
- * that compares the two.
+ * that compares the two. With `startCount`, a paragraph that a slide cuts short is not set at all (see `cutLines`).
  */
-type Setting = { size: number; measureFor: MeasureFor; height: number; style: TextStyle; linesOf: LineCount | null };
+type Setting = { size: number; measureFor: MeasureFor; height: number; style: TextStyle; linesOf: LineCount | null; startCount: StartCount | null };
 
 /** What the split needs to know about a candidate slide: its height and the lines of its first and last paragraph. */
 type Measured = { height: number; top: number; bottom: number };
@@ -398,7 +406,7 @@ type Measured = { height: number; top: number; bottom: number };
  * are set one by one: adding a sentence to a slide sets only the paragraph it lands in, and a whole paragraph is
  * set once however many candidate slides hold it.
  */
-function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measured {
+function measure(list: Unit[], next: Unit | undefined, setting: Setting, cut?: (from: number, to: number) => number | null): Measured {
   const { size, style, linesOf } = setting;
   if (!linesOf) {
     const set = setBody(bodyOf(list, next), size, setting.measureFor, style);
@@ -412,7 +420,7 @@ function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measur
   for (let from = 0; from < list.length; ) {
     let to = from + 1;
     while (to < list.length && !list[to].startsParagraph) to += 1;
-    const count = linesOf(bodyOf(list.slice(from, to), to < list.length ? list[to] : next));
+    const count = cut?.(from, to) ?? linesOf(bodyOf(list.slice(from, to), to < list.length ? list[to] : next));
     if (count) {
       paragraphs += 1;
       if (!lines) top = count;
@@ -423,6 +431,43 @@ function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measur
   }
   // The same sum as `bodyHeight`, so both ways of measuring give the same number to the last bit.
   return { height: lines * size * style.lineHeight + Math.max(0, paragraphs - 1) * size * BODY.paragraphGap, top, bottom };
+}
+
+/**
+ * Whether a unit reads the same by itself as inside its paragraph: it is one clean line, so what is set is the
+ * text as it stands, and every formatting mark in it has its partner in it.
+ */
+function standsAlone(text: string): boolean {
+  const lines = bodyParagraphs(text);
+  if (lines.length !== 1 || lines[0] !== text) return false;
+  if (!/[*_~=]/u.test(text)) return true;
+  const counts = new Map<string, number>();
+  for (const [mark] of text.matchAll(/\\[*_~=\\]|\*\*|__|~~|==|\*/gu)) if (!mark.startsWith("\\")) counts.set(mark, (counts.get(mark) ?? 0) + 1);
+  return [...counts.values()].every((count) => count % 2 === 0);
+}
+
+/**
+ * Counts the lines of the paragraphs that candidate slides cut short. Candidates that start at the same sentence of
+ * a paragraph hold longer and longer beginnings of one text, so one pass over that text counts the lines of them
+ * all, as far as they are asked for (see `lineCounters`). Setting each of them by itself took over a second for one
+ * paragraph of 20,000 characters.
+ *
+ * The answer for units `from` to `to` of one paragraph is the number `linesOf` gives for their body, or null where a
+ * pass cannot give it: a mark is open where the slide starts or ends, or a unit does not stand alone. One unit and
+ * a whole paragraph are left to `linesOf`, which has them remembered.
+ */
+function cutLines(units: Unit[], startCount: StartCount): (from: number, to: number) => number | null {
+  const noneOpen = (unit: Unit | undefined) => !unit || unit.startsParagraph || !unit.open.length;
+  const alone: boolean[] = [];
+  const counts: Array<{ add: (part: string) => number; lines: number[] }> = [];
+  return (from, to) => {
+    const whole = units[from].startsParagraph && (!units[to] || units[to].startsParagraph);
+    if (to - from < 2 || whole || !noneOpen(units[from]) || !noneOpen(units[to])) return null;
+    const count = (counts[from] ??= { add: startCount(), lines: [] });
+    // A unit that does not stand alone ends the pass: no beginning that holds it is counted here.
+    for (let at = from + count.lines.length; at < to && (alone[at] ??= standsAlone(units[at].text)); at += 1) count.lines.push(count.add(units[at].text));
+    return count.lines[to - from - 1] ?? null;
+  };
 }
 
 /** The parts of a story, split one by one, as one plan. A part that follows another starts at a forced break. */
@@ -451,9 +496,10 @@ function prepareGroup(paragraphs: string[], setting: Setting): Prepared {
   const room: Room = { heightOf: (list, next) => measure(list, next, setting).height, limit: setting.height };
   const units = unitsOf(paragraphs).flatMap((unit, index, all) => (fitsIn(room, [unit], all[index + 1]) ? [unit] : splitTallUnit(unit, all[index + 1], room)));
   const n = units.length;
+  const cut = setting.startCount ? cutLines(units, setting.startCount) : null;
   // Each candidate slide (units start to end) is measured once.
   const rows: Measured[][] = [];
-  const measured = (start: number, end: number) => ((rows[start] ??= [])[end - start - 1] ??= measure(units.slice(start, end), units[end], setting));
+  const measured = (start: number, end: number) => ((rows[start] ??= [])[end - start - 1] ??= measure(units.slice(start, end), units[end], setting, cut ? (from, to) => cut(start + from, start + to) : undefined));
   const lengths = units.map((unit) => unit.text.length + 1);
   const reach: number[] = [];
   for (let start = 0, end = 0, sum = MARKS_ROOM - 1; start < n; sum -= lengths[start], start += 1) {
@@ -639,7 +685,18 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
     const lines = story.reduce((sum, paragraph) => sum + linesAt(size)(paragraph), 0);
     return (lines * size * style.lineHeight) / tall > most;
   };
-  const settingAt = (size: number, tall: number): Setting => ({ size, measureFor, height: tall, style, linesOf: cached ? linesAt(size) : null });
+  // One maker of line counts per size, with the measures `setBody` sets a body with.
+  const makers = new Map<number, StartCount>();
+  const startAt = (size: number): StartCount => {
+    let maker = makers.get(size);
+    if (!maker) {
+      const measureStyle = (run: InlineStyle) => measureFor(bodyFont(size, style.bodyFont, run));
+      maker = lineCounters(measureFor(bodyFont(size, style.bodyFont)), TEXT_WIDTH, { align: style.align, uppercase: style.uppercase, measureStyle });
+      makers.set(size, maker);
+    }
+    return maker;
+  };
+  const settingAt = (size: number, tall: number): Setting => ({ size, measureFor, height: tall, style, linesOf: cached ? linesAt(size) : null, startCount: cached === true ? startAt(size) : null });
   const split = (size: number, tall: number) => paginateAt(paragraphs, settingAt(size, tall));
   const whole = (plan: Plan, size: number): Pagination => ({ bodies: plan.bodies, size, truncated: false, continues: plan.continues, rest: [] });
   const smallest = Math.min(options.size, Math.max(BODY_SIZE_MIN, options.minSize ?? BODY_SIZE_MIN));

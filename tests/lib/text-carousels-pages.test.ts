@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { isOneLetterWord, isPreposition } from "@/lib/text-carousels/czech";
 import { createDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
-import { bodyHeight, bodyRoom, contentMax, layoutText, setBody, splitHeight, type MeasureFor } from "@/lib/text-carousels/layout";
+import { bodyFont, bodyHeight, bodyRoom, contentMax, layoutText, setBody, splitHeight, TEXT_WIDTH, type MeasureFor } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { BODY_SIZE_MIN, DeckSchema, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, textStyle, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText, SLIDE_BREAK } from "@/lib/text-carousels/normalize";
 import { cutBody, joinAt, joinBodies, paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
+import { lineCounters } from "@/lib/text-carousels/typeset";
 
 // Synthetic texts: a hiking story with speech, a trip notice full of dates, sums and titles, and one long
 // paragraph about a bakery.
@@ -375,9 +376,14 @@ describe("speed", () => {
   });
 
   it("gives the same slides as setting every candidate slide whole", () => {
+    // Formatting inside sentences, which the one pass over a cut paragraph reads, and formatting that runs over a
+    // sentence end, which it leaves to the slower way.
+    const inside = BAKERY_SENTENCES.slice(0, 14).map((sentence, index) => (index % 3 ? sentence : sentence.replace(/^(\S+ \S+)/u, "**$1**").replace(/(\S+)\.$/u, "*$1*."))).join(" ");
+    const across = `Ráno bylo __chladno. ${BAKERY_SENTENCES.slice(0, 9).join(" ")} Potom **vyšlo__ slunce.** ${BAKERY_SENTENCES.slice(9, 12).join(" ")} Konec.`;
     // The last two need a smaller size than asked: sizes that cannot fit are skipped, with the same result.
     const cases: Array<[string, Format, number?]> = [
       [STORY, "4:5"], [STORY, "3:4"], [STORY, "1:1"], [NUMBERS, "4:5"], [BAKERY, "1:1"], [`**${BAKERY}**`, "4:5"], [BAKERY.replace(/\. /g, ", "), "3:4"],
+      [inside, "1:1"], [across, "1:1"],
       [`${STORY}\n---\n${NUMBERS}`, "4:5"], [STORY, "4:5", 3], [`${STORY}\n\n${BAKERY}`, "1:1", 5],
     ];
     for (const [text, format, maxSlides] of cases) {
@@ -387,7 +393,79 @@ describe("speed", () => {
       expect(fast).toEqual(paginateStory(paragraphs, { ...options, cache: false }));
       if (maxSlides) expect(fast.size).toBeLessThan(36);
     }
-  }, 20_000);
+    // A paragraph as a slide may hold it, with doubled spaces and a no-break space, is not read in one pass either.
+    const typed = [BAKERY_SENTENCES.slice(0, 12).join("  ").replace(" ", "\u00a0")];
+    const options = { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS["1:1"]) };
+    expect(paginateStory(typed, options)).toEqual(paginateStory(typed, { ...options, cache: false }));
+  }, 30_000);
+
+  // A dense paste with no blank line in it: one paragraph of 340 sentences, 19,951 characters.
+  const DENSE = Array.from({ length: 340 }, (_, index) => `Vlak číslo ${index + 1} stál na nádraží a nikdo z něj nevystupoval.`).join(" ");
+  const FIXTURES = ["bakery-paragraph", "hike-story", "paste-bakery", "paste-cabin", "paste-chat", "paste-chat-punctuated", "paste-list", "paste-markdown", "paste-poem", "trip-numbers"].map((name) => read(`${name}.txt`));
+
+  it("counts the lines of a paragraph that grows a sentence at a time as setting it whole does", () => {
+    // Every paragraph of every fixture by its sentences, and sentences with what the line breaker treats on its
+    // own: seconds at the end, a compound, an address, a tie and formatting.
+    const special = ["Závod doběhl za 12 s", "a potom ještě jednou za 9,58 s.", "Jel tudy rychlík Praha-Brno-Bratislava-Budapešť.", "Na ceduli stálo https://example.org/jizdni-rad/zimni/noc/vlak.", "Chata leží **1 020 m n. m.** a je *malá*.", "Přijel 13. 12. 2026 v 7 hodin."];
+    const paragraphs = [...FIXTURES.flatMap((text) => normalizeStoryText(text)).filter((paragraph) => paragraph !== SLIDE_BREAK).map((paragraph) => sentences(paragraph)), special];
+    const styles = [DEFAULT_TEXT_STYLE, { ...DEFAULT_TEXT_STYLE, align: "left" as const, uppercase: true, bodyFont: "literata" as const }];
+    const stats = { beginnings: 0, different: 0 };
+    for (const style of styles) {
+      for (const size of [22, 30, 36, 44]) {
+        const start = lineCounters(measureFor(bodyFont(size, style.bodyFont)), TEXT_WIDTH, { align: style.align, uppercase: style.uppercase, measureStyle: (run) => measureFor(bodyFont(size, style.bodyFont, run)) });
+        for (const parts of paragraphs) {
+          const add = start();
+          parts.forEach((part, index) => {
+            stats.beginnings += 1;
+            if (add(part) !== setBody(parts.slice(0, index + 1).join(" "), size, measureFor, style).lines) stats.different += 1;
+          });
+        }
+      }
+    }
+    expect(stats).toEqual({ beginnings: 1_528, different: 0 });
+    // Counts of one maker share the parts they have set: "jel dál." after "Vlak" is not "dál." after "Vlak jel".
+    // A line of 60 holds one of these words, so the lines are the words.
+    const narrow = lineCounters((text) => text.length * 10, 60);
+    const [one, two] = [narrow(), narrow()];
+    expect([one("Vlak"), one("jel dál."), two("Vlak jel"), two("dál.")]).toEqual([1, 3, 2, 3]);
+  });
+
+  it("splits every fixture as it did when each cut paragraph was set by itself", () => {
+    // Each fixture as pasted and as one paragraph, where every slide cuts it, and the two longest stories, in the
+    // three formats, with and without a number of slides. "texts" is the way the split measured before.
+    const pasted = [...FIXTURES, LONGEST, DIALOGUE].map((text) => normalizeStoryText(text));
+    const joined = FIXTURES.map((text) => [normalizeStoryText(text).filter((paragraph) => paragraph !== SLIDE_BREAK && !paragraph.includes("*")).join(" ")]);
+    let splits = 0;
+    for (const paragraphs of [...pasted, ...joined]) {
+      for (const format of FORMATS) {
+        for (const slides of [undefined, 3, 8]) {
+          const options = { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS[format]), maxHeight: contentMax(FORMAT_HEIGHTS[format]), slides };
+          expect(paginateStory(paragraphs, options)).toEqual(paginateStory(paragraphs, { ...options, cache: "texts" }));
+          splits += 1;
+        }
+      }
+    }
+    expect(splits).toBe(198);
+  });
+
+  it("splits one long paragraph several times faster, into the same slides", () => {
+    // Every candidate slide inside a paragraph was set from scratch: 13,211 settings of 8.26 million characters for
+    // this story, 414 times its length. Measured: 1,339 ms before and 104 ms now, 13 times faster. With a blank
+    // line after every 43rd sentence 552 and 54 ms; 800 sentences of four words in one paragraph 3,493 and 116 ms.
+    const options = { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS["4:5"]), maxHeight: contentMax(FORMAT_HEIGHTS["4:5"]) };
+    const timed = (cache: true | "texts") => {
+      const started = performance.now();
+      const split = paginateStory([DENSE], { ...options, cache });
+      return { split, took: performance.now() - started };
+    };
+    timed(true);
+    const before = timed("texts");
+    const now = [timed(true), timed(true)];
+    expect(now[0].split).toEqual(before.split);
+    expect(now[0].split).toMatchObject({ size: 28, truncated: false });
+    expect(now[0].split.bodies).toHaveLength(16);
+    expect(Math.min(...now.map((run) => run.took)) * 3).toBeLessThan(before.took);
+  }, 60_000);
 });
 
 describe("a story too long for the smallest text", () => {
