@@ -888,6 +888,12 @@ describe("reading what a line is", () => {
     // A ">" right before a digit is "more than" and stays. With a space after it, or before a word, it quotes.
     expect(normalizeStoryText(">90 % účastníků došlo až na vrchol.")).toEqual([">90 % účastníků došlo až na vrchol."]);
     expect(normalizeStoryText("> 90 % účastníků došlo až na vrchol.\n>Citát bez mezery.\n>> Citát v citátu.")).toEqual(["90 % účastníků došlo až na vrchol.", "Citát bez mezery.", "Citát v citátu."]);
+    // Inside a quoted block every ">" is a quotation mark, also right before a digit.
+    expect(normalizeStoryText(">Ahoj Petře,\n>12 lidí přijde v sobotu\n>a zbytek až v neděli.")).toEqual(["Ahoj Petře,", "12 lidí přijde v sobotu", "a zbytek až v neděli."]);
+    expect(normalizeStoryText(">Výsledky závodu:\n>12 bodů má Petr\n>10 bodů má Jana\n>8 bodů má Karel")).toEqual(["Výsledky závodu:", "12 bodů má Petr", "10 bodů má Jana", "8 bodů má Karel"]);
+    // Lines of "more than" with no quoted line in their run keep their signs.
+    const shares = ["Čísla z průzkumu:", ">90 % účastníků došlo až na vrchol.", ">50 % z nich šlo pěšky.", "Zbytek jel lanovkou."];
+    expect(normalizeStoryText(shares.join("\n"))).toEqual(shares);
     expect(normalizeStoryText(MARKED.table)).toEqual(["Surovina – Množství", "mouka – 500 g", "voda – 350 ml"]);
     expect(normalizeStoryText(MARKED.code)).toEqual(["Spusťte tento příkaz:", "npm install", "npm run dev", "A je hotovo."]);
     // The lines of a code block stay apart even when every line break is joined.

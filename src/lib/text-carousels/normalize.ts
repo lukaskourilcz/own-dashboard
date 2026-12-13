@@ -215,8 +215,16 @@ function boldHeading(text: string): string | null {
  * stay, each a paragraph. `indents` holds how far each line was indented before it was trimmed.
  */
 function readLines(lines: string[], indents: readonly number[] = []): Line[] {
+  // Inside a quoted block every ">" is a quotation mark, also right before a digit. The block is a run of lines
+  // that start with ">", at least one of them not before a digit.
+  const quoted = lines.map(() => false);
+  for (let from = 0, to = 0; from < lines.length; from = to + 1) {
+    to = from;
+    while (lines[to]?.startsWith(">")) to += 1;
+    if (lines.slice(from, to).some((line) => QUOTE_MARKS.test(line))) quoted.fill(true, from, to);
+  }
   // A backslash at the end of a line is Markdown for a line break.
-  const stripped = lines.map((line) => line.replace(QUOTE_MARKS, "").replace(/(?<!\\)\\$/u, "").trim());
+  const stripped = lines.map((line, index) => line.replace(quoted[index] ? /^(?:>\s?)+/u : QUOTE_MARKS, "").replace(/(?<!\\)\\$/u, "").trim());
   const thread = isThread(stripped.filter(Boolean));
   const out: Line[] = [];
   let fenced = false;
