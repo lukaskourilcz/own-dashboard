@@ -10,7 +10,7 @@ import { closingDemoCarousel } from "@/lib/demo/text-carousel-closing-demo";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { newDeckLogo } from "@/lib/text-carousels/logo";
-import type { Carousel, Deck, Photo, Picture } from "@/lib/text-carousels/model";
+import { pictureKey, type Carousel, type Deck, type Photo, type Picture } from "@/lib/text-carousels/model";
 
 const mocks = vi.hoisted(() => ({ prepare: vi.fn() }));
 vi.mock("@/components/text-carousels/picture-upload", async (importOriginal) => ({
@@ -143,6 +143,7 @@ beforeEach(() => {
   uploadFails = false;
   hold = { on: false, release: () => undefined };
   mocks.prepare.mockReset();
+  renderer.photos.clear();
   vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => undefined);
   if (!URL.createObjectURL) Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => undefined });
   vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => `blob:${(blob as Blob).size}-${(blob as Blob).type}`);
@@ -442,6 +443,22 @@ describe("Logo fields with a logo", () => {
     expect(changes).toHaveLength(1);
     expect(deck.logo).toBeNull();
     expect(document.activeElement).toBe(button(en.logo.add, host));
+  });
+
+  it("empties both swatches while a new picture has not loaded, instead of showing the old one", async () => {
+    // A stand-in 2D context: drawing works and draws nothing, so only the canvas sizes tell what the swatch shows.
+    const context = new Proxy({}, { get: () => () => undefined });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => context as unknown as CanvasRenderingContext2D);
+    renderer.photos.set(pictureKey(WORDMARK), { width: 440, height: 100 });
+    mocks.prepare.mockResolvedValue(logoFile({ original: prepared({ width: 300, height: 300 }) }));
+    await open(withLogo(demoCarousel().deck));
+    const swatches = () => [...host.querySelectorAll<HTMLCanvasElement>(`[aria-label="${en.logo.preview}"] canvas`)].map((canvas) => `${canvas.width}x${canvas.height}`);
+    // The 440 × 100 mark is drawn 96 px tall, twice its height on screen.
+    expect(swatches()).toEqual(["422x96", "422x96"]);
+
+    await pickFrom(button(en.logo.replace, host)!);
+    expect(host.textContent).toContain(en.logo.fileSize(300, 300));
+    expect(swatches()).toEqual(["0x0", "0x0"]);
   });
 
   it("replaces the picture and keeps an edit made while it uploaded", async () => {

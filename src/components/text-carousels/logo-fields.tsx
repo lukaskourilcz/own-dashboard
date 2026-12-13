@@ -76,10 +76,15 @@ function LogoSwatch({ image, ink, ground }: { image: PhotoImage | undefined; ink
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas || !image) return;
-    const { width, height } = sizeOf(image);
-    const context = width && height ? canvas.getContext("2d") : null;
-    if (!context) return;
+    if (!canvas) return;
+    const { width, height } = image ? sizeOf(image) : { width: 0, height: 0 };
+    const context = image && width && height ? canvas.getContext("2d") : null;
+    if (!image || !context) {
+      // A new picture that has not loaded, or failed to, leaves the swatch empty, never showing the one before.
+      canvas.width = 0;
+      canvas.height = 0;
+      return;
+    }
     const scale = Math.min(SWATCH_HEIGHT / height, (SWATCH_HEIGHT * 6) / width);
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
