@@ -45,6 +45,18 @@ export function cleanLines(raw: string): string[] {
     });
 }
 
+/**
+ * How far each line stands from the left edge, for the lines `cleanLines` gives: it trims them, and the depth of a
+ * list item is then gone. The marks of a quotation before the text do not count.
+ */
+export function lineIndents(raw: string): number[] {
+  return raw
+    .normalize("NFC")
+    .replace(LINE_END, "\n")
+    .split("\n")
+    .map((line) => /^\s*/u.exec(line.replace(/^(?:\s*>(?!\d))+/u, ""))?.[0].length ?? 0);
+}
+
 const URL_LIKE = /^(?:https?:\/\/|www\.)|@\S+\.\S/iu;
 
 /**

@@ -10,7 +10,7 @@
  * changes nothing.
  */
 
-import { boldLineHeading, classifyLine, cleanLines, escapeStrayMarks, isThread, markdownInline, threadPart, tidyParagraph, underlinedHeading } from "./tidy";
+import { boldLineHeading, classifyLine, cleanLines, escapeStrayMarks, isThread, lineIndents, markdownInline, threadPart, tidyParagraph, underlinedHeading } from "./tidy";
 
 /** A line of three or more dashes forces a new slide when a story is split. */
 export const SLIDE_BREAK = "---";
@@ -191,8 +191,8 @@ type Line =
   | { kind: "blank" }
   | { kind: "break" }
   | { kind: "heading"; text: string }
-  /** `line` is the line as pasted, `star` says that a star was its bullet. */
-  | { kind: "item"; text: string; line: string; star: boolean }
+  /** `line` is the line as pasted, `star` says that a star was its bullet, `indent` how far the line was indented. */
+  | { kind: "item"; text: string; line: string; star: boolean; indent: number }
   /** `alone` marks a line of a code block: it never joins another line. */
   | { kind: "text"; text: string; alone: boolean };
 
@@ -212,9 +212,9 @@ function boldHeading(text: string): string | null {
 /**
  * Reads every line by itself: blank lines, rules and slide labels, headings, list items, text. The counters of a
  * numbered thread ("1/", "2/7") go and each part starts a slide. The marks around a code block go and its lines
- * stay, each a paragraph.
+ * stay, each a paragraph. `indents` holds how far each line was indented before it was trimmed.
  */
-function readLines(lines: string[]): Line[] {
+function readLines(lines: string[], indents: readonly number[] = []): Line[] {
   // A backslash at the end of a line is Markdown for a line break.
   const stripped = lines.map((line) => line.replace(QUOTE_MARKS, "").replace(/(?<!\\)\\$/u, "").trim());
   const thread = isThread(stripped.filter(Boolean));
@@ -243,7 +243,7 @@ function readLines(lines: string[]): Line[] {
     } else if (read.kind === "heading") {
       out.push({ kind: "heading", text: read.text });
     } else if (read.kind === "item") {
-      out.push({ kind: "item", text: read.text, line, star: STAR_BULLET.test(line) });
+      out.push({ kind: "item", text: read.text, line, star: STAR_BULLET.test(line), indent: indents[index] ?? 0 });
     } else {
       out.push(read.text ? { kind: "text", text: read.text, alone: fenced } : { kind: "blank" });
     }
@@ -269,14 +269,17 @@ function settleLines(lines: Line[]): Line[] {
   }
   const starred = (line: Line | undefined) => line?.kind === "item" && line.star;
   // "+ levné" next to "- daleko": the marks are a plus and a minus sign, and one bullet for both would hide which
-  // is which. A run of items that holds both keeps them. Blank lines do not end the run.
+  // is which. A run of items that holds both keeps them. Blank lines do not end the run. The items stand at one
+  // depth: a nested list that changes its marker with the level gets its bullets.
   const sign = (line: Line) => (line.kind === "item" ? (/^[+-](?=\s)/u.exec(line.line)?.[0] ?? "") : "");
   const filled = lines.map((_, index) => index).filter((index) => lines[index].kind !== "blank");
   const signed = new Set<number>();
   for (let from = 0; from < filled.length; from += 1) {
     let to = from;
     while (to < filled.length && sign(lines[filled[to]])) to += 1;
-    if (new Set(filled.slice(from, to).map((index) => sign(lines[index]))).size === 2) for (const index of filled.slice(from, to)) signed.add(index);
+    const run = filled.slice(from, to).map((index) => lines[index]);
+    const level = new Set(run.map((line) => (line.kind === "item" ? line.indent : 0))).size === 1;
+    if (level && new Set(run.map(sign)).size === 2) for (const index of filled.slice(from, to)) signed.add(index);
     from = Math.max(from, to - 1);
   }
   return lines.map((line, index) => {
@@ -336,7 +339,7 @@ export function storyShape(raw: string, options: StoryOptions = {}): StoryShape 
 }
 
 function readStory(raw: string, mode: LineBreaks): StoryShape {
-  const lines = settleLines(readLines(cleanLines(raw)));
+  const lines = settleLines(readLines(cleanLines(raw), lineIndents(raw)));
   // Only running text shows a wrap column. A list item is a line its writer ended.
   const running = lines.map((line) => (line.kind === "text" && !line.alone ? line.text : null));
   const wrap = wrapOf(

@@ -875,6 +875,12 @@ describe("reading what a line is", () => {
     expect(normalizeStoryText("Seznam:\n- mouka\n- sůl")).toEqual(["Seznam:", "• mouka", "• sůl"]);
     expect(normalizeStoryText("+ mouka\n+ sůl\n\nText pod seznamem.\n\n- voda\n- kvásek")).toEqual(["• mouka", "• sůl", "Text pod seznamem.", "• voda", "• kvásek"]);
     expect(normalizeStoryText("* mouka\n* sůl\n- voda\n- [x] kvásek")).toEqual(["• mouka", "• sůl", "• voda", "• kvásek"]);
+    // A nested list that changes its marker with the level names no gains and losses: its items stand at two depths.
+    expect(normalizeStoryText("Nákup:\n- ovoce\n  + jablka\n  + hrušky\n- zelenina\n  + mrkev")).toEqual(["Nákup:", "• ovoce", "• jablka", "• hrušky", "• zelenina", "• mrkev"]);
+    expect(normalizeStoryText("+ ovoce\n\t- jablka\n+ zelenina")).toEqual(["• ovoce", "• jablka", "• zelenina"]);
+    // Signs at one depth stay, also when the whole list is indented or quoted.
+    expect(normalizeStoryText("Výhody a nevýhody:\n  + nízká cena\n  - krátká záruka")).toEqual(["Výhody a nevýhody:", "+ nízká cena", "- krátká záruka"]);
+    expect(normalizeStoryText("> + nízká cena\n> - krátká záruka")).toEqual(["+ nízká cena", "- krátká záruka"]);
   });
 
   it("drops the marks of a quotation, a table and a code block and keeps their lines", () => {
