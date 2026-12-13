@@ -6,7 +6,7 @@ import { createDeck, resplitDeck } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
 import { bodyHeight, contentMax, memoMeasureFor, setBody, splitHeight } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { BODY_SIZE_MIN, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, MAX_SLIDES, type Deck, type Format } from "@/lib/text-carousels/model";
+import { BODY_SIZE_MIN, coverSlide, DeckSchema, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, MAX_SLIDES, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText, SLIDE_BREAK } from "@/lib/text-carousels/normalize";
 import { joinBodies, paginateStory, type Pagination } from "@/lib/text-carousels/paginate";
 
@@ -29,6 +29,7 @@ const DIALOGUE = Array.from({ length: 400 }, (_, index) => `„Je to už ${index
 const measureFor = memoMeasureFor(metricsMeasureFor);
 const heightOf = (body: string, size: number) => bodyHeight(setBody(body, size, measureFor, DEFAULT_TEXT_STYLE), size, DEFAULT_TEXT_STYLE.lineHeight);
 const letters = (text: string) => plainText(text).replace(/\s/g, "");
+const textSlides = (deck: Deck) => deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
 /** The slides read as one text again: a slide that continues a paragraph joins the one before it after a space. */
 const joined = (split: Pagination) => split.bodies.reduce((text, body, index) => joinBodies(text, body, split.continues[index]), "");
 const story = (paragraphs: string[]) => paragraphs.filter((paragraph) => paragraph !== SLIDE_BREAK);
@@ -285,5 +286,73 @@ describe("a chosen number of slides", () => {
       const fast = paginateStory(paragraphs, { ...options(format), slides });
       expect(fast).toEqual(paginateStory(paragraphs, { ...options(format), slides, cache: false }));
     }
+  });
+});
+
+describe("a deck with a chosen number of slides", () => {
+  const STORY = TEXTS["hike-story"];
+  const bodies = (deck: Deck) => textSlides(deck).map((slide) => slide.body);
+
+  it("makes a new deck with that many text slides, the cover not counted", () => {
+    for (const format of FORMATS) {
+      for (const slides of [1, 3, 5, 9, 14]) {
+        const made = createDeck({ text: STORY, title: "Výlet", subtitle: "", format, slides }, measureFor);
+        expect(made.deck.slides[0].kind).toBe("cover");
+        expect(textSlides(made.deck)).toHaveLength(Math.max(2, slides));
+        expect(made.count).toEqual({ asked: slides, outcome: slides === 1 ? "more" : "met" });
+        expect(made.truncated).toBe(false);
+        expect(DeckSchema.safeParse(made.deck).success).toBe(true);
+        expect(letters(bodies(made.deck).join(" "))).toBe(letters(normalizeStoryText(STORY).join(" ")));
+      }
+    }
+    const short = createDeck({ text: TEXTS["paste-cabin"], title: "", subtitle: "", slides: 15 }, measureFor);
+    expect(short.detectedTitle).toBe("Noc na horské chatě");
+    expect(short.count).toEqual({ asked: 15, outcome: "fewer" });
+    expect(textSlides(short.deck).length).toBeLessThan(15);
+  });
+
+  it("reports the size the text needed for the number", () => {
+    const made = createDeck({ text: STORY, title: "Výlet", subtitle: "", slides: 2 }, measureFor);
+    expect(made.deck.bodySize).toBe(30);
+    expect(textSlides(made.deck)).toHaveLength(2);
+  });
+
+  it("splits a deck again into that many text slides and back", () => {
+    const { deck } = createDeck({ text: STORY, title: "Výlet", subtitle: "" }, measureFor);
+    expect(textSlides(deck)).toHaveLength(5);
+    const three = resplitDeck(deck, measureFor, { slides: 3 });
+    expect(three.count).toEqual({ asked: 3, outcome: "met" });
+    expect(three).toMatchObject({ truncated: false, rest: [] });
+    expect(textSlides(three.deck)).toHaveLength(3);
+    expect(three.deck.slides[0]).toBe(deck.slides[0]);
+    expect(three.deck.bodySize).toBe(36);
+    expect(DeckSchema.safeParse(three.deck).success).toBe(true);
+    const eight = resplitDeck(three.deck, measureFor, { slides: 8 });
+    expect(textSlides(eight.deck)).toHaveLength(8);
+    // Without a number the text goes back to the slides it had.
+    const back = resplitDeck(eight.deck, measureFor);
+    expect("count" in back).toBe(false);
+    expect(bodies(back.deck)).toEqual(bodies(deck));
+    expect(resplitDeck(eight.deck, measureFor, {}).deck.slides.map((slide) => (slide.kind === "text" ? slide.body : ""))).toEqual(back.deck.slides.map((slide) => (slide.kind === "text" ? slide.body : "")));
+  });
+
+  it("keeps the covers out of the number and inside the slide limit", () => {
+    const { deck } = createDeck({ text: `${STORY}\n\n${TEXTS["bakery-paragraph"]}`, title: "Výlet", subtitle: "" }, measureFor);
+    const twoCovers: Deck = { ...deck, slides: [deck.slides[0], coverSlide("Druhý díl", ""), ...deck.slides.slice(1)] };
+    const most = resplitDeck(twoCovers, measureFor, { slides: 19 });
+    expect(most.count).toEqual({ asked: MAX_SLIDES - 2, outcome: "met" });
+    expect(most.deck.slides).toHaveLength(MAX_SLIDES);
+    expect(most.deck.slides.slice(0, 2).map((slide) => slide.kind)).toEqual(["cover", "cover"]);
+    expect(DeckSchema.safeParse(most.deck).success).toBe(true);
+  });
+
+  it("says so when a heading keeps the text from fewer slides", () => {
+    const { deck } = createDeck({ text: TEXTS["paste-markdown"], title: "Chléb", subtitle: "" }, measureFor);
+    expect(textSlides(deck)).toHaveLength(3);
+    const one = resplitDeck(deck, measureFor, { slides: 1 });
+    expect(one.count).toEqual({ asked: 1, outcome: "more" });
+    expect(bodies(one.deck).map((body) => body.split("\n")[0])).toEqual(["**Jak upéct chleba doma**", "**Postup**"]);
+    // The second part fits one slide only at 30 px, the largest text that still gives two slides.
+    expect(one.deck.bodySize).toBe(30);
   });
 });
