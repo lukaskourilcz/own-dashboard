@@ -7,6 +7,7 @@ describe("professional navigation", () => {
     expect(tabToPath("home")).toBe("/");
     expect(tabToPath("opportunities")).toBe("/opportunities");
     expect(tabToPath("competition")).toBe("/competition");
+    expect(tabToPath("design-studio")).toBe("/design-studio");
     expect(isNavTab("books")).toBe(false);
     expect(isNavTab("streaks")).toBe(false);
     expect(isNavTab("couple")).toBe(false);
@@ -34,6 +35,7 @@ describe("professional navigation", () => {
     expect(isHiddenNavTab("links")).toBe(false);
     expect(isDashboardSlug(["inbox"])).toBe(true);
     expect(isDashboardSlug(["references"])).toBe(true);
+    expect(isDashboardSlug(["design-studio"])).toBe(true);
     expect(tabFromSlug(["shortcuts"])).toBe("references");
   });
 

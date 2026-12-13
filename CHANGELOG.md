@@ -9,6 +9,22 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
+## 2026-12-13 — Design studio makes text carousels for Instagram and Threads from a pasted story
+
+### Shipped
+
+- **Design studio: a story becomes a carousel** — A new section under Work. Paste a story and it is split into slides over a photo, in the look of your own posts: a cover with a big title and a text slide with a dark band. You edit every slide, download the pictures and post them yourself. The studio calls no model and posts nothing. A carousel has up to 20 slides in 4:5, 3:4 or 1:1 and is saved as you type.
+
+- **A paste is read the way it was meant** — The dialog shows the split while the story is still in it: how many slides, at what text size, and what does not fit. Text from a mail or a PDF has its wrapped lines joined into paragraphs and its hyphenated words put back together, while a poem, a chat or a list keeps its lines; you can overrule the guess. Markdown headings open a new slide, bold and italic stay, and a line of three dashes starts a slide where you want one. A short first line becomes the cover title and a second one the subtitle. Slides come out evenly full, a date or a name is never cut from its sentence, and 20,000 characters split in about a tenth of a second.
+
+- **Lines break by the Czech rules** — No line ends in a one-letter preposition or conjunction, a number stays with its unit, a date, a title with its name and an abbreviation stay whole, as the language institute's guide asks. On top of that the studio keeps longer prepositions off line ends wherever the text allows it, and the last line of a paragraph never holds a single word. Pasted text gets Czech quotes, dashes, the ellipsis and the spaces dates and abbreviations need. Titles and pull quotes break by sense.
+
+- **An editor built for long texts** — A strip of slides with ticks, drag to reorder and a grid of all slides; the text of one slide or of all of them in one column. Bold, italic, underline, strike and highlight from the toolbar or the keyboard. A long paste into a slide flows on to new slides, two buttons move a sentence to the next slide or back, Backspace at the start of the text joins two slides, and text a slide cannot hold is passed on through the rest of the carousel. Find and replace, undo and redo, a list of slides to fix and a sheet of shortcuts (press ?). Edits save on their own, and a carousel changed in another window or on another device is never written over without asking. Seven ready-made looks, or your own fonts, colours, band and sizes for one slide, the ticked slides or the whole carousel.
+
+- **Photos on every slide, some slides or one** — Upload your own photos or search Pexels. A photo goes on every slide, on the ticked slides or on one slide, with its own position, zoom, darkening, blur and black and white. A new carousel starts with a photo found for your words.
+
+- **A grid with the centre lines, and downloads of any slides** — A grid with both centre lines, the thirds and rulers lies over the preview, with a button under it to hide or show it; it is never drawn into a download. Download all slides, the ticked ones or the open one as PNG or JPG. Several slides come as one ZIP with the caption as a text file, after a check for overflowing slides, missing photos and caption limits. The caption tab counts characters for Instagram and Threads and shows where the feed folds the text.
+
 ## 2026-12-10 — Links get a public page; growth plans get a section, daily tasks on Home and reminders from Muse; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
 
 ### Shipped

@@ -1,0 +1,648 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { isOneLetterWord, isPreposition } from "@/lib/text-carousels/czech";
+import { createDeck, updateSlide } from "@/lib/text-carousels/deck";
+import { plainText } from "@/lib/text-carousels/inline";
+import { bodyHeight, bodyRoom, contentMax, layoutText, setBody, splitHeight, type MeasureFor } from "@/lib/text-carousels/layout";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
+import { BODY_SIZE_MIN, DeckSchema, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, textStyle, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
+import { normalizeStoryText, SLIDE_BREAK } from "@/lib/text-carousels/normalize";
+import { cutBody, joinAt, joinBodies, paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
+
+// Synthetic texts: a hiking story with speech, a trip notice full of dates, sums and titles, and one long
+// paragraph about a bakery.
+const read = (name: string) => fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels", name), "utf8").trim();
+const STORY = read("hike-story.txt");
+const NUMBERS = read("trip-numbers.txt");
+const BAKERY = read("bakery-paragraph.txt");
+const BAKERY_SENTENCES = BAKERY.split(/(?<=\.) /);
+
+const measureFor = metricsMeasureFor;
+const textSlides = (deck: Deck) => deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
+const heightOfBody = (body: string, size: number, style = DEFAULT_TEXT_STYLE) => bodyHeight(setBody(body, size, measureFor, style), size, style.lineHeight);
+
+// The sweeps here split hundreds of decks. They take seconds on a busy machine, so they get more than the usual 5 s.
+vi.setConfig({ testTimeout: 30_000 });
+
+/** Short lines of speech, each a paragraph: the shape that took longest to split and that runs out of slides first. */
+const DIALOGUE = Array.from({ length: 400 }, (_, index) => `„Je to už ${index + 1}. zastávka a pořád nikde nic,“ ${index % 2 ? "řekl Tomáš" : "odpověděla Marta"}.`).join("\n").slice(0, 20_000);
+
+describe("sentence units", () => {
+  it.each([
+    ["a date", "Dne 13. 12. 2026 jsme odjeli na hory. Potom přišla zima.", ["Dne 13. 12. 2026 jsme odjeli na hory.", "Potom přišla zima."]],
+    ["a day and a month", "Záloha se platí do 30. 11. na účet. Zbytek na místě.", ["Záloha se platí do 30. 11. na účet.", "Zbytek na místě."]],
+    ["initials and titles", "Výpravu vede Ing. J. Novák z Brna. Půjde i J. K. Tyl a prof. A. Malá.", ["Výpravu vede Ing. J. Novák z Brna.", "Půjde i J. K. Tyl a prof. A. Malá."]],
+    ["a composite abbreviation", "Firma Horal a. s. Praha dodala zboží. Firma Les s. r. o. Brno také.", ["Firma Horal a. s. Praha dodala zboží.", "Firma Les s. r. o. Brno také."]],
+    ["list numbers", "1. První krok je snadný. 2. Druhý krok je těžší. 3. Třetí krok je poslední.", ["1. První krok je snadný.", "2. Druhý krok je těžší.", "3. Třetí krok je poslední."]],
+    ["bold list numbers", "**1.** První krok. **2.** Druhý krok.", ["**1.** První krok.", "**2.** Druhý krok."]],
+    ["a ruler's number", "Karel IV. Lucemburský založil univerzitu. Rudolf II. Habsburský sbíral obrazy.", ["Karel IV. Lucemburský založil univerzitu.", "Rudolf II. Habsburský sbíral obrazy."]],
+    ["a paragraph and an article", "Podle § 5 odst. 2 řádu se ruší předem. Viz čl. 7 a obr. 3. Konec.", ["Podle § 5 odst. 2 řádu se ruší předem.", "Viz čl. 7 a obr. 3.", "Konec."]],
+    ["a page and a year", "Na s. 15 průvodce je mapa. Přijelo víc lidí než v r. 2024. Bylo to hezké.", ["Na s. 15 průvodce je mapa.", "Přijelo víc lidí než v r. 2024.", "Bylo to hezké."]],
+    ["a street and a sum", "Bydlí na ul. Karlova 5. Dům stál 5 mil. Kč a víc. Vejde se max. 6 lidí.", ["Bydlí na ul. Karlova 5.", "Dům stál 5 mil. Kč a víc.", "Vejde se max. 6 lidí."]],
+  ])("does not end a unit inside %s", (_name, paragraph, units) => {
+    expect(sentences(paragraph)).toEqual(units);
+  });
+
+  it.each([
+    ["Bylo jich 5. Pak přišli další.", ["Bylo jich 5.", "Pak přišli další."]],
+    ["Skončili v roce 2026. Novák odešel.", ["Skončili v roce 2026.", "Novák odešel."]],
+    ["Bydlí na Praze 5. Petr tam jezdí rád. Přijel 5. Karel přijel 6. Všichni byli spokojeni.", ["Bydlí na Praze 5.", "Petr tam jezdí rád.", "Přijel 5.", "Karel přijel 6.", "Všichni byli spokojeni."]],
+    ["Trasa měří 640 m. V 7 hodin vyrážíme. Jede autobus č. 7. Výpravu vede Jana.", ["Trasa měří 640 m.", "V 7 hodin vyrážíme.", "Jede autobus č. 7.", "Výpravu vede Jana."]],
+    ["Sraz je v 18:30 hod. Odjezd v 19.00. Koupil chleba, rohlíky atd. Potom šel domů.", ["Sraz je v 18:30 hod.", "Odjezd v 19.00.", "Koupil chleba, rohlíky atd.", "Potom šel domů."]],
+    ["Koupil jsem CD. Potom jsem šel domů.", ["Koupil jsem CD.", "Potom jsem šel domů."]],
+  ])("keeps two sentences apart: %s", (paragraph, units) => {
+    expect(sentences(paragraph)).toEqual(units);
+  });
+
+  it("keeps the unit counts of plain prose and joins the false ends of the trip notice", () => {
+    const count = (text: string) => normalizeStoryText(text).flatMap((paragraph) => sentences(paragraph)).length;
+    // The notice has 19 sentences. The split by full stops alone gave 25 units: 7 ended inside a date, a name or a
+    // reference, and the end after "40 min." was missed.
+    expect(count(NUMBERS)).toBe(19);
+    expect(count(BAKERY)).toBe(23);
+    for (const unit of normalizeStoryText(NUMBERS).flatMap((paragraph) => sentences(paragraph))) {
+      expect(unit).not.toMatch(/(?:^|\s)(?:13\.|30\.|J\.|odst\.|r\.|s\.|Ing\.)$/u);
+    }
+  });
+
+  it("puts no slide break inside a date, a name, a list number or a company name", () => {
+    // Before the rule (same sweep with one special sentence at a time, 75 decks each): a slide ended inside the
+    // date in 46 decks, inside the name in 41, on a bare list number in 12, after "Karel IV." in 34, after "a. s."
+    // in 46.
+    const specials = ["Sraz byl 13. 12. 2026 ráno u nádraží.", "Vedl nás Ing. J. Novák z Brna.", "1. První krok je snadný. 2. Druhý krok je těžší.", "Karel IV. Lucemburský založil univerzitu.", "Firma Horal a. s. Praha dodala zboží."];
+    const inside = /(?:13\.|12\.|Ing\.|J\.|IV\.|a\. s\.|(?:^|\s)[12]\.)$/u;
+    let decks = 0;
+    const cuts: string[] = [];
+    for (const format of FORMATS) {
+      for (let offset = 0; offset <= 24; offset += 4) {
+        const list: string[] = [];
+        for (let index = 0; index < 26; index += 1) list.push(BAKERY_SENTENCES[(index + offset) % BAKERY_SENTENCES.length], specials[(index + offset) % specials.length]);
+        const { deck } = createDeck({ text: list.join(" "), title: "Zkouška", subtitle: "", format }, measureFor);
+        decks += 1;
+        const slides = textSlides(deck);
+        slides.slice(0, -1).forEach((slide, index) => {
+          const body = plainText(slide.body).trim();
+          if (inside.test(body)) cuts.push(`${format} +${offset} slide ${index + 1}: …${body.slice(-24)}`);
+        });
+      }
+    }
+    expect(decks).toBe(21);
+    expect(cuts).toEqual([]);
+  });
+});
+
+describe("planning the text that is drawn", () => {
+  it("keeps a bold paragraph cut across slides inside the split height", () => {
+    // Planned at the regular weight, two of the four 4:5 slides came out 716 px tall against the 680 px limit.
+    for (const format of FORMATS) {
+      const limit = splitHeight(FORMAT_HEIGHTS[format]);
+      const { bodies, size } = paginateStory([`**${BAKERY}**`], { size: 36, measureFor, height: limit });
+      expect(bodies.length).toBeGreaterThan(2);
+      for (const body of bodies) {
+        expect(body.startsWith("**") && body.endsWith("**")).toBe(true);
+        expect(heightOfBody(body, size)).toBeLessThanOrEqual(limit);
+      }
+    }
+  });
+
+  it("measures the overflow head with its marks closed", () => {
+    const { head, tail } = splitOverflow(`==${BAKERY}==`, 36, measureFor, 500);
+    expect(head.endsWith("==") && tail.startsWith("==")).toBe(true);
+    expect(heightOfBody(head, 36)).toBeLessThanOrEqual(500);
+  });
+});
+
+/** Slides (all but the last) whose final paragraph opens a Czech quote and does not close it. */
+function quoteCuts(slides: TextSlide[]): number {
+  const count = (text: string, mark: string) => text.split(mark).length - 1;
+  return slides.slice(0, -1).filter((slide) => {
+    const last = slide.body.split("\n").pop() ?? "";
+    return count(last, "„") > count(last, "“");
+  }).length;
+}
+
+/** The story cut after its first `count` sentences, paragraphs kept. */
+function storyOf(count: number): string {
+  const units = STORY.split("\n\n").flatMap((paragraph) => paragraph.split(/(?<=[.!?“]) (?=[\p{Lu}„])/u).map((text, index) => ({ text, starts: index === 0 })));
+  return units.slice(0, count).reduce((text, unit, index) => (index === 0 ? unit.text : `${text}${unit.starts ? "\n\n" : " "}${unit.text}`), "");
+}
+
+describe("speech", () => {
+  it("keeps speech of normal length on one slide", () => {
+    let decks = 0;
+    let cuts = 0;
+    for (const format of FORMATS) {
+      for (let count = 12; count <= 41; count += 4) {
+        const { deck } = createDeck({ text: storyOf(count), title: "Zkouška", subtitle: "", format }, measureFor);
+        decks += 1;
+        cuts += quoteCuts(textSlides(deck));
+      }
+    }
+    expect(decks).toBe(24);
+    expect(cuts).toBe(0);
+  });
+
+  it("breaks a long monologue at a sentence end", () => {
+    // As one unit the monologue was cut between words: "…kde ji ucítil i listonoš na kole a s úsměvem" ⏎ "zpomalil."
+    const monologue = `Pekař se usmál a řekl: „${BAKERY_SENTENCES.slice(0, 9).join(" ")}“ Potom odešel.`;
+    for (const format of FORMATS) {
+      const slides = textSlides(createDeck({ text: monologue, title: "Zkouška", subtitle: "", format }, measureFor).deck);
+      expect(slides.length).toBeGreaterThan(1);
+      for (const slide of slides) expect(plainText(slide.body).trim()).toMatch(/[.!?…]“?$/u);
+    }
+  });
+
+  it("does not glue the rest of a paragraph to a quote closed the English way", () => {
+    // 93 decks before: 10 slides ended in the middle of a sentence, 3 of them in a one-letter word.
+    const words = `„Tak pojďte dál,” řekl pekař. ${BAKERY}`.split(" ");
+    let decks = 0;
+    const cuts: string[] = [];
+    for (const format of FORMATS) {
+      for (let offset = 0; offset <= 30; offset += 3) {
+        const slides = textSlides(createDeck({ text: words.slice(offset).join(" "), title: "Zkouška", subtitle: "", format }, measureFor).deck);
+        decks += 1;
+        for (const slide of slides.slice(0, -1)) if (!/[.!?…]["“”]*$/u.test(plainText(slide.body).trim())) cuts.push(`${format} +${offset}: …${slide.body.slice(-24)}`);
+      }
+    }
+    expect(decks).toBe(33);
+    expect(cuts).toEqual([]);
+  });
+
+  it("keeps a two-sentence quotation whole wherever it falls in a paragraph", () => {
+    const speech = "„Tak pojďte dál a sedněte si ke kamnům. Venku je dnes opravdu zima,“ řekl pekař.";
+    let cuts = 0;
+    for (let at = 1; at < BAKERY_SENTENCES.length; at += 2) {
+      const text = [...BAKERY_SENTENCES.slice(0, at), speech, ...BAKERY_SENTENCES.slice(at)].join(" ");
+      cuts += quoteCuts(textSlides(createDeck({ text, title: "Zkouška", subtitle: "" }, measureFor).deck));
+    }
+    expect(cuts).toBe(0);
+  });
+
+  it("breaks inside speech when nothing else fits", () => {
+    const paragraph = "„První věta řeči je tady a je dost dlouhá. Druhá věta řeči je tady a je také dlouhá.“ Vyprávění pokračuje dál.";
+    // One line fits a slide, so every sentence gets its own.
+    const { bodies } = paginateStory([paragraph], { size: 36, measureFor, height: 60 });
+    expect(bodies).toEqual(["„První věta řeči je tady a je dost dlouhá.", "Druhá věta řeči je tady a je také dlouhá.“", "Vyprávění pokračuje dál."]);
+  });
+});
+
+describe("a sentence taller than a slide", () => {
+  // The bakery paragraph with every full stop turned into a comma: 2,600 characters with no sentence end.
+  const RUN_ON = BAKERY.replace(/\. /g, ", ").replace(/\.$/, "").split(" ");
+  const lastWord = (body: string) => (plainText(body).trim().split(/\s+/).pop() ?? "").replace(/^[„“"'«(\[]+/u, "").replace(/[“”"'»)\],;:]+$/u, "");
+
+  it("cuts run-on text at clause ends into even slides that end in no preposition", () => {
+    // Before, on the same 93 decks (403 slides): 42 slides ended in a one-letter word and 34 in a preposition of two
+    // or three letters, 59 of the 310 cuts fell at a comma, and the last slide was under half full in 67 decks.
+    const stats = { decks: 0, slides: 0, cuts: 0, oneLetter: 0, preposition: 0, atClause: 0, tooTall: 0, lastUnderHalf: 0, emptiest: 1 };
+    for (const format of FORMATS) {
+      const limit = splitHeight(FORMAT_HEIGHTS[format]);
+      for (let offset = 0; offset <= 30; offset += 1) {
+        const { deck } = createDeck({ text: RUN_ON.slice(offset).join(" "), title: "Zkouška", subtitle: "", format }, measureFor);
+        const slides = textSlides(deck);
+        const fills = slides.map((slide) => heightOfBody(slide.body, deck.bodySize) / limit);
+        stats.decks += 1;
+        stats.slides += slides.length;
+        stats.tooTall += fills.filter((fill) => fill > 1).length;
+        stats.emptiest = Math.min(stats.emptiest, ...fills);
+        if (fills[fills.length - 1] < 0.5) stats.lastUnderHalf += 1;
+        for (const slide of slides.slice(0, -1)) {
+          const word = lastWord(slide.body);
+          stats.cuts += 1;
+          if (isOneLetterWord(word)) stats.oneLetter += 1;
+          else if (isPreposition(word)) stats.preposition += 1;
+          if (/[,;:]$/u.test(plainText(slide.body).trim())) stats.atClause += 1;
+        }
+        expect(textSlides(deck).map((slide) => plainText(slide.body)).join(" ")).toBe(RUN_ON.slice(offset).join(" "));
+      }
+    }
+    expect(stats).toMatchObject({ decks: 93, slides: 403, cuts: 310, oneLetter: 0, preposition: 0, atClause: 310, tooTall: 0, lastUnderHalf: 0 });
+    expect(stats.emptiest).toBeGreaterThan(0.7);
+  });
+
+  it("keeps a number with its unit and a preposition with its noun when there is no comma to cut at", () => {
+    const phrase = "šli jsme 5 km do kopce a potom 12 km z kopce k řece u města";
+    const text = Array.from({ length: 60 }, () => phrase).join(" ");
+    for (const height of [300, 420, 540, 680]) {
+      const { bodies } = paginateStory([text], { size: 36, measureFor, height });
+      expect(bodies.length).toBeGreaterThan(1);
+      expect(bodies.join(" ")).toBe(text);
+      for (const body of bodies.slice(0, -1)) {
+        expect(body).not.toMatch(/(?:^| )(?:\d+|do|z|k|u|a)$/u);
+        expect(heightOfBody(body, 36)).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
+  it("moves the overflow of one long sentence from a clause end", () => {
+    const { head, tail } = splitOverflow(RUN_ON.join(" "), 36, measureFor, 500);
+    expect(`${head} ${tail}`).toBe(RUN_ON.join(" "));
+    expect(head).toMatch(/,$/u);
+    expect(heightOfBody(head, 36)).toBeLessThanOrEqual(500);
+    // The head is filled, not halved: one more clause would not fit.
+    expect(heightOfBody(head, 36)).toBeGreaterThan(500 * 0.8);
+  });
+
+  it("gives a word that cannot be cut a slide of its own", () => {
+    const { bodies } = paginateStory(["Nejneobhospodařovávatelnějšími"], { size: 36, measureFor, height: 20 });
+    expect(bodies).toEqual(["Nejneobhospodařovávatelnějšími"]);
+  });
+});
+
+describe("even slides", () => {
+  const fillsOf = (deck: Deck) => textSlides(deck).map((slide) => heightOfBody(slide.body, deck.bodySize) / splitHeight(FORMAT_HEIGHTS[deck.format]));
+
+  it("spreads the text over the slides instead of leaving the remainder on the last one", () => {
+    // The story and the bakery paragraph cut after 6 to 67 sentences, in three formats: 186 decks, 169 of them with
+    // more than one slide. Filling every slide to the brim left the last one under half full in 73 decks; its mean
+    // fill was 0.60 and the gap between the fullest and the emptiest slide of a deck 0.36 of the limit.
+    const units = `${STORY}\n\n${BAKERY}`.split("\n\n").flatMap((paragraph) => paragraph.split(/(?<=[.!?“]) (?=[\p{Lu}„])/u).map((text, index) => ({ text, starts: index === 0 })));
+    const stats = { decks: 0, multi: 0, slides: 0, lastUnderHalf: 0, tooTall: 0, quoteCuts: 0, lastFill: 0, spread: 0 };
+    for (const format of FORMATS) {
+      for (let count = 6; count <= units.length; count += 1) {
+        const text = units.slice(0, count).reduce((out, unit, index) => (index === 0 ? unit.text : `${out}${unit.starts ? "\n\n" : " "}${unit.text}`), "");
+        const { deck } = createDeck({ text, title: "Zkouška", subtitle: "", format }, measureFor);
+        const fills = fillsOf(deck);
+        stats.decks += 1;
+        stats.slides += fills.length;
+        stats.tooTall += fills.filter((fill) => fill > 1).length;
+        if (fills.length < 2) continue;
+        stats.multi += 1;
+        stats.quoteCuts += quoteCuts(textSlides(deck));
+        stats.lastFill += fills[fills.length - 1];
+        stats.spread += Math.max(...fills) - Math.min(...fills);
+        if (fills[fills.length - 1] < 0.5) stats.lastUnderHalf += 1;
+      }
+    }
+    // The slide count is the one the first pass found: evening the slides out adds none.
+    expect(stats).toMatchObject({ decks: 186, multi: 169, slides: 856, tooTall: 0, quoteCuts: 0 });
+    // Measured: 1 deck (two slides sharing 1.03 slides of text), mean last fill 0.84, mean gap 0.14.
+    expect(stats.lastUnderHalf).toBeLessThanOrEqual(3);
+    expect(stats.lastFill / stats.multi).toBeGreaterThan(0.8);
+    expect(stats.spread / stats.multi).toBeLessThan(0.18);
+  });
+
+  it("evens out the story in every format", () => {
+    // 4:5 before: 636, 636, 585, 636 and 256 px of text on the five slides.
+    for (const format of FORMATS) {
+      const fills = fillsOf(createDeck({ text: STORY, title: "Zkouška", subtitle: "", format }, measureFor).deck);
+      expect(fills[fills.length - 1]).toBeGreaterThan(0.55);
+      expect(Math.max(...fills)).toBeLessThanOrEqual(1);
+    }
+    const heights = textSlides(createDeck({ text: STORY, title: "Zkouška", subtitle: "" }, measureFor).deck).map((slide) => Math.round(heightOfBody(slide.body, 36)));
+    expect(heights).toHaveLength(5);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(60);
+  });
+
+  it("still starts a slide at a forced break and evens out each part on its own", () => {
+    const first = BAKERY_SENTENCES.slice(0, 3).join(" ");
+    const { bodies } = paginateStory(normalizeStoryText(`${first}\n---\n${BAKERY}`), { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS["4:5"]) });
+    expect(bodies[0]).toBe(first);
+    expect(bodies[1].startsWith(BAKERY_SENTENCES[0])).toBe(true);
+    expect(bodies.slice(1).join(" ")).toBe(BAKERY);
+    const rest = bodies.slice(1).map((body) => heightOfBody(body, 36));
+    expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(110);
+  });
+
+  it("does not carry one line of a cut paragraph to the top of the next slide", () => {
+    let alone = 0;
+    for (let count = 20; count <= 41; count += 3) {
+      const text = storyOf(count);
+      const paragraphs = normalizeStoryText(text);
+      const slides = textSlides(createDeck({ text, title: "Zkouška", subtitle: "" }, measureFor).deck);
+      slides.slice(1).forEach((slide) => {
+        const [top] = slide.body.split("\n");
+        const continues = !paragraphs.some((paragraph) => paragraph.startsWith(top));
+        if (continues && setBody(top, 36, measureFor).lines === 1 && slide.body.includes("\n")) alone += 1;
+      });
+    }
+    expect(alone).toBe(0);
+  });
+});
+
+describe("slides that continue a paragraph", () => {
+  it("says which bodies start inside a paragraph", () => {
+    const paragraphs = normalizeStoryText(`${STORY}\n\n${BAKERY}`);
+    for (const format of FORMATS) {
+      const { bodies, continues } = paginateStory(paragraphs, { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS[format]) });
+      expect(continues).toHaveLength(bodies.length);
+      bodies.forEach((body, index) => expect(continues[index]).toBe(!paragraphs.some((paragraph) => paragraph.startsWith(body.split("\n")[0]))));
+      expect(continues.filter(Boolean).length).toBeGreaterThan(2);
+    }
+  });
+
+  it("never marks the slide after a forced break, and keeps the list as long as the bodies when the story is cut", () => {
+    const first = BAKERY_SENTENCES.slice(0, 3).join(" ");
+    const height = splitHeight(FORMAT_HEIGHTS["4:5"]);
+    const forced = paginateStory(normalizeStoryText(`${first}\n---\n${BAKERY}`), { size: 36, measureFor, height });
+    expect(forced.continues.slice(0, 3)).toEqual([false, false, true]);
+    const cut = paginateStory(normalizeStoryText(`${BAKERY}\n\n${BAKERY}\n\n${BAKERY}`), { size: 36, measureFor, height, maxSlides: 2 });
+    expect(cut).toMatchObject({ truncated: true, size: 22, continues: [false, true] });
+    expect(cut.bodies).toHaveLength(2);
+    // A sentence taller than a slide: every piece after the first continues it.
+    const pieces = paginateStory([BAKERY.replace(/\. /g, ", ")], { size: 36, measureFor, height });
+    expect(pieces.continues).toEqual([false, ...pieces.bodies.slice(1).map(() => true)]);
+  });
+
+  it("says whether moved overflow starts inside a paragraph", () => {
+    const inside = splitOverflow(BAKERY, 36, measureFor, 500);
+    expect(inside.continues).toBe(true);
+    expect(`${inside.head} ${inside.tail}`).toBe(BAKERY);
+    const [one, two] = [BAKERY_SENTENCES.slice(0, 5).join(" "), BAKERY_SENTENCES.slice(5, 12).join(" ")];
+    const between = splitOverflow(`${one}\n${two}`, 36, measureFor, heightOfBody(one, 36));
+    expect(between).toEqual({ head: one, tail: two, continues: false });
+    expect(splitOverflow(one, 36, measureFor, 2_000)).toEqual({ head: one, tail: "", continues: false });
+  });
+});
+
+describe("speed", () => {
+  // Eight copies of the story and the bakery paragraph in turn: 20,000 characters in 32 paragraphs.
+  const LONGEST = Array.from({ length: 8 }, (_, index) => (index % 2 ? BAKERY : STORY)).join("\n\n").slice(0, 20_000);
+
+  it("splits the longest story a carousel takes in well under a second", () => {
+    // Before: 2.4 to 2.9 s for the prose and 3.3 to 5.9 s for the dialogue, per format. Now about 0.1 s.
+    for (const text of [LONGEST, DIALOGUE]) {
+      const paragraphs = normalizeStoryText(text);
+      for (const format of FORMATS) {
+        const started = performance.now();
+        const { bodies } = paginateStory(paragraphs, { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS[format]) });
+        expect(performance.now() - started).toBeLessThan(1_500);
+        expect(bodies.length).toBeGreaterThan(10);
+        expect(bodies.length).toBeLessThanOrEqual(19);
+      }
+    }
+  });
+
+  it("gives the same slides as setting every candidate slide whole", () => {
+    // The last two need a smaller size than asked: sizes that cannot fit are skipped, with the same result.
+    const cases: Array<[string, Format, number?]> = [
+      [STORY, "4:5"], [STORY, "3:4"], [STORY, "1:1"], [NUMBERS, "4:5"], [BAKERY, "1:1"], [`**${BAKERY}**`, "4:5"], [BAKERY.replace(/\. /g, ", "), "3:4"],
+      [`${STORY}\n---\n${NUMBERS}`, "4:5"], [STORY, "4:5", 3], [`${STORY}\n\n${BAKERY}`, "1:1", 5],
+    ];
+    for (const [text, format, maxSlides] of cases) {
+      const paragraphs = normalizeStoryText(text);
+      const options = { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS[format]), maxSlides };
+      const fast = paginateStory(paragraphs, options);
+      expect(fast).toEqual(paginateStory(paragraphs, { ...options, cache: false }));
+      if (maxSlides) expect(fast.size).toBeLessThan(36);
+    }
+  }, 20_000);
+});
+
+describe("a story too long for the smallest text", () => {
+  const letters = (text: string) => plainText(text).replace(/\s/g, "");
+
+  it("fills the slides further before it cuts anything off", () => {
+    // The dialogue cut to 8,000 up to 20,000 characters, in three formats: 39 decks. Before, slides never took more
+    // than the split height: 14 decks lost text, 29,820 characters in all. Measured now: 2 decks, 2,323 characters.
+    const stats = { decks: 0, truncated: 0, lost: 0, invalid: 0, tooTall: 0, grown: 0 };
+    for (const format of FORMATS) {
+      const [usual, most] = [splitHeight(FORMAT_HEIGHTS[format]), contentMax(FORMAT_HEIGHTS[format])];
+      for (let length = 8_000; length <= 20_000; length += 1_000) {
+        const text = DIALOGUE.slice(0, length).replace(/\s+\S*$/, "");
+        const { deck, truncated, rest } = createDeck({ text, title: "Zkouška", subtitle: "", format }, measureFor);
+        const slides = textSlides(deck);
+        const tallest = Math.max(...slides.map((slide) => heightOfBody(slide.body, deck.bodySize)));
+        const lost = letters(text).length - slides.reduce((sum, slide) => sum + letters(slide.body).length, 0);
+        stats.decks += 1;
+        stats.lost += lost;
+        if (truncated) stats.truncated += 1;
+        if (!DeckSchema.safeParse(deck).success) stats.invalid += 1;
+        if (tallest > most) stats.tooTall += 1;
+        if (tallest > usual) stats.grown += 1;
+        // Slides grow only at the smallest size, and what is cut off is handed back.
+        if (deck.bodySize > 22) expect(tallest).toBeLessThanOrEqual(usual);
+        expect(truncated).toBe(lost > 0);
+        expect(letters(rest.join(" ")).length).toBe(lost);
+      }
+    }
+    expect(stats).toMatchObject({ decks: 39, invalid: 0, tooTall: 0 });
+    expect(stats.truncated).toBeLessThanOrEqual(3);
+    expect(stats.lost).toBeLessThan(3_000);
+    expect(stats.grown).toBeGreaterThanOrEqual(10);
+  }, 30_000);
+
+  it("grows only as far as the story needs", () => {
+    const paragraphs = normalizeStoryText(DIALOGUE);
+    const [usual, most] = [splitHeight(FORMAT_HEIGHTS["4:5"]), contentMax(FORMAT_HEIGHTS["4:5"])];
+    const fixed = paginateStory(paragraphs, { size: 36, measureFor, height: usual });
+    expect(fixed).toMatchObject({ truncated: true, size: 22 });
+    expect(fixed.rest.length).toBeGreaterThan(20);
+    const grown = paginateStory(paragraphs, { size: 36, measureFor, height: usual, maxHeight: most });
+    expect(grown).toMatchObject({ truncated: false, size: 22, rest: [] });
+    expect(grown.bodies.length).toBeLessThanOrEqual(19);
+    const tallest = Math.max(...grown.bodies.map((body) => heightOfBody(body, 22)));
+    expect(tallest).toBeGreaterThan(usual);
+    // Two steps of four were enough, so the slides stop well short of the most a slide may hold.
+    expect(tallest).toBeLessThanOrEqual(Math.round(usual + (most - usual) / 2));
+    expect(grown.bodies.join("\n")).toBe(paragraphs.join("\n"));
+  });
+
+  it("hands back what was cut off, so nothing is lost", () => {
+    const paragraphs = normalizeStoryText(DIALOGUE);
+    const [usual, most] = [splitHeight(FORMAT_HEIGHTS["1:1"]), contentMax(FORMAT_HEIGHTS["1:1"])];
+    const { bodies, rest, truncated } = paginateStory(paragraphs, { size: 36, measureFor, height: usual, maxHeight: most });
+    expect(truncated).toBe(true);
+    expect(bodies).toHaveLength(19);
+    expect(rest.length).toBeGreaterThan(5);
+    expect([...bodies.flatMap((body) => body.split("\n")), ...rest]).toEqual(paragraphs);
+    const { rest: fromDeck, truncated: deckCut } = createDeck({ text: DIALOGUE, title: "Zkouška", subtitle: "", format: "1:1" }, measureFor);
+    expect(deckCut).toBe(true);
+    expect(fromDeck).toEqual(rest);
+    expect(createDeck({ text: STORY, title: "Zkouška", subtitle: "" }, measureFor).rest).toEqual([]);
+  });
+
+  it("joins a cut paragraph in the rest and keeps the forced breaks", () => {
+    const height = splitHeight(FORMAT_HEIGHTS["4:5"]);
+    const whole = paginateStory([BAKERY, SLIDE_BREAK, BAKERY, SLIDE_BREAK, BAKERY], { size: 22, measureFor, height, maxSlides: 2 });
+    expect(whole.bodies.join(" ")).toBe(BAKERY);
+    expect(whole.rest).toEqual([BAKERY, SLIDE_BREAK, BAKERY]);
+    // Cut in the middle of a bold paragraph: the rest is one bold paragraph, not a piece per slide.
+    const bold = `**${BAKERY}**`;
+    const cut = paginateStory([bold, bold], { size: 36, measureFor, height, maxSlides: 1 });
+    expect(cut.truncated).toBe(true);
+    expect(cut.rest).toHaveLength(2);
+    expect(cut.rest[1]).toBe(bold);
+    expect(cut.rest[0].startsWith("**") && cut.rest[0].endsWith("**")).toBe(true);
+    expect(plainText(`${cut.bodies[0]} ${cut.rest[0]}`)).toBe(BAKERY);
+    expect(cut.rest[0].slice(2, -2)).not.toContain("**");
+  });
+
+  it("never plans a body longer than a slide may hold", () => {
+    // At 22 px a slide filled to the top would take about 2,500 characters. A body holds 2,000.
+    const most = contentMax(FORMAT_HEIGHTS["4:5"]);
+    const paragraphs = normalizeStoryText(Array.from({ length: 4 }, () => BAKERY).join("\n\n"));
+    for (const story of [paragraphs, [paragraphs.join(" ")], [paragraphs.join(" ").replace(/\. /g, ", ")]]) {
+      const { bodies } = paginateStory(story, { size: 22, measureFor, height: most, maxSlides: 19 });
+      expect(bodies.join(" ").replace(/\s+/g, " ")).toBe(story.join(" "));
+      expect(Math.max(...bodies.map((body) => body.length))).toBeLessThanOrEqual(MAX_BODY_CHARS);
+      expect(Math.max(...bodies.map((body) => heightOfBody(body, 22)))).toBeLessThanOrEqual(most);
+      // The limit on length is what ends the slides here: none of them is full by height.
+      expect(Math.max(...bodies.map((body) => heightOfBody(body, 22)))).toBeLessThan(most * 0.9);
+    }
+  });
+});
+
+describe("cutting and joining bodies", () => {
+  const body = "První věta o vlaku. Druhá věta o lese.\nTřetí věta o sněhu. Čtvrtá věta o moři.";
+
+  it("cuts a body after a number of sentences, counted from either end", () => {
+    expect(cutBody(body, 1)).toEqual({ head: "První věta o vlaku.", tail: "Druhá věta o lese.\nTřetí věta o sněhu. Čtvrtá věta o moři.", continues: true, sentences: 4 });
+    expect(cutBody(body, 2)).toEqual({ head: "První věta o vlaku. Druhá věta o lese.", tail: "Třetí věta o sněhu. Čtvrtá věta o moři.", continues: false, sentences: 4 });
+    expect(cutBody(body, -1)).toMatchObject({ head: "První věta o vlaku. Druhá věta o lese.\nTřetí věta o sněhu.", tail: "Čtvrtá věta o moři.", continues: true });
+    expect(cutBody(body, 0)).toMatchObject({ head: "", tail: body, continues: false });
+    expect(cutBody(body, 9)).toMatchObject({ head: body, tail: "", continues: false });
+    expect(cutBody(body, -9)).toMatchObject({ head: "", tail: body, continues: false });
+    expect(cutBody(" \n ", 1)).toEqual({ head: "", tail: "", continues: false, sentences: 0 });
+    expect(cutBody("Ráno bylo **chladno. Potom vyšlo slunce** a bylo teplo.", 1)).toMatchObject({ head: "Ráno bylo **chladno.**", tail: "**Potom vyšlo slunce** a bylo teplo." });
+  });
+
+  it("joins two bodies and says where the second one starts", () => {
+    expect(joinAt("První.", "Druhá.", false)).toEqual({ body: "První.\nDruhá.", at: 7 });
+    expect(joinAt("První. ", " Druhá.", true)).toEqual({ body: "První. Druhá.", at: 7 });
+    expect(joinAt("Ráno bylo **chladno.**", "**Potom vyšlo slunce** a bylo teplo.", true)).toEqual({ body: "Ráno bylo **chladno. Potom vyšlo slunce** a bylo teplo.", at: 21 });
+    // Bold that ends and italics that start at the join are two runs and stay two.
+    expect(joinAt("Ráno bylo **chladno.**", "*Potom* vyšlo slunce.", true)).toEqual({ body: "Ráno bylo **chladno.** *Potom* vyšlo slunce.", at: 23 });
+    expect(joinAt("", "Druhá.", true)).toEqual({ body: "Druhá.", at: 0 });
+    expect(joinAt("První.", "  ", true)).toEqual({ body: "První.", at: 6 });
+    // A forced break is never joined into a paragraph.
+    expect(joinAt("První.\n---", "Druhá.", true)).toEqual({ body: "První.\n---\nDruhá.", at: 11 });
+    expect(joinBodies("První.", "Druhá.", true)).toBe("První. Druhá.");
+  });
+
+  it("gives a body back when it is cut after any sentence and joined again", () => {
+    const stories = [BAKERY, `**${BAKERY}**`, `Ráno bylo __chladno. ${BAKERY_SENTENCES.slice(0, 6).join(" ")} Potom **vyšlo__ slunce.** Konec.`, normalizeStoryText(STORY).join("\n")];
+    let cuts = 0;
+    for (const story of stories) {
+      const { sentences: count } = cutBody(story, 0);
+      for (let keep = 1; keep < count; keep += 1) {
+        const { head, tail, continues } = cutBody(story, keep);
+        const { body: joined, at } = joinAt(head, tail, continues);
+        expect(joined).toBe(story);
+        // The second part starts at `at`: the same letters as the tail, whatever marks the join took away.
+        expect(joined.slice(at).replace(/[*_~=]/g, "")).toBe(tail.replace(/[*_~=]/g, ""));
+        cuts += 1;
+      }
+    }
+    expect(cuts).toBeGreaterThan(80);
+  });
+});
+
+describe("the smallest size", () => {
+  const height = splitHeight(FORMAT_HEIGHTS["4:5"]);
+
+  it("shrinks no further than it is told to", () => {
+    const paragraphs = normalizeStoryText(BAKERY);
+    const free = paginateStory(paragraphs, { size: 36, measureFor, height, maxSlides: 2 });
+    expect(free.truncated).toBe(false);
+    expect(free.size).toBeLessThan(36);
+    const held = paginateStory(paragraphs, { size: 36, minSize: 36, measureFor, height, maxSlides: 2 });
+    expect(held).toMatchObject({ size: 36, truncated: true });
+    expect(held.bodies).toHaveLength(2);
+    expect(`${held.bodies.join(" ")} ${held.rest.join(" ")}`).toBe(BAKERY);
+    // A smallest size above the asked one changes nothing: the asked size is the only one tried.
+    expect(paginateStory(paragraphs, { size: 30, minSize: 40, measureFor, height, maxSlides: 2 }).size).toBe(30);
+  });
+
+  it("tries the smallest size also when the steps from an odd size would pass it by", () => {
+    // Before, sizes went 23, 21: 22 px was never tried and the story was cut although it fits there.
+    const slidesAt = (paragraphs: string[], size: number) => paginateStory(paragraphs, { size, minSize: size, measureFor, height, maxSlides: 99 }).bodies.length;
+    let found = 0;
+    for (let count = 8; count <= BAKERY_SENTENCES.length && found < 3; count += 1) {
+      const paragraphs = [BAKERY_SENTENCES.slice(0, count).join(" ")];
+      const [at23, at22] = [slidesAt(paragraphs, 23), slidesAt(paragraphs, 22)];
+      if (at22 >= at23) continue;
+      found += 1;
+      expect(paginateStory(paragraphs, { size: 23, measureFor, height, maxSlides: at22 })).toMatchObject({ size: 22, truncated: false, rest: [] });
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+});
+
+describe("shrinking a slide's text to fit", () => {
+  /** The size the text ends at when it shrinks a px at a time, as it did before: the first size that fits. */
+  const stepwise = (slide: TextSlide, deck: Deck, measure: MeasureFor) => {
+    const style = textStyle(deck, slide);
+    const room = bodyRoom(slide, deck, measure);
+    const heightAt = (size: number) => bodyHeight(setBody(slide.body, size, measure, style), size, style.lineHeight);
+    let size = deck.bodySize;
+    while (heightAt(size) > room && size > BODY_SIZE_MIN) size -= 1;
+    return { size, overflow: heightAt(size) > room };
+  };
+  /** Bodies of every length: the bakery paragraph and the story, cut after each sentence or paragraph. */
+  const bodiesToTry = [
+    ...BAKERY_SENTENCES.map((_, index) => BAKERY_SENTENCES.slice(0, index + 1).join(" ")).filter((body) => body.length <= MAX_BODY_CHARS && body.length > 400),
+    ...normalizeStoryText(STORY).map((_, index, all) => all.slice(0, index + 1).join("\n")).filter((body) => body.length <= MAX_BODY_CHARS && body.length > 400),
+  ];
+
+  it("ends at the same size as shrinking a px at a time", () => {
+    const stats = { slides: 0, shrunk: 0, overflowing: 0, different: 0 };
+    for (const format of FORMATS) {
+      for (const bodySize of [44, 37, 30]) {
+        const base = { ...createDeck({ text: "Krátký text.", title: "Zkouška", subtitle: "", format }, measureFor).deck, bodySize };
+        const [slide] = textSlides(base);
+        for (const body of bodiesToTry) {
+          for (const quote of ["", "Chléb se peče v noci."]) {
+            const deck = updateSlide(base, slide.id, { body, quote });
+            const [edited] = textSlides(deck);
+            const expected = stepwise(edited, deck, measureFor);
+            const { warnings } = layoutText(edited, deck, measureFor);
+            const size = warnings.flatMap((warning) => (warning.kind === "shrunk" ? [warning.size] : []))[0] ?? bodySize;
+            stats.slides += 1;
+            if (expected.size < bodySize) stats.shrunk += 1;
+            if (expected.overflow) stats.overflowing += 1;
+            if (size !== expected.size || warnings.some((warning) => warning.kind === "overflow") !== expected.overflow) stats.different += 1;
+          }
+        }
+      }
+    }
+    // Measured: 324 slides, 214 of them shrunk, 6 too full even at the smallest size, none different.
+    expect(stats.slides).toBeGreaterThan(250);
+    expect(stats.shrunk).toBeGreaterThan(150);
+    expect(stats.overflowing).toBeGreaterThan(0);
+    expect(stats.different).toBe(0);
+  });
+
+  it("is never taller at a smaller size", () => {
+    // Halving is only right when this holds: once the text fits at a size, it fits at every smaller one.
+    let taller = 0;
+    let pairs = 0;
+    for (const body of bodiesToTry) {
+      let above = Number.POSITIVE_INFINITY;
+      for (let size = 44; size >= BODY_SIZE_MIN; size -= 1) {
+        const height = heightOfBody(body, size);
+        if (height > above) taller += 1;
+        above = height;
+        pairs += 1;
+      }
+    }
+    expect(pairs).toBeGreaterThan(300);
+    expect(taller).toBe(0);
+  });
+
+  it("sets the text far fewer times", () => {
+    const counting = () => {
+      let calls = 0;
+      const measure: MeasureFor = (font) => {
+        const width = measureFor(font);
+        return (text) => {
+          calls += 1;
+          return width(text);
+        };
+      };
+      return { measure, calls: () => calls };
+    };
+    const base = { ...createDeck({ text: "Krátký text.", title: "Zkouška", subtitle: "" }, measureFor).deck, bodySize: 44 };
+    const [slide] = textSlides(base);
+    const deck = updateSlide(base, slide.id, { body: BAKERY_SENTENCES.slice(0, 15).join(" ") });
+    const [edited] = textSlides(deck);
+    const before = counting();
+    const { size } = stepwise(edited, deck, before.measure);
+    expect(size).toBeLessThan(34);
+    const now = counting();
+    expect(layoutText(edited, deck, now.measure).warnings).toContainEqual({ kind: "shrunk", size });
+    // A px at a time set the text at every size on the way down. Halving sets it about five times.
+    expect(now.calls()).toBeLessThan(before.calls() / 2);
+  });
+});

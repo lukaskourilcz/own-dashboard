@@ -1,0 +1,294 @@
+import { cssFamily, facesFor, type FontFamily } from "./fonts";
+import { fontCss, layoutSlide, memoMeasureFor, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
+import { coverStyle, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
+
+/**
+ * Browser-only drawing of slide layouts. The editor preview, the thumbnails and the exported pictures all go
+ * through `drawSlide`, so a downloaded picture is exactly what the editor shows.
+ */
+
+type Face = { family: FontFamily; weight: number; url: string };
+const loaded = new Map<string, Promise<void>>();
+
+/** Loads font faces once per page; a failed face can be tried again. */
+export function loadFaces(faces: ReadonlyArray<Face>): Promise<void> {
+  return Promise.all(faces.map((face) => {
+    let wait = loaded.get(face.url);
+    if (!wait) {
+      wait = (async () => {
+        const font = new FontFace(cssFamily(face.family), `url(${face.url})`, { weight: String(face.weight), style: "normal", display: "block" });
+        await font.load();
+        document.fonts.add(font);
+      })();
+      wait.catch(() => loaded.delete(face.url));
+      loaded.set(face.url, wait);
+    }
+    return wait;
+  })).then(() => undefined);
+}
+
+/** Every face the carousel draws with, the slides' own choices included. */
+export function deckFaces(deck: Deck): Face[] {
+  const faces = new Map<string, Face>();
+  const add = (list: Face[]) => { for (const face of list) faces.set(face.url, face); };
+  add(facesFor(deck.style.bodyFont, deck.style.titleFont));
+  for (const slide of deck.slides) {
+    if (slide.kind === "text" && slide.style?.bodyFont) add(facesFor(textStyle(deck, slide).bodyFont, deck.style.titleFont));
+    if (slide.kind === "cover" && slide.style?.titleFont) add(facesFor(deck.style.bodyFont, coverStyle(deck, slide).titleFont));
+  }
+  return [...faces.values()];
+}
+
+/** The faces every new carousel starts with. */
+export function loadStudioFonts(): Promise<void> {
+  return loadFaces(facesFor("figtree", "figtree"));
+}
+
+/** Widths measured by the canvas in the loaded faces, kerning included. */
+export function canvasMeasureFor(): MeasureFor {
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) throw new Error("canvas-unavailable");
+  return memoMeasureFor((font) => (text) => {
+    context.font = fontCss(font);
+    return context.measureText(text).width;
+  });
+}
+
+export type PhotoImage = ImageBitmap | HTMLImageElement;
+
+export function photoKey(photo: Photo): string {
+  return photo.kind === "upload" ? `upload:${photo.path}` : `pexels:${photo.src}`;
+}
+
+/** A Pexels original at a given width; Pexels resizes on its CDN. */
+export function pexelsSized(src: string, width: number): string {
+  return `${src}?auto=compress&cs=tinysrgb&w=${width}`;
+}
+
+/**
+ * How large a photo is loaded. "full" is what the preview and the download draw. "thumb" is a small copy for
+ * thumbnails: a 2,000 × 3,000 px photo takes about 24 MB once decoded, a 400 px wide copy under 1 MB.
+ */
+export type PhotoTier = "full" | "thumb";
+/** Width a Pexels photo is asked for at full size, in pixels. An upload is decoded at the size it was stored. */
+export const FULL_WIDTH = 2000;
+/** Width of a small copy, in pixels: twice the widest thumbnail (168 px) with room to spare. */
+export const THUMB_WIDTH = 400;
+
+/**
+ * Loads a photo so a canvas can draw it without being tainted: uploads as blobs, Pexels with CORS. The full size
+ * is loaded the same way whether or not small copies are in use, so a download is drawn from the same pixels.
+ */
+export async function loadPhoto(photo: Photo, download: (path: string) => Promise<Blob>, tier: PhotoTier = "full"): Promise<PhotoImage> {
+  if (photo.kind === "upload") {
+    const blob = await download(photo.path);
+    if (tier === "full") return createImageBitmap(blob);
+    // A browser that cannot shrink while decoding gives the photo at its own size instead.
+    return createImageBitmap(blob, { resizeWidth: THUMB_WIDTH, resizeQuality: "high" }).catch(() => createImageBitmap(blob));
+  }
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.referrerPolicy = "no-referrer";
+  image.decoding = "async";
+  image.src = pexelsSized(photo.src, tier === "full" ? FULL_WIDTH : THUMB_WIDTH);
+  await image.decode();
+  return image;
+}
+
+/** Where a canvas finds a decoded photo by its key; a Map of photos is one. */
+export type PhotoSource = { get(key: string): PhotoImage | undefined };
+
+/** Looks in `first`, then in `second`: a canvas draws the other size of a photo while its own is not loaded. */
+export function eitherPhoto(first: PhotoSource, second?: PhotoSource): PhotoSource {
+  return second ? { get: (key) => first.get(key) ?? second.get(key) } : first;
+}
+
+function imageSize(image: PhotoImage): { width: number; height: number } {
+  return image instanceof HTMLImageElement ? { width: image.naturalWidth, height: image.naturalHeight } : { width: image.width, height: image.height };
+}
+
+/**
+ * The photo's crop drawn `ratio` times smaller. Stretched back to full size with smoothing it comes out blurred,
+ * which stands in for the blur filter where a canvas has none. Null when no canvas can be made.
+ */
+function shrunkCopy(image: PhotoImage, areaWidth: number, areaHeight: number, x: number, y: number, drawWidth: number, drawHeight: number, ratio: number): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const small = document.createElement("canvas");
+  small.width = Math.max(1, Math.round(areaWidth * ratio));
+  small.height = Math.max(1, Math.round(areaHeight * ratio));
+  const context = small.getContext("2d");
+  if (!context) return null;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, x * ratio, y * ratio, drawWidth * ratio, drawHeight * ratio);
+  return small;
+}
+
+/**
+ * Covers the slide with the photo, zoomed around its focus point and kept as close to it as the crop allows, then
+ * applies the blur, greys and black veil the owner chose.
+ */
+function drawPhoto(context: CanvasRenderingContext2D, image: PhotoImage, photo: Photo, height: number, scale: number) {
+  const { width: w, height: h } = imageSize(image);
+  if (!w || !h) return;
+  const blur = photo.blur ?? 0;
+  // A blurred edge fades to transparent, so a blurred photo is drawn a little larger than the slide.
+  const bleed = blur * 2;
+  const areaWidth = SLIDE_WIDTH + 2 * bleed;
+  const areaHeight = height + 2 * bleed;
+  const fit = Math.max(areaWidth / w, areaHeight / h) * (photo.zoom ?? 1);
+  const drawWidth = w * fit;
+  const drawHeight = h * fit;
+  const x = -bleed + (areaWidth - drawWidth) * photo.focus.x;
+  const y = -bleed + (areaHeight - drawHeight) * photo.focus.y;
+  // Asked of the context as a plain object, so the type keeps its drawing methods in both branches.
+  const hasFilter = "filter" in (context as object);
+  context.save();
+  if (hasFilter) {
+    const filters = [blur > 0 ? `blur(${blur * scale}px)` : "", photo.gray ? "grayscale(1)" : ""].filter(Boolean).join(" ");
+    if (filters) context.filter = filters;
+    context.drawImage(image, x, y, drawWidth, drawHeight);
+  } else {
+    // Safari, and so every browser on an iPhone, has no canvas filter and would draw the photo sharp and in colour.
+    const small = blur > 0 ? shrunkCopy(image, areaWidth, areaHeight, x + bleed, y + bleed, drawWidth, drawHeight, 1 / (2 * blur)) : null;
+    if (small) {
+      context.imageSmoothingQuality = "high";
+      context.drawImage(small, -bleed, -bleed, areaWidth, areaHeight);
+    } else context.drawImage(image, x, y, drawWidth, drawHeight);
+    if (photo.gray) {
+      // A fill that keeps each pixel's lightness and takes the black's saturation, which is none.
+      context.globalCompositeOperation = "saturation";
+      context.fillStyle = "#000000";
+      context.fillRect(0, 0, SLIDE_WIDTH, height);
+    }
+  }
+  context.restore();
+  if (photo.darken) {
+    context.globalAlpha = photo.darken;
+    context.fillStyle = "#000000";
+    context.fillRect(0, 0, SLIDE_WIDTH, height);
+  }
+}
+
+export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout, photos: PhotoSource, scale = 1) {
+  context.save();
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  for (const op of layout.ops) {
+    context.globalAlpha = 1;
+    if (op.kind === "photo") {
+      context.fillStyle = op.ground;
+      context.fillRect(0, 0, layout.width, layout.height);
+      const image = op.photo ? photos.get(photoKey(op.photo)) : undefined;
+      if (op.photo && image) drawPhoto(context, image, op.photo, layout.height, scale);
+    } else if (op.kind === "rect") {
+      context.globalAlpha = op.alpha;
+      context.fillStyle = op.color;
+      if (op.radius && typeof context.roundRect === "function") {
+        context.beginPath();
+        context.roundRect(op.x, op.y, op.w, op.h, op.radius);
+        context.fill();
+      } else context.fillRect(op.x, op.y, op.w, op.h);
+    } else if (op.kind === "arrow") {
+      const half = op.size / 2;
+      context.strokeStyle = op.color;
+      context.lineWidth = op.size * 0.16;
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.beginPath();
+      context.moveTo(op.x - half, op.y);
+      context.lineTo(op.x + half, op.y);
+      context.moveTo(op.x + half * 0.2, op.y - half * 0.7);
+      context.lineTo(op.x + half, op.y);
+      context.lineTo(op.x + half * 0.2, op.y + half * 0.7);
+      context.stroke();
+    } else {
+      context.font = fontCss(op.font);
+      context.fillStyle = op.color;
+      context.textAlign = op.align;
+      context.textBaseline = "alphabetic";
+      if (op.shadow) {
+        context.shadowColor = "rgba(0, 0, 0, 0.65)";
+        context.shadowBlur = op.font.size * 0.3 * scale;
+        context.shadowOffsetY = Math.max(1, op.font.size * 0.05 * scale);
+      }
+      context.fillText(op.text, op.x, op.y);
+      if (op.shadow) {
+        context.shadowColor = "transparent";
+        context.shadowBlur = 0;
+        context.shadowOffsetY = 0;
+      }
+    }
+  }
+  context.restore();
+}
+
+export type ExportType = "png" | "jpeg";
+
+/**
+ * One slide at full size as a picture file, drawn by the same code as the preview. `photos` must be the photos
+ * at full size: a small copy drawn here would come out soft.
+ */
+export function renderSlideBlob(slide: Slide, deck: Deck, measureFor: MeasureFor, photos: ReadonlyMap<string, PhotoImage>, position?: SlidePosition, type: ExportType = "png"): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = SLIDE_WIDTH;
+  canvas.height = slideHeight(deck);
+  const context = canvas.getContext("2d");
+  if (!context) return Promise.reject(new Error("canvas-unavailable"));
+  drawSlide(context, layoutSlide(slide, deck, measureFor, position), photos);
+  const mime = type === "jpeg" ? "image/jpeg" : "image/png";
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("export-failed"))), mime, type === "jpeg" ? 0.92 : undefined));
+}
+
+/** An ASCII file stem from a title: "Noční vlak" → "nocni-vlak". */
+export function fileStem(title: string): string {
+  const stem = title.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return stem || "karusel";
+}
+
+export function slideFileName(title: string, index: number, type: ExportType = "png"): string {
+  return `${fileStem(title)}-${String(index + 1).padStart(2, "0")}.${type === "jpeg" ? "jpg" : "png"}`;
+}
+
+/** The ZIP of a download: the title alone for the whole carousel, with the number of pictures for a part of it. */
+export function archiveName(title: string, pictures: number, whole: boolean): string {
+  return `${fileStem(title)}${whole ? "" : `-${pictures}`}.zip`;
+}
+
+/**
+ * Runs a task over every item, at most `limit` at a time. The results keep the order of the items; an item whose
+ * task failed gives null and the others still run. `settled` is called after each item, for a progress count.
+ */
+export async function eachLimited<T, R>(items: ReadonlyArray<T>, limit: number, task: (item: T) => Promise<R>, settled?: () => void): Promise<Array<R | null>> {
+  const results: Array<R | null> = items.map(() => null);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = await task(items[index]);
+      } catch {
+        // Stays null: one item that fails does not stop the others.
+      }
+      settled?.();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+  return results;
+}
+
+/** Shrinks a picture to at most 2,400 px on its longer side and re-encodes it as JPEG before upload. */
+export async function prepareUpload(file: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("canvas-unavailable");
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("upload-encode-failed"))), "image/jpeg", 0.9));
+}

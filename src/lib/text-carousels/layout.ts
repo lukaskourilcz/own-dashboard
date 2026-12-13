@@ -1,0 +1,409 @@
+import { BODY_WEIGHTS, cssFamily, HEAVY_WEIGHTS, TITLE_WEIGHTS, type BodyFont, type FontFamily } from "./fonts";
+import { plainText, type InlineStyle } from "./inline";
+import {
+  BODY_SIZE_MIN,
+  coverStyle,
+  DEFAULT_TEXT_STYLE,
+  SLIDE_HEIGHT,
+  SLIDE_WIDTH,
+  slideHeight,
+  slidePhoto,
+  textStyle,
+  type Accent,
+  type CoverSlide,
+  type Deck,
+  type Photo,
+  type Slide,
+  type TextSlide,
+  type TextStyle,
+} from "./model";
+import { bodyParagraphs } from "./normalize";
+import { balanceLines, typeset, type Measure, type StyleMeasure, type Typeset } from "./typeset";
+
+/**
+ * Pure slide geometry: every slide becomes a list of drawing operations in slide pixels (1080 wide, 1350, 1440 or
+ * 1080 tall). The browser draws them on a canvas for the editor and for the exported picture, so both always match.
+ * Text is measured with the same fonts the canvas draws with, passed in as `measureFor`.
+ */
+
+export type FontSpec = { family: FontFamily; weight: number; size: number; italic?: boolean };
+export type MeasureFor = (font: FontSpec) => Measure;
+
+export function fontCss(font: FontSpec): string {
+  return `${font.italic ? "italic " : ""}${font.weight} ${font.size}px "${cssFamily(font.family)}", sans-serif`;
+}
+
+/** Cap height of the faces, about 0.7 em; a line is centred on its capitals. */
+const CAP_HEIGHT = 0.7;
+const GROUND_COLOR = "#24222f";
+
+export const BODY = { paragraphGap: 0.62 };
+export const QUOTE = { lineHeight: 1.1, max: 64, min: 40, maxLines: 4, gap: 56 };
+export const TEXT_BAND = { marginY: 96, padX: 72, padY: 64 };
+export const TEXT_WIDTH = SLIDE_WIDTH - 2 * TEXT_BAND.padX;
+
+/** The tallest text a band can hold on a slide of this height. */
+export function contentMax(height: number): number {
+  return height - 2 * TEXT_BAND.marginY - 2 * TEXT_BAND.padY;
+}
+export const CONTENT_MAX = contentMax(SLIDE_HEIGHT);
+
+/**
+ * How tall the text of one slide may be when a story is split automatically: the band then covers about 60 % of
+ * the slide and the photo shows above and below it. A slide edited by hand may still hold up to `contentMax`.
+ */
+export function splitHeight(height: number): number {
+  return Math.round(height * 0.504);
+}
+export const SPLIT_HEIGHT = splitHeight(SLIDE_HEIGHT);
+
+/** A title stays on one line down to `oneLineMin` before it may take a second line. */
+const TITLE = { lineHeight: 0.98, max: 240, min: 96, oneLineMin: 120, step: 4, maxLines: 2, padX: 64, padY: 44 };
+const SUBTITLE = { max: 50, min: 28, padX: 34, padY: 24, maxWidth: SLIDE_WIDTH * 0.82 };
+const COVER_BAND = { top: 0.6, bottomMargin: 64 };
+/** Slide number and handle: small pills in the top corners. */
+const CORNER = { size: 28, margin: 40, padX: 18, height: 52 };
+/** The swipe cue: a round button with an arrow on the right edge of the cover. */
+const SWIPE = { size: 84, margin: 36 };
+/** Below this band opacity the text gets a soft shadow so it stays readable on the photo. */
+const SHADOW_BELOW = 0.35;
+
+/** Shadow layers behind the cover title, from the front layer to the back one. */
+export const ACCENT_LAYERS: Record<Accent, readonly [string, string, string]> = {
+  amber: ["#f2c48d", "#c98b4e", "#6b4325"],
+  red: ["#ff9f8f", "#d9453b", "#6e1d1a"],
+  teal: ["#a6e8dc", "#2fa597", "#114c46"],
+  violet: ["#d6bcff", "#8a5cf0", "#3b2370"],
+};
+
+export type TextAlign = "left" | "center" | "right";
+export type DrawOp =
+  | { kind: "photo"; photo: Photo | null; ground: string }
+  | { kind: "rect"; x: number; y: number; w: number; h: number; color: string; alpha: number; radius?: number }
+  | { kind: "text"; text: string; x: number; y: number; font: FontSpec; color: string; align: TextAlign; shadow?: boolean }
+  | { kind: "arrow"; x: number; y: number; size: number; color: string };
+
+export type SlideWarning =
+  | { kind: "empty" }
+  | { kind: "shrunk"; size: number }
+  | { kind: "overflow" }
+  | { kind: "too-wide"; words: string[] };
+
+export type SlideLayout = { width: number; height: number; ops: DrawOp[]; warnings: SlideWarning[] };
+/** Where a slide sits in its carousel, for the slide number. */
+export type SlidePosition = { index: number; total: number };
+
+/** Remembers widths per font and text, so splitting a long story measures each word once per size. */
+export function memoMeasureFor(measureFor: MeasureFor): MeasureFor {
+  const fonts = new Map<string, Measure>();
+  return (font) => {
+    const key = `${font.family}/${font.weight}/${font.size}/${font.italic ? "i" : "n"}`;
+    let measure = fonts.get(key);
+    if (!measure) {
+      const raw = measureFor(font);
+      const widths = new Map<string, number>();
+      measure = (text) => {
+        let width = widths.get(text);
+        if (width === undefined) {
+          width = raw(text);
+          widths.set(text, width);
+        }
+        return width;
+      };
+      fonts.set(key, measure);
+    }
+    return measure;
+  };
+}
+
+export function bodyFont(size: number, family: BodyFont = "figtree", style?: Pick<InlineStyle, "bold" | "italic">): FontSpec {
+  const font: FontSpec = { family, weight: style?.bold ? BODY_WEIGHTS[family].bold : BODY_WEIGHTS[family].regular, size };
+  return style?.italic ? { ...font, italic: true } : font;
+}
+
+/** Height of set body text: line boxes plus the gaps between paragraphs. */
+export function bodyHeight(set: Typeset, size: number, lineHeight = DEFAULT_TEXT_STYLE.lineHeight): number {
+  const paragraphs = set.paragraphs.filter((lines) => lines.length).length;
+  return set.lines * size * lineHeight + Math.max(0, paragraphs - 1) * size * BODY.paragraphGap;
+}
+
+function styleMeasure(measureFor: MeasureFor, family: BodyFont, size: number): StyleMeasure {
+  return (style) => measureFor(bodyFont(size, family, style));
+}
+
+export function setBody(body: string, size: number, measureFor: MeasureFor, style: TextStyle = DEFAULT_TEXT_STYLE): Typeset {
+  return typeset(bodyParagraphs(body), measureFor(bodyFont(size, style.bodyFont)), TEXT_WIDTH, {
+    align: style.align,
+    uppercase: style.uppercase,
+    measureStyle: styleMeasure(measureFor, style.bodyFont, size),
+  });
+}
+
+function baseline(lineTop: number, lineBox: number, size: number): number {
+  return lineTop + lineBox / 2 + (CAP_HEIGHT * size) / 2;
+}
+
+function upper(text: string): string {
+  return text.toLocaleUpperCase("cs");
+}
+
+/** Colour of highlighted words: the slide's own, else the front layer of the title shadow. */
+export function markColorOf(deck: Deck, style: TextStyle): string {
+  return style.markColor ?? ACCENT_LAYERS[deck.accent][0];
+}
+
+type FittedLines = { lines: string[]; size: number; fits: boolean };
+
+/** The largest size from `max` down to `min` at which the text needs at most `maxLines` lines of `width`. */
+function fitLines(text: string, font: Omit<FontSpec, "size">, max: number, min: number, step: number, maxLines: number, width: number, measureFor: MeasureFor): FittedLines {
+  let last: FittedLines = { lines: [], size: min, fits: false };
+  for (let size = max; size >= min; size -= step) {
+    const measure = measureFor({ ...font, size });
+    const lines = balanceLines(text, measure, width);
+    const fits = lines.length <= maxLines && lines.every((line) => measure(line) <= width);
+    last = { lines, size, fits };
+    if (fits) return last;
+  }
+  return last;
+}
+
+function textLines(lines: string[], top: number, size: number, lineHeight: number, font: FontSpec, x: number, align: TextAlign, color: string, shadow = false): DrawOp[] {
+  const box = size * lineHeight;
+  return lines.map((text, index) => ({ kind: "text", text, x, y: baseline(top + index * box, box, size), font, color, align, ...(shadow ? { shadow } : {}) }));
+}
+
+/** The handle pill in the top left corner and the slide number pill in the top right one. */
+function cornerOps(deck: Deck, slide: Slide, measureFor: MeasureFor, position?: SlidePosition): DrawOp[] {
+  const ops: DrawOp[] = [];
+  const family = deck.style.bodyFont;
+  const font: FontSpec = { family, weight: BODY_WEIGHTS[family].bold, size: CORNER.size };
+  const measure = measureFor(font);
+  const pill = (text: string, side: "left" | "right") => {
+    const w = measure(text) + 2 * CORNER.padX;
+    const x = side === "left" ? CORNER.margin : SLIDE_WIDTH - CORNER.margin - w;
+    ops.push({ kind: "rect", x, y: CORNER.margin, w, h: CORNER.height, color: deck.style.bandColor, alpha: 0.82, radius: CORNER.height / 2 });
+    ops.push({ kind: "text", text, x: x + w / 2, y: baseline(CORNER.margin, CORNER.height, CORNER.size), font, color: deck.style.textColor, align: "center" });
+  };
+  const handle = deck.style.handle.trim();
+  if (handle) pill(handle, "left");
+  if (deck.style.numbering && position && slide.kind === "text") pill(`${position.index + 1}/${position.total}`, "right");
+  if (deck.style.swipe && slide.kind === "cover") {
+    const x = SLIDE_WIDTH - SWIPE.margin - SWIPE.size;
+    const y = (slideHeight(deck) - SWIPE.size) / 2;
+    ops.push({ kind: "rect", x, y, w: SWIPE.size, h: SWIPE.size, color: deck.style.bandColor, alpha: 0.82, radius: SWIPE.size / 2 });
+    ops.push({ kind: "arrow", x: x + SWIPE.size / 2, y: y + SWIPE.size / 2, size: SWIPE.size * 0.42, color: deck.style.textColor });
+  }
+  return ops;
+}
+
+export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFor): SlideLayout {
+  const height = slideHeight(deck);
+  const look = coverStyle(deck, slide);
+  const ops: DrawOp[] = [{ kind: "photo", photo: slidePhoto(deck, slide), ground: GROUND_COLOR }];
+  const warnings: SlideWarning[] = [];
+  const title = look.uppercase ? upper(slide.title.trim()) : slide.title.trim();
+  const subtitle = upper(slide.subtitle.trim());
+  if (!title && !subtitle) return { width: SLIDE_WIDTH, height, ops, warnings: [{ kind: "empty" }] };
+
+  const titleFont = { family: look.titleFont, weight: TITLE_WEIGHTS[look.titleFont] };
+  let fittedTitle: FittedLines | null = null;
+  let bandHeight = 0;
+  if (title) {
+    // The shadow reaches three offsets to the right, so the title keeps that much room.
+    const width = SLIDE_WIDTH - 2 * TITLE.padX - 0.09 * TITLE.max;
+    if (slide.titleSize) {
+      fittedTitle = fitLines(title, titleFont, slide.titleSize, slide.titleSize, 1, 3, width, measureFor);
+    } else {
+      const oneLine = fitLines(title, titleFont, TITLE.max, TITLE.oneLineMin, TITLE.step, 1, width, measureFor);
+      fittedTitle = oneLine.fits ? oneLine : fitLines(title, titleFont, TITLE.max, TITLE.min, TITLE.step, TITLE.maxLines, width, measureFor);
+    }
+    if (!fittedTitle.fits) warnings.push({ kind: "overflow" });
+    bandHeight = fittedTitle.lines.length * fittedTitle.size * TITLE.lineHeight + 2 * TITLE.padY;
+  }
+
+  const subtitleFont = { family: deck.style.bodyFont, weight: BODY_WEIGHTS[deck.style.bodyFont].bold };
+  let sub: { size: number; width: number } | null = null;
+  if (subtitle) {
+    for (let size = SUBTITLE.max; size >= SUBTITLE.min; size -= 2) {
+      const width = measureFor({ ...subtitleFont, size })(subtitle);
+      sub = { size, width };
+      if (width + 2 * SUBTITLE.padX <= SUBTITLE.maxWidth) break;
+    }
+    if (sub && sub.width + 2 * SUBTITLE.padX > SLIDE_WIDTH) warnings.push({ kind: "overflow" });
+  }
+  const subHeight = sub ? sub.size + 2 * SUBTITLE.padY : 0;
+  const block = bandHeight + subHeight;
+  const place = slide.band ?? "bottom";
+  const bandTop = place === "top"
+    ? TEXT_BAND.marginY + CORNER.height / 2
+    : place === "center"
+      ? (height - block) / 2
+      : Math.min(COVER_BAND.top * height, height - COVER_BAND.bottomMargin - block);
+
+  if (fittedTitle) {
+    const { lines, size } = fittedTitle;
+    if (look.bandOpacity > 0) ops.push({ kind: "rect", x: 0, y: bandTop, w: SLIDE_WIDTH, h: bandHeight, color: look.bandColor, alpha: look.bandOpacity });
+    const font = { ...titleFont, size };
+    const offset = Math.max(3, Math.round(size * 0.03));
+    const [front, middle, back] = ACCENT_LAYERS[deck.accent];
+    const top = bandTop + TITLE.padY;
+    const centre = SLIDE_WIDTH / 2 - offset;
+    ops.push(...textLines(lines, top + 3 * offset, size, TITLE.lineHeight, font, centre + 3 * offset, "center", back));
+    ops.push(...textLines(lines, top + 2 * offset, size, TITLE.lineHeight, font, centre + 2 * offset, "center", middle));
+    ops.push(...textLines(lines, top + offset, size, TITLE.lineHeight, font, centre + offset, "center", front));
+    ops.push(...textLines(lines, top, size, TITLE.lineHeight, font, centre, "center", look.textColor));
+  }
+  if (sub) {
+    const w = Math.min(SLIDE_WIDTH, sub.width + 2 * SUBTITLE.padX);
+    const y = bandTop + bandHeight;
+    ops.push({ kind: "rect", x: SLIDE_WIDTH - w, y, w, h: subHeight, color: look.bandColor, alpha: 1 });
+    ops.push({ kind: "text", text: subtitle, x: SLIDE_WIDTH - w / 2, y: baseline(y, subHeight, sub.size), font: { ...subtitleFont, size: sub.size }, color: look.textColor, align: "center" });
+  }
+  return { width: SLIDE_WIDTH, height, ops, warnings };
+}
+
+function fitQuote(slide: TextSlide, style: TextStyle, measureFor: MeasureFor): FittedLines | null {
+  const text = upper(plainText(slide.quote).trim());
+  return text ? fitLines(text, { family: style.bodyFont, weight: HEAVY_WEIGHTS[style.bodyFont] }, QUOTE.max, QUOTE.min, 2, QUOTE.maxLines, TEXT_WIDTH, measureFor) : null;
+}
+
+function roomFor(quote: FittedLines | null, hasBody: boolean, height: number): { quoteHeight: number; room: number } {
+  const quoteHeight = quote ? quote.lines.length * quote.size * QUOTE.lineHeight : 0;
+  return { quoteHeight, room: contentMax(height) - quoteHeight - (hasBody && quote ? QUOTE.gap : 0) };
+}
+
+/** Height left for the body of a text slide once its pull quote is placed. */
+export function bodyRoom(slide: TextSlide, deck: Deck, measureFor: MeasureFor): number {
+  return roomFor(fitQuote(slide, textStyle(deck, slide), measureFor), true, slideHeight(deck)).room;
+}
+
+type PlacedRun = { x: number; width: number; style: InlineStyle; color: string };
+
+/** Boxes behind highlighted runs (the marker look), one per stretch of highlighted words on a line. */
+function markBoxes(runs: PlacedRun[], left: number, y: number, size: number, color: string): DrawOp[] {
+  const ops: DrawOp[] = [];
+  const padX = size * 0.1;
+  const top = y - size * 0.9;
+  const height = size * 1.18;
+  let open: { x: number; end: number } | null = null;
+  const close = () => {
+    if (open) ops.push({ kind: "rect", x: left + open.x - padX, y: top, w: open.end - open.x + 2 * padX, h: height, color, alpha: 1, radius: size * 0.16 });
+    open = null;
+  };
+  for (const run of runs) {
+    if (!run.style.mark) {
+      close();
+      continue;
+    }
+    if (open) open.end = run.x + run.width;
+    else open = { x: run.x, end: run.x + run.width };
+  }
+  close();
+  return ops;
+}
+
+/** Underline or strike-through lines under the runs that carry them, joined across the spaces between such runs. */
+function decorations(runs: PlacedRun[], kind: "underline" | "strike", left: number, y: number, size: number): DrawOp[] {
+  const ops: DrawOp[] = [];
+  const thickness = Math.max(2, Math.round(size * 0.065));
+  const top = kind === "underline" ? y + size * 0.12 : y - size * 0.32;
+  let open: { x: number; end: number; color: string } | null = null;
+  const close = () => {
+    if (open) ops.push({ kind: "rect", x: left + open.x, y: top, w: open.end - open.x, h: thickness, color: open.color, alpha: 1 });
+    open = null;
+  };
+  for (const run of runs) {
+    if (!run.style[kind]) {
+      close();
+      continue;
+    }
+    if (open && open.color === run.color) open.end = run.x + run.width;
+    else {
+      close();
+      open = { x: run.x, end: run.x + run.width, color: run.color };
+    }
+  }
+  close();
+  return ops;
+}
+
+export function layoutText(slide: TextSlide, deck: Deck, measureFor: MeasureFor): SlideLayout {
+  const height = slideHeight(deck);
+  const style = textStyle(deck, slide);
+  const ops: DrawOp[] = [{ kind: "photo", photo: slidePhoto(deck, slide), ground: GROUND_COLOR }];
+  const warnings: SlideWarning[] = [];
+  const quote = fitQuote(slide, style, measureFor);
+  if (quote && !quote.fits) warnings.push({ kind: "overflow" });
+  const hasBody = bodyParagraphs(slide.body).length > 0;
+  const { quoteHeight, room } = roomFor(quote, hasBody, height);
+
+  let size = slide.size ?? deck.bodySize;
+  let set = hasBody ? setBody(slide.body, size, measureFor, style) : null;
+  if (set && slide.size === null) {
+    if (bodyHeight(set, size, style.lineHeight) > room && size > BODY_SIZE_MIN) {
+      // The largest size at which the text fits, found by halving: smaller text is never taller. When no size
+      // fits, the smallest one is used and the slide warns that it overflows.
+      let low = BODY_SIZE_MIN;
+      let high = size - 1;
+      size = BODY_SIZE_MIN;
+      set = null;
+      while (low <= high) {
+        const middle = Math.ceil((low + high) / 2);
+        const tried = setBody(slide.body, middle, measureFor, style);
+        if (bodyHeight(tried, middle, style.lineHeight) <= room) {
+          size = middle;
+          set = tried;
+          low = middle + 1;
+        } else high = middle - 1;
+      }
+      set ??= setBody(slide.body, size, measureFor, style);
+    }
+    if (size < deck.bodySize) warnings.push({ kind: "shrunk", size });
+  }
+  const textHeight = set ? bodyHeight(set, size, style.lineHeight) : 0;
+  if (set && textHeight > room) warnings.push({ kind: "overflow" });
+  if (set?.tooWide.length) warnings.push({ kind: "too-wide", words: set.tooWide });
+  if (!set && !quote) return { width: SLIDE_WIDTH, height, ops, warnings: [{ kind: "empty" }] };
+
+  const content = textHeight + quoteHeight + (set && quote ? QUOTE.gap : 0);
+  const bandHeight = Math.min(height, content + 2 * TEXT_BAND.padY);
+  const bandTop = slide.band === "top" ? TEXT_BAND.marginY : slide.band === "bottom" ? height - TEXT_BAND.marginY - bandHeight : (height - bandHeight) / 2;
+  if (style.bandOpacity > 0) ops.push({ kind: "rect", x: 0, y: Math.max(0, bandTop), w: SLIDE_WIDTH, h: bandHeight, color: style.bandColor, alpha: style.bandOpacity });
+  const shadow = style.bandOpacity < SHADOW_BELOW;
+  const mark = markColorOf(deck, style);
+  const boxed = style.markStyle === "box";
+  // On a box, highlighted words take the band colour, so they read dark on a light box and light on a dark one.
+  const onBox = style.bandColor;
+
+  let top = bandTop + TEXT_BAND.padY;
+  if (set) {
+    const box = size * style.lineHeight;
+    for (const lines of set.paragraphs) {
+      if (!lines.length) continue;
+      for (const line of lines) {
+        const y = baseline(top, box, size);
+        const runs = line.words.flatMap((word) => word.runs).map((run) => ({ ...run, color: run.style.mark ? (boxed ? onBox : mark) : style.textColor }));
+        if (boxed) ops.push(...markBoxes(runs, TEXT_BAND.padX, y, size, mark));
+        for (const run of runs) {
+          ops.push({ kind: "text", text: run.text, x: TEXT_BAND.padX + run.x, y, font: bodyFont(size, style.bodyFont, run.style), color: run.color, align: "left", ...(shadow && !(boxed && run.style.mark) ? { shadow } : {}) });
+        }
+        ops.push(...decorations(runs, "underline", TEXT_BAND.padX, y, size), ...decorations(runs, "strike", TEXT_BAND.padX, y, size));
+        top += box;
+      }
+      top += size * BODY.paragraphGap;
+    }
+    top -= size * BODY.paragraphGap;
+  }
+  if (quote) {
+    if (set) top += QUOTE.gap;
+    const font = { family: style.bodyFont, weight: HEAVY_WEIGHTS[style.bodyFont], size: quote.size };
+    ops.push(...textLines(quote.lines, top, quote.size, QUOTE.lineHeight, font, SLIDE_WIDTH / 2, "center", style.quoteColor === "mark" ? mark : style.textColor, shadow));
+  }
+  return { width: SLIDE_WIDTH, height, ops, warnings };
+}
+
+export function layoutSlide(slide: Slide, deck: Deck, measureFor: MeasureFor, position?: SlidePosition): SlideLayout {
+  const layout = slide.kind === "cover" ? layoutCover(slide, deck, measureFor) : layoutText(slide, deck, measureFor);
+  const corners = cornerOps(deck, slide, measureFor, position);
+  return corners.length ? { ...layout, ops: [...layout.ops, ...corners] } : layout;
+}
