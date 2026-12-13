@@ -87,8 +87,10 @@ describe("dashboard route data boundaries", () => {
     expect(dashboardDataKeysForTab("home").has("inboxItems")).toBe(false);
   });
 
-  it("seeds Career's own applications with the route and loads the rest after the check; Opportunities reads its own contact pages", () => {
-    expect([...dashboardDataKeysForTab("career")]).toEqual(["jobLastRun", "savedJobPositions", "jobApplications"]);
+  it("seeds Dev jobs' offers and applications with the route and loads the rest after the check; Opportunities reads its own contact pages", () => {
+    expect([...dashboardDataKeysForTab("career")]).toEqual(["savedJobPositions", "jobApplications"]);
+    expect(tabNeedsDashboardData("career", "jobLastRun")).toBe(false);
+    expect(tabNeedsDashboardData("career", "jobLastRun", true)).toBe(true);
     expect([...dashboardDataKeysForTab("opportunities")]).toEqual([]);
     for (const key of ["savedJobPositions", "jobApplications"] as const) {
       expect(tabNeedsDashboardData("career", key), key).toBe(true);

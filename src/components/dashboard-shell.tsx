@@ -318,6 +318,7 @@ export function DashboardShell(props: Props) {
         jobApplications: [qk.jobApplications, fetchJobApplications],
         jobApplicationEvents: [qk.jobApplicationEvents, fetchJobApplicationEvents],
         coverLetterTemplates: [qk.coverLetterTemplates, fetchCoverLetterTemplates],
+        jobLastRun: [qk.jobLastRun, fetchJobLastRun],
       };
       const results = await Promise.allSettled(onDemandDataKeys(target).map((key) => {
         const loader = loaders[key];
