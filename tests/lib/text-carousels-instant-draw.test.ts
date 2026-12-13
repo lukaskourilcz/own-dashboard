@@ -261,6 +261,37 @@ describe("drawing a handwritten note", () => {
     expect(named(calls, "fillText")).toEqual([]);
   });
 
+  it("makes each note line's layer once per scale and lays the same layer again when the slide is redrawn", () => {
+    const layers: unknown[] = [];
+    vi.stubGlobal("document", {
+      createElement: () => {
+        const canvas = { width: 0, height: 0, getContext: () => recordingContext().context };
+        layers.push(canvas);
+        return canvas;
+      },
+    });
+    // Three frames, each with a note of two lines, as the editor redraws them on every slider move.
+    const frames = [1, 2, 3].map((id) => {
+      const group = frame(id, 200 + 300 * (id - 1), 420, id - 2);
+      group.ops.push(hand({ baseline: STRIP.y + 0.47 * STRIP.h + 60 }));
+      return group;
+    });
+    const layout = layoutOf(...frames);
+    const { context, calls } = recordingContext();
+    for (let round = 0; round < 10; round += 1) drawSlide(context, layout, new Map(), 0.5);
+    expect(layers).toHaveLength(6);
+    const laid = named(calls, "drawImage");
+    expect(laid).toHaveLength(60);
+    expect(new Set(laid.map((call) => call.args[0])).size).toBe(6);
+    // A thumbnail of the same slide at another scale gets layers of its own, once.
+    drawSlide(context, layout, new Map(), 0.2);
+    drawSlide(context, layout, new Map(), 0.2);
+    expect(layers).toHaveLength(12);
+    // A slide laid out again, as after an edit, gets new layers.
+    drawSlide(context, layoutOf(...frames.map((group) => ({ ...group, ops: group.ops.map((op) => ({ ...op })) }))), new Map(), 0.5);
+    expect(layers).toHaveLength(18);
+  });
+
   it("draws nothing for a note without units", () => {
     const { context, calls } = recordingContext();
     drawSlide(context, layoutOf(frame(1, 380, 420, 0, { note: hand({ units: [], patches: [] }) })), new Map(), 1);
@@ -314,10 +345,12 @@ describe("ops that cannot be drawn", () => {
     const layout: SlideLayout = { width: 1080, height: 1350, ops, warnings: [], logo: { at: 4, x: 416, y: 40, w: 249, h: 57, mode: "auto" } };
     const pictures = new Map([...loaded(photo(1)), [`upload:${DIR}/1060a000-0000-4000-8000-000000000001.png`, bitmap(520, 150)]]);
     expect(() => drawSlide(blank(), layout, pictures, 0.5)).not.toThrow();
-    // A document whose canvases have no context, as happy-dom's: the note is written straight onto the paper.
+    // A document whose canvases have no context, as happy-dom's: the note is written straight onto the paper. The
+    // slide is laid out anew, since a note line keeps the layer it was first drawn on.
     vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => null }) });
     const { context, calls } = recordingContext();
-    expect(() => drawSlide(context, layout, pictures, 0.5)).not.toThrow();
+    const again: SlideLayout = { ...layout, ops: [GROUND, BAND, TITLE, frame(1, 380, 420, -5, { film: true }), logo, ...PILL] };
+    expect(() => drawSlide(context, again, pictures, 0.5)).not.toThrow();
     expect(named(calls, "fillText").filter((call) => call.state.globalCompositeOperation === "multiply")).toHaveLength(2);
   });
 });

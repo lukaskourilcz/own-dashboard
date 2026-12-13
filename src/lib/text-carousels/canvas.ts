@@ -536,6 +536,31 @@ function paleSpots(context: CanvasRenderingContext2D, op: HandOp, cx: number, ba
 }
 
 /**
+ * Each note line's layers by scale, kept while its op is. The editor redraws a slide on every move and its layout
+ * keeps the same ops until the slide changes, so a redraw lays the same layer again instead of making a new canvas.
+ */
+const handLayers = new WeakMap<HandOp, Map<number, HTMLCanvasElement>>();
+
+/**
+ * The see-through layer a note line is written on at `scale`, `width` × `height` line px with the baseline at
+ * `baseline`: the units, then the pale spots, which lighten only the ink. Made once per op and scale; null where no
+ * canvas can be made.
+ */
+function handLayer(op: HandOp, scale: number, width: number, height: number, baseline: number): HTMLCanvasElement | null {
+  const known = handLayers.get(op)?.get(scale);
+  if (known) return known;
+  const layer = makeCanvas(width * scale, height * scale);
+  if (!layer) return null;
+  layer.context.scale(scale, scale);
+  writeUnits(layer.context, op, width / 2, baseline);
+  if (op.patches.length) paleSpots(layer.context, op, width / 2, baseline);
+  const byScale = handLayers.get(op) ?? new Map<number, HTMLCanvasElement>();
+  byScale.set(scale, layer.canvas);
+  handLayers.set(op, byScale);
+  return layer.canvas;
+}
+
+/**
  * One handwritten note line in a frame's strip. The units and the pale spots go on a see-through layer first, so
  * the spots lighten only the ink; the layer is then laid on the paper in multiply, as real ink darkens it. Where no
  * canvas can be made, as in node tests, the units are written straight onto the paper in multiply, without spots.
@@ -552,16 +577,13 @@ function drawHand(context: CanvasRenderingContext2D, op: HandOp, scale: number) 
   const width = Math.ceil(op.width + 2 * pad);
   const height = Math.ceil(2.2 * op.size);
   const baseline = 0.62 * height;
-  const layer = makeCanvas(width * scale, height * scale);
+  const layer = handLayer(op, scale, width, height, baseline);
   if (!layer) {
     writeUnits(context, op, 0, 0);
     return;
   }
-  layer.context.scale(scale, scale);
-  writeUnits(layer.context, op, width / 2, baseline);
-  if (op.patches.length) paleSpots(layer.context, op, width / 2, baseline);
   // Drawn at the layer's own pixel size, so one layer pixel is one canvas pixel.
-  context.drawImage(layer.canvas, -width / 2, -baseline, layer.canvas.width / scale, layer.canvas.height / scale);
+  context.drawImage(layer, -width / 2, -baseline, layer.width / scale, layer.height / scale);
 }
 
 type DrawEnv = { layout: SlideLayout; photos: PhotoSource; scale: number };
