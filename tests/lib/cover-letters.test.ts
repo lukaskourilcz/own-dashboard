@@ -139,6 +139,12 @@ describe("otherCompanyMentions", () => {
     expect(["Northwind", "v Northwindu", "s Northwindem", "o Northwindě", "Northwindovi", "Pine"].map(hits)).toEqual([1, 1, 1, 1, 1, 1]);
     expect(hits("Pineapple and pinecones, a northwindish breeze.")).toBe(0);
   });
+
+  it("matches the Czech possessive and adjective forms", () => {
+    const hits = (text: string) => otherCompanyMentions([text], ["Northwind Labs"], "Example Studio").length;
+    expect(["Northwindův tým", "s Northwindovou knihovnou", "Northwindové produkty", "z Northwindových nástrojů", "Northwindovým klientům"].map(hits))
+      .toEqual([1, 1, 1, 1, 1]);
+  });
 });
 
 describe("search and words", () => {

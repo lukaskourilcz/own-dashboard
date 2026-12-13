@@ -274,8 +274,11 @@ export function distinctiveWord(company: string): string | null {
   return specific.reduce((longest, word) => (word.length > longest.length ? word : longest));
 }
 
-/** Czech case endings after a company name, folded: Northwindu, Northwindem, Northwindě, Northwindovi. */
-const CZECH_NAME_ENDINGS = "(?:a|u|e|i|y|em|ou|ovi|ech|um|ami)?";
+/**
+ * Czech endings after a company name, folded: the cases (Northwindu, Northwindem, Northwindě, Northwindovi) and the
+ * possessive and adjective forms (Northwindův, Northwindovou, Northwindové, Northwindových).
+ */
+const CZECH_NAME_ENDINGS = "(?:a|u|e|i|y|em|ou|ovi|ech|um|ami|uv|ova|ovo|ovu|ovou|ove|ovy|ovych|ovym|ovymi|ovem)?";
 
 /**
  * Other companies a composed letter still names: the distinctive word of every known company as a whole word, also
