@@ -184,6 +184,16 @@ export function suggestEvidence(description: string) {
     );
 }
 
+/**
+ * The portfolio paragraphs in one language for the Cover letters composer: the ones that match the offer
+ * description first (in `suggestEvidence` order), then the rest in their listed order.
+ */
+export function portfolioParagraphs(language: LetterLanguage, description = ""): { id: string; label: string; text: string }[] {
+  const matched = description.trim() ? suggestEvidence(description).map((item) => item.evidence) : [];
+  const ordered = [...matched, ...CAREER_EVIDENCE.filter((item) => !matched.includes(item))];
+  return ordered.map((item) => ({ id: item.id, label: item.label[language], text: item.paragraph[language] }));
+}
+
 export function buildLetter(input: {
   language: LetterLanguage;
   position: string;
