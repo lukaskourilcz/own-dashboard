@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, Info, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -103,6 +103,9 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [copied, setCopied] = useState(false);
+  /** Pictures drawn for sharing and what they were drawn from; they are offered only while that still holds. */
+  const [shareable, setShareable] = useState<{ key: string; files: File[] } | null>(null);
+  const shareButton = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
 
   // Kept between renders, so the chosen slides and their check are not worked out again on every progress tick.
@@ -119,6 +122,13 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   const zipped = chosen.length > 1 || (withCaption && caption.length > 0 && chosen.length > 0 && scope !== "current");
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function" && typeof File !== "undefined" && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] });
   const canCopy = typeof window !== "undefined" && "ClipboardItem" in window && typeof navigator.clipboard?.write === "function";
+  const shareKey = `${type}:${chosen.map((slide) => slide.id).join(",")}`;
+  const readyToShare = shareable?.key === shareKey ? shareable.files : null;
+
+  // The second press of sharing is one key away: the button that hands the pictures over takes the focus.
+  useEffect(() => {
+    if (shareable) shareButton.current?.focus();
+  }, [shareable]);
 
   const chooseType = (next: ExportType) => {
     setType(next);
@@ -138,6 +148,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     if (!measureFor || !chosen.length) return null;
     cancelled.current = false;
     setFailure(null);
+    setCopied(false);
     setProgress({ done: 0, total: chosen.length });
     try {
       await renderer.ensureFonts(deck);
@@ -183,27 +194,52 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     onOpenChange(false);
   };
 
-  const share = async () => {
+  /**
+   * Sharing takes two presses. A browser opens its share sheet only straight from a click, and drawing the slides
+   * takes longer than a click lasts: the first press draws the pictures, the second one hands them over.
+   */
+  const prepareShare = async () => {
+    const key = shareKey;
     const files = await render(type, "share");
     if (!files) return;
-    try {
-      await navigator.share({ files: files.map((file) => new File([file.blob], file.name, { type: type === "jpeg" ? "image/jpeg" : "image/png" })) });
-    } catch (reason) {
+    setShareable({ key, files: files.map((file) => new File([file.blob], file.name, { type: type === "jpeg" ? "image/jpeg" : "image/png" })) });
+  };
+  const share = () => {
+    if (!readyToShare) return;
+    setFailure(null);
+    navigator.share({ files: readyToShare }).catch((reason: unknown) => {
+      // Closing the share sheet without sharing is not a failure.
       if (!(reason instanceof DOMException && reason.name === "AbortError")) setFailure({ text: t.editor.exportFailed, again: null });
-    }
+    });
   };
 
-  const copy = async () => {
-    const files = await render("png", "copy");
-    if (!files?.[0]) return;
+  /**
+   * The clipboard item is made inside the click and holds a promise of the picture: Safari refuses a clipboard
+   * write that starts after an await.
+   */
+  const copy = () => {
+    let drawn = false;
+    const picture = render("png", "copy").then((files) => {
+      if (!files?.[0]) throw new Error("no-picture");
+      drawn = true;
+      return files[0].blob;
+    });
+    // A stop or a missing photo is reported by `render` itself.
+    picture.catch(() => undefined);
+    let written: Promise<void>;
     try {
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": files[0].blob })]);
-      setCopied(true);
+      written = navigator.clipboard.write([new ClipboardItem({ "image/png": picture })]);
     } catch {
-      setFailure({ text: t.editor.exportFailed, again: null });
+      // A browser whose clipboard item takes only a finished picture.
+      written = picture.then((blob) => navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]));
     }
+    written.then(() => setCopied(true), () => { if (drawn) setFailure({ text: t.editor.exportFailed, again: null }); });
   };
-  const run = (action: Action) => void (action === "download" ? download() : action === "share" ? share() : copy());
+  const run = (action: Action) => {
+    if (action === "download") void download();
+    else if (action === "share") void prepareShare();
+    else copy();
+  };
 
   const busy = progress !== null;
   const scopes: ExportScope[] = ["all", "selected", "current"];
@@ -273,14 +309,19 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
             </div>
           )}
           {copied && <p role="status" className="text-sm text-success">{e.copied}</p>}
+          {readyToShare && !busy && <p role="status" className="text-sm text-foreground-muted">{e.shareHelp}</p>}
         </div>
         <DialogFooter className="flex-wrap gap-2">
           {busy ? (
             <Button variant="outline" onClick={() => { cancelled.current = true; }}>{e.cancel}</Button>
           ) : (
             <>
-              {canCopy && chosen.length === 1 && <Button variant="outline" disabled={!renderer.measureFor} onClick={() => void copy()}><ClipboardCopy aria-hidden="true" />{e.copy}</Button>}
-              {canShare && <Button variant="outline" disabled={!renderer.measureFor || !chosen.length} onClick={() => void share()}><Share2 aria-hidden="true" />{e.share}</Button>}
+              {canCopy && chosen.length === 1 && <Button variant="outline" disabled={!renderer.measureFor} onClick={copy}><ClipboardCopy aria-hidden="true" />{e.copy}</Button>}
+              {canShare && (readyToShare ? (
+                <Button ref={shareButton} variant="outline" onClick={share}><Share2 aria-hidden="true" />{e.shareReady(readyToShare.length)}</Button>
+              ) : (
+                <Button variant="outline" disabled={!renderer.measureFor || !chosen.length} onClick={() => void prepareShare()}><Share2 aria-hidden="true" />{e.share}</Button>
+              ))}
               <Button disabled={!renderer.measureFor || !chosen.length} onClick={() => void download()}><Download aria-hidden="true" />{blocking ? e.downloadAnyway : e.download}</Button>
             </>
           )}
