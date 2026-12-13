@@ -4,9 +4,11 @@ import {
   dismissedOffers,
   formatScorePercent,
   isPlaceholderFavicon,
+  latestApplicationDay,
   offerNote,
   offerScore,
   parseNotesScore,
+  pragueToday,
   unansweredOffers,
 } from "@/lib/jobs/offers";
 import type { JobApplication, SavedJobPosition } from "@/lib/types";
@@ -123,5 +125,17 @@ describe("company logo sources", () => {
     expect(isPlaceholderFavicon("https://www.google.com/s2/favicons?domain=example.com&sz=64", 16)).toBe(true);
     expect(isPlaceholderFavicon("https://www.google.com/s2/favicons?domain=example.com&sz=64", 64)).toBe(false);
     expect(isPlaceholderFavicon("https://cdn.example/logo.png", 16)).toBe(false);
+  });
+});
+
+describe("the latest day an application can be sent on", () => {
+  it("is today in Prague, but never after the UTC day the database checks", () => {
+    const afterMidnight = new Date("2026-12-13T23:30:00Z");
+    expect(pragueToday(afterMidnight)).toBe("2026-12-14");
+    expect(latestApplicationDay(afterMidnight)).toBe("2026-12-13");
+    expect(latestApplicationDay(new Date("2026-12-13T10:00:00Z"))).toBe("2026-12-13");
+    // Summer time: 01:30 in Prague is 23:30 UTC the day before.
+    expect(latestApplicationDay(new Date("2026-07-01T23:30:00Z"))).toBe("2026-07-01");
+    expect(latestApplicationDay(new Date("2026-07-02T00:30:00Z"))).toBe("2026-07-02");
   });
 });

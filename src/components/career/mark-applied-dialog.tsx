@@ -14,7 +14,7 @@ import { coverLetters as letterStrings } from "@/lib/i18n/sections/cover-letters
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import { fetchLettersForOffer, lettersForOffer, markLetterSent, type CoverLetter } from "@/lib/cover-letters";
 import { previewCoverLetters } from "@/lib/demo/career-letters-demo";
-import { formatOfferDate, pragueToday } from "@/lib/jobs/offers";
+import { formatOfferDate, latestApplicationDay } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
 import { qk } from "@/lib/queries/keys";
 import { createClient } from "@/lib/supabase/client";
@@ -50,7 +50,7 @@ export function MarkAppliedDialog({
   const toast = useToast();
   const qc = useQueryClient();
   const ids = useId();
-  const [today] = useState(() => pragueToday());
+  const [today] = useState(() => latestApplicationDay());
   const hasStoredLetter = !!offer.cover_letter?.trim();
   const [date, setDate] = useState(today);
   // The letters for this offer, read when the dialog opens: linked to it, or to the same company (at most 20).

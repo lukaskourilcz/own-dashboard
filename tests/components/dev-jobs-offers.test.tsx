@@ -76,7 +76,7 @@ import { OfferList } from "@/components/career/offer-list";
 import { MarkAppliedDialog } from "@/components/career/mark-applied-dialog";
 import { SentApplications } from "@/components/career/sent-applications";
 import { AddOfferView, DismissedOffersView } from "@/components/career/dev-jobs-more";
-import { formatOfferDate, pragueToday, unansweredOffers } from "@/lib/jobs/offers";
+import { formatOfferDate, latestApplicationDay, unansweredOffers } from "@/lib/jobs/offers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -306,8 +306,8 @@ describe("Mark as applied", () => {
   it("asks for the Drive link by default and records the offer id as the request", async () => {
     const handlers = open(LUMEN);
     expect(dialog()?.textContent).toContain("AI Product Engineer at Lumen Labs. The offer moves to Sent applications.");
-    expect(field("Sent on").value).toBe(pragueToday());
-    expect(field("Sent on").getAttribute("max")).toBe(pragueToday());
+    expect(field("Sent on").value).toBe(latestApplicationDay());
+    expect(field("Sent on").getAttribute("max")).toBe(latestApplicationDay());
     const form = dialog()!.querySelector("form")!;
     await submit(form);
     expect(dialog()?.textContent).toContain("Enter a Google Drive document link.");
@@ -325,7 +325,7 @@ describe("Mark as applied", () => {
       title: "AI Product Engineer",
       company: "Lumen Labs",
       url: "https://jobs.example/b",
-      applied_on: pragueToday(),
+      applied_on: latestApplicationDay(),
       notes: "Sent through the careers page.",
       cover_letter_url: "https://docs.google.com/document/d/preview-letter-111111111/edit",
     });
@@ -335,6 +335,18 @@ describe("Mark as applied", () => {
     expect(handlers.onClose).toHaveBeenCalledOnce();
     const nextSaved = handlers.setSavedPositions.mock.calls[0][0] as (rows: SavedJobPosition[]) => SavedJobPosition[];
     expect(nextSaved([EXAMPLE, LUMEN]).map((row) => row.id)).toEqual(["a"]);
+  });
+
+  it("offers the database's day after midnight in Prague, so the default date saves", () => {
+    // 00:30 in Prague is still the previous day in UTC, the day `record_job_application` checks against.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-13T23:30:00Z") });
+    try {
+      open(QUIET);
+      expect(field("Sent on").value).toBe("2026-12-13");
+      expect(field("Sent on").getAttribute("max")).toBe("2026-12-13");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("prefills a stored Drive link and offers the letter saved with the offer", () => {
@@ -370,7 +382,7 @@ describe("Mark as applied", () => {
     // Only after the application is saved, the letter gets the same day as sent.
     const sent = calls.find((call) => call.table === "cover_letters")!;
     expect(calls.indexOf(sent)).toBeGreaterThan(calls.indexOf(rpc));
-    expect(sent.payload).toEqual({ sent_on: pragueToday() });
+    expect(sent.payload).toEqual({ sent_on: latestApplicationDay() });
     expect(sent.filters).toEqual([["id", "lib-1"]]);
     expect(toastApi.ok).toHaveBeenCalledWith("Moved to Sent applications.");
   });
@@ -423,7 +435,7 @@ describe("Mark as applied", () => {
     expect(dialog()?.textContent).toContain("Pick a date that is not in the future.");
     expect(calls).toHaveLength(0);
 
-    act(() => setValue(field("Sent on"), pragueToday()));
+    act(() => setValue(field("Sent on"), latestApplicationDay()));
     failNext = true;
     await submit(dialog()!.querySelector("form")!);
     expect(dialog()?.querySelector("[role='alert']")?.textContent).toBe("The application could not be saved. Nothing changed.");

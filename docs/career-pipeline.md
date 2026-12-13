@@ -6,7 +6,7 @@ Updated 13 December 2026. Dev jobs records the applications the owner sends and 
 
 The owner applies through the employer's own site, then presses **Mark as applied / Označit jako odeslanou** on the offer. This records an action he has already taken; nothing contacts an employer. The dialog asks for:
 
-- **Sent on**: today by default, never in the future.
+- **Sent on**: today by default, never in the future. Today is the Prague day, but `record_job_application` checks the UTC day, so from midnight to 1 a.m. (2 a.m. in summer) the latest day is yesterday (`latestApplicationDay` in `src/lib/jobs/offers.ts`).
 - **Letter you sent**: his letters from Cover letters come first, the ones linked to this offer before the ones for the same company, newest first, at most 20 (`lettersForOffer` in `src/lib/cover-letters.ts`). The dialog reads them with its own query when it opens. Then come the Google Drive link, the letter stored with the offer when there is one, and No letter. The first library letter is chosen by default, else the Drive link. Typing a Drive link chooses it.
 - **Note (optional)**.
 
