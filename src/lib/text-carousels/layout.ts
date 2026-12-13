@@ -957,12 +957,26 @@ function deckLogoOps(deck: Deck, slide: Slide, box: DeckLogoBox, measureFor: Mea
   const y = top ? topRowY(h) : bottom ? slideHeight(deck) - LOGO.margin - h : slot?.y ?? 0;
   const x = box.place.endsWith("-left") ? left : box.place.endsWith("-right") ? right - w : Math.min(right - w, Math.max(left, (SLIDE_WIDTH - w) / 2));
   const warnings: SlideWarning[] = [];
+  // A logo drawn smaller than its set size says so, whatever took the room: the photos, the pills or a scrim.
+  if (w < box.w || h < box.h) warnings.push({ kind: "logo-shrunk", width: Math.round(w) });
   if (logo.picture.width < LOGO.soft * w) warnings.push({ kind: "logo-soft", drawn: Math.round(w), file: logo.picture.width });
   if (slide.kind === "cover" && deck.format === "1:1" && (x < PROFILE_GRID.left || x + w > PROFILE_GRID.right)) warnings.push({ kind: "logo-grid" });
   const mode = slideLogoInk(deck, slide);
   const ink = !logo.picture.alpha || mode === "own" ? undefined : mode === "white" ? WHITE : mode === "black" ? NEAR_BLACK : "auto";
   const placeholder = ink && ink !== "auto" ? ink : WHITE;
   return { op: { kind: "image", picture: logo.picture, x, y, w, h, radius: 0, shadow: null, edge: null, placeholder, ...(ink ? { ink } : {}) }, warnings };
+}
+
+/**
+ * The slide's warnings with the logo's. One size warning stays, with the width the logo is drawn at. It takes the
+ * place of the one the cover gave when the logo made room for the photos.
+ */
+function withLogoWarnings(own: SlideWarning[], mark: SlideWarning[]): SlideWarning[] {
+  const at = own.findIndex((warning) => warning.kind === "logo-shrunk");
+  if (at < 0) return mark.length ? [...own, ...mark] : own;
+  const size = mark.find((warning) => warning.kind === "logo-shrunk");
+  const kept = own.filter((warning) => warning.kind !== "logo-shrunk");
+  return size ? [...kept.slice(0, at), size, ...kept.slice(at), ...mark.filter((warning) => warning !== size)] : [...kept, ...mark];
 }
 
 /**
@@ -983,5 +997,5 @@ export function layoutSlide(slide: Slide, deck: Deck, measureFor: MeasureFor, po
     ops.push(mark.op);
   }
   ops.push(...corners);
-  return { ...layout, ops, warnings: mark?.warnings.length ? [...layout.warnings, ...mark.warnings] : layout.warnings, ...(placed ? { logo: placed } : {}) };
+  return { ...layout, ops, warnings: mark ? withLogoWarnings(layout.warnings, mark.warnings) : layout.warnings, ...(placed ? { logo: placed } : {}) };
 }

@@ -301,10 +301,10 @@ describe("the logo on text slides", () => {
   });
 });
 
-function closing(options: { format?: Format; place: (typeof CLOSING_LOGO_PLACES)[number]; size?: number; mark?: Mark; slide?: Partial<ClosingSlide> }) {
+function closing(options: { format?: Format; place: (typeof CLOSING_LOGO_PLACES)[number]; size?: number; mark?: Mark; handle?: string; slide?: Partial<ClosingSlide> }) {
   const logo = logoOf(options.mark ?? WORDMARK, { closing: { on: true, place: options.place, size: options.size ?? 0.09 } });
   const slide: ClosingSlide = { ...demoClosing, ...options.slide };
-  const deck: Deck = { ...demo, format: options.format ?? "4:5", logo, slides: [demo.slides[0], demoText, demo.slides[2], slide] };
+  const deck: Deck = { ...demo, format: options.format ?? "4:5", logo, style: { ...demo.style, handle: options.handle ?? demo.style.handle }, slides: [demo.slides[0], demoText, demo.slides[2], slide] };
   const position = { index: 3, total: 4 };
   return { deck, slide, position, layout: layoutSlide(slide, deck, measureFor, position) };
 }
@@ -360,6 +360,58 @@ describe("the logo on the closing slide", () => {
     expect(layout.logo!.y + layout.logo!.h + 8).toBeLessThanOrEqual(scrimTop + E);
     expect(layout.logo!.y + layout.logo!.h / 2).toBe(LOGO.line);
     expect(kinds(layout)).not.toContain("logo-no-room");
+    expect(layout.warnings).toContainEqual({ kind: "logo-shrunk", width: layout.logo!.w });
+  });
+});
+
+describe("the logo's size on the slide", () => {
+  const WIDE = { width: 800, height: 100 };
+  /** One `logo-shrunk` with the drawn width when the logo is drawn smaller than its set size, and none otherwise. */
+  function saysSize(deck: Deck, slide: Slide, layout: SlideLayout, label: string) {
+    const shrunk = layout.warnings.filter((warning) => warning.kind === "logo-shrunk");
+    if (!layout.logo) {
+      expect(shrunk, label).toEqual([]);
+      return;
+    }
+    const set = deckLogoBox(deck.logo!, slide.kind);
+    expect(shrunk, label).toEqual(layout.logo.w < set.w || layout.logo.h < set.h ? [{ kind: "logo-shrunk", width: layout.logo.w }] : []);
+  }
+
+  it("says so when the pills or a scrim leave a top-row logo less room than its size", () => {
+    const text = textSlide({ place: "top-left", handle: LONG_HANDLE, mark: WIDE, size: 0.12 });
+    expect(deckLogoBox(text.deck.logo!, "text")).toMatchObject({ w: 367, h: 46 });
+    expect(text.layout.logo).toMatchObject({ w: 231, h: 29 });
+    expect(text.layout.warnings).toEqual([{ kind: "logo-shrunk", width: 231 }]);
+    const end = closing({ place: "top-left", handle: LONG_HANDLE, mark: WIDE, size: 0.2 });
+    expect(deckLogoBox(end.deck.logo!, "closing")).toMatchObject({ w: 416, h: 52 });
+    expect(end.layout.logo).toMatchObject({ w: 330, h: 41 });
+    expect(end.layout.warnings).toContainEqual({ kind: "logo-shrunk", width: 330 });
+  });
+
+  it("warns once with the drawn width on every kind, and never when the logo keeps its size", () => {
+    let narrowed = 0;
+    for (const format of FORMATS) {
+      for (const handle of ["@vzor", LONG_HANDLE]) {
+        for (const [mark, size] of [[WORDMARK, 0.07], [WIDE, 0.12], [WIDE, 0.2], [EMBLEM, 0.2]] as const) {
+          for (const place of TEXT_LOGO_PLACES) {
+            const { deck, slide, layout } = textSlide({ format, place, handle, mark, size });
+            saysSize(deck, slide, layout, `text ${format} ${handle.length} ${mark.width} ${size} ${place}`);
+            if (layout.logo && layout.logo.w < deckLogoBox(deck.logo!, "text").w) narrowed += 1;
+          }
+          for (const place of CLOSING_LOGO_PLACES) {
+            const { deck, slide, layout } = closing({ format, place, handle, mark, size });
+            saysSize(deck, slide, layout, `closing ${format} ${handle.length} ${mark.width} ${size} ${place}`);
+          }
+          for (const place of COVER_LOGO_PLACES) {
+            for (const count of [0, 2]) {
+              const { deck, slide, layout } = cover({ format, frames: count, handle, title: "Zasněžená stanice", logo: coverLogo(mark, place, size) });
+              saysSize(deck, slide, layout, `cover ${format} ${handle.length} ${mark.width} ${size} ${place} ${count}`);
+            }
+          }
+        }
+      }
+    }
+    expect(narrowed).toBeGreaterThan(0);
   });
 });
 
