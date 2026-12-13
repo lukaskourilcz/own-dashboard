@@ -1,37 +1,53 @@
-# Career workspace
+# Dev jobs
 
-Updated 1 December 2026. The market is Prague and remote work open to Czechia, as employment or B2B. The Oslo search (16 October 2026) is retired; its saved positions, letters and applications stay in the owner account and remain visible in the saved, sent and letter tabs.
+Updated 13 December 2026. Dev jobs is the first section of the Career group in the sidebar, at `/career`. Cover letters and CV are the other two; see [Cover letters and CV](career-letters-and-cv.md). The market is Prague and remote work open to Czechia, as employment or B2B. The Oslo search (16 October 2026) is retired; its saved positions, letters and applications stay in the owner account.
 
-## Research workflow
+## What the owner sees
 
-The default **Researched roles / Prověřené role** tab shows public research immediately, without starting scrapers. `czech-research.ts` holds the role assessments and `czech-companies.ts` the official careers directory; `research.ts` holds the market-neutral types, scoring and freshness helpers. Directory membership is not a claim of a suitable current vacancy. The [research register](career-czech-research.md) links to every source and is generated from the data files.
+Dev jobs opens on **Not applied yet / Zatím bez přihlášky**: the saved offers without an application, best chance first, offers without a score last, then the newest saved (`unansweredOffers` in `src/lib/jobs/offers.ts`). An offer that is dismissed or already covered by an application (the same listing, the same link, or the same company and title) stays out, and each posting appears once. Home shows the first five of the same list.
 
-The first page shows the five roles with the best chance of an offer: profile matches of at least 75% without flagged barriers or stale research, ordered by score, with a non-stretch role ahead of a senior stretch at the same score. **Load more / Načíst další** reveals the rest of the current filter; changing the filter, search or source collapses the list to five again. A role the owner has already applied for never appears in this tab, in the saved tabs or in the board's saved column, whether the application was recorded from a saved position or logged manually by link; it lives only in **Sent applications / Odeslané přihlášky**. For that reason the Career route seeds the owner's saved positions and applications with the page, as Home already does, so an applied role never flashes before the private data arrives. B2B and contract roles count as priorities because freelance work is an option. Filters cover Prague, remote, B2B and contracts, AI and automation, senior stretches and roles with a barrier, plus a source filter. Every card opens a Radix dialog with a source link, working arrangement, salary/deadline when known, candidate evidence, gaps, score breakdown and the private editable letter. Keyboard focus returns to the triggering card; unsaved edits have an explicit discard path.
+Each offer shows the company logo, the title linking to the ad in a new tab, the company, place and saved date, the owner's note, and the chance. The chance is `match_score`, set by the research agents or by the owner, and labelled as the chance of getting the role, as the owner asked. It is an estimate of how well the offer fits his profile, not a measured hiring rate. An offer marked for review gets a **Needs a check** badge.
 
-Opening a role or a saved/workflow tab is an explicit request to load the remaining owner-scoped records (listings, states, events and templates). **Check for new offers / Zkontrolovat nové nabídky** refreshes all feeds, loads records and checks availability. There are no focus refreshes, paid Actor runs or model calls in Career. A failed private-data load stays retryable rather than looking like an empty account.
+Each offer has three actions:
+
+- One letter control. When Cover letters holds letters for the offer, **Letter (n)** opens the newest one. Otherwise the offer's Google Drive letter opens in a new tab. Otherwise **Write letter** opens the composer in Cover letters with the offer chosen.
+- **Mark as applied** records the application. See [Career pipeline](career-pipeline.md).
+- **Dismiss** hides the offer. The row stays, so an agent's upsert on the same link does not bring it back, and **Dismissed offers** under More restores it.
+
+On a phone the letter control takes its own line, and Mark as applied and Dismiss sit together below it.
+
+**Sent applications / Odeslané přihlášky** follows: every recorded application, newest send date first, with its stage, the first answer and a due follow-up. A stage filter narrows the list. **Update** opens one dialog for the stage, the answer, the follow-up, the notes, the contact, the history and Delete.
+
+**More / Více** holds the rest: **Add an offer from a link**, **Dismissed offers** and **Find offers** with three tabs: researched roles, job boards and companies.
+
+## Logos
+
+A logo is the stored `logo_url`, then the favicon of the company's website by host name, then the company's initials. The picture appears only after it has loaded as a real icon, so a broken image or the favicon service's globe never stays on screen. Logos load in the browser only, with no referrer.
+
+## Find offers
+
+**Researched roles / Prověřené role** shows public research without private requests. `czech-research.ts` holds the role assessments and `czech-companies.ts` the official careers directory; `research.ts` holds the market-neutral types, scoring and freshness helpers. Directory membership is not a claim of a suitable current vacancy. The [research register](career-czech-research.md) links to every source and is generated from the data files.
+
+The first page shows the five roles with the best chance of an offer: profile matches of at least 75% without flagged barriers or stale research, ordered by score, with a non-stretch role ahead of a senior stretch at the same score. **Load more / Načíst další** reveals the rest of the current filter. A role the owner has already applied for never appears here. Filters cover Prague, remote, B2B and contracts, AI and automation, senior stretches and roles with a barrier, plus a source filter. Every card opens a dialog with a source link, working arrangement, salary and deadline when known, candidate evidence, gaps and the score breakdown. **Save to Dev jobs** saves the role as an offer with its research score as the chance.
+
+**Job boards / Pracovní portály** lists the live feeds. **Check for new offers / Zkontrolovat nové nabídky** refreshes them through `/api/jobs/refresh`, checks which listings are still open and loads the owner's records for them. Nothing refreshes on focus or on a timer, and there are no paid Actor runs or model calls. A failed load stays retryable instead of looking like an empty account. A listing saved from here reaches Dev jobs with No score: the board's technology match counts only the stack a posting names, so a posting that names only React would rate 100%.
+
+**Companies / Firmy** combines the public Czech careers directory with owner-added `career_companies` links. LinkedIn, StartupJobs, Jobs.cz, Prace.cz, Cocuma and JobStack searches are links for browsing by hand, not scrape integrations.
 
 ## Scoring and freshness
 
-Scores are manual profile-match assessments against lukaskouril.dev, never probabilities of getting hired: stack 40, experience 25, domain 15, location 10 and language 10. A mandatory working language outside the profile caps a role at 49%; other documented mandatory barriers (degree, clearance, on-site outside Prague) cap it at 59%. Role-specific gaps stay explicit, including Java/.NET/Python depth, five-plus-year requirements and degree conditions that appear only in a portal's structured fields.
+Research scores are manual profile-match assessments against lukaskouril.dev. Dev jobs shows them as the chance of getting the role; they are estimates, not measured hiring rates. The weights: stack 40, experience 25, domain 15, location 10 and language 10. A mandatory working language outside the profile caps a role at 49%; other documented mandatory barriers (degree, clearance, on-site outside Prague) cap it at 59%. Role-specific gaps stay explicit, including Java, .NET or Python depth, five-plus-year requirements and degree conditions that appear only in a portal's structured fields.
 
-Job-board and LinkedIn roles were posted roughly within six weeks of the research date; dates are shown only where the source showed one, and LinkedIn may display a refreshed date. Older employer-site roles can appear while still listed. Research older than 35 days and passed deadlines leave the priority view. API refresh does not reset the research date.
-
-The dialog's **Check availability** makes one authenticated, CSRF-checked, rate-limited request for a known research ID. The allowed hosts are the public job boards plus each researched vacancy's own host; arbitrary URLs and redirects elsewhere are refused. Closed/expired, blocked and unknown results are distinguished; HTTP 200 alone is insufficient. LinkedIn and some Jobs.cz employer pages can stay unknown to a server check. Always inspect the original before applying.
+Job-board and LinkedIn roles were posted roughly within six weeks of the research date; dates are shown only where the source showed one. Research older than 35 days and passed deadlines leave the priority view. The dialog's **Check availability** makes one authenticated, CSRF-checked, rate-limited request for a known research ID, only to the public job boards and the vacancy's own host. Closed, blocked and unknown results are told apart, and HTTP 200 alone is not enough. Always open the original before applying.
 
 ## Sources
 
-Live feeds: StartupJobs, Jobs.cz, Prace.cz, the curated leads, the public ATS boards of Apify, FTMO, Braiins, Rohlik, Gen Digital, Deepnote, n8n, Mews, SentinelOne, Ataccama, Keboola and Outreach, plus the remote boards filtered to Czech-compatible locations. The Norway-only Sanity and Enode feeds and the defunct Rossum Ashby board were removed. Test-automation and security-engineer titles are vetoed as other disciplines. Prague offices and remote work explicitly open to Czechia, the EU, EMEA or worldwide pass discovery; another Czech city is not treated as a Prague office, and unknown remote scopes fail closed. Senior titles and adjacent stacks are assessed instead of discarded; unrelated disciplines and mobile-only roles stay excluded.
+Live feeds: StartupJobs, Jobs.cz, Prace.cz, the curated leads, the public ATS boards of Apify, FTMO, Braiins, Rohlik, Gen Digital, Deepnote, n8n, Mews, SentinelOne, Ataccama, Keboola and Outreach, plus the remote boards filtered to Czech-compatible locations. Test-automation and security-engineer titles are vetoed as other disciplines. Prague offices and remote work explicitly open to Czechia, the EU, EMEA or worldwide pass discovery; another Czech city is not a Prague office, and unknown remote scopes fail closed.
 
-The careers directory combines the public Czech research with owner-added `career_companies` links. LinkedIn, StartupJobs, Jobs.cz, Prace.cz, Cocuma and JobStack searches are linked as manual browsing destinations, not as scrape integrations.
+## Retired
 
-## Retired preference
-
-The Settings checkbox **Show Czech Career contents** and its hook were removed. The `user_preferences.show_czech_career` column from `20261015234547_oslo_career_preferences.sql` stays in the database untouched and is no longer read or written; no migration was needed.
-
-## Private letters and application tracking
-
-The existing sent-date, stage board, response statistics, contacts and follow-up workflows are retained. `record_job_application` atomically snapshots an actual sent application; saving or copying a draft never marks it sent. Career does not submit applications or messages. The letter guidance asks for the listing's language, Prague as the base, current availability and the preferred employment form, and no invented degree, tenure or expertise. Public preview fixtures contain fictional letters only.
+The researched-role letter field, the letter workspace with its templates and tips, the document checklist and the stage board are gone. Letters live in Cover letters; the `cover_letter_templates` table stays in the database and in the exports. The Settings checkbox **Show Czech Career contents** was removed earlier; its `user_preferences.show_czech_career` column stays untouched.
 
 ## Limits
 
-Research is a dated snapshot. Agency adverts may duplicate a direct employer role; check recruiter-client overlap before applying twice. Some Jobs.cz employer pages load their description with JavaScript, so those roles were scored conservatively from the title and summary. Availability checks are bounded, fail visibly and do not delete application history. Public summaries link to original ads; no third-party job descriptions are republished. The catch-all shell, route-scoped query loading, no-model-call boundary and finance behavior remain intact.
+Research is a dated snapshot. Agency adverts may duplicate a direct employer role; check recruiter-client overlap before applying twice. Dev jobs does not submit applications or messages. Public preview fixtures hold synthetic offers and letters only.

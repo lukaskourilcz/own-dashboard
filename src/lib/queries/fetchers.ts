@@ -9,7 +9,6 @@ import type {
   AiLink,
   BankConnection,
   CategoryRule,
-  CoverLetterTemplate,
   ImportantDate,
   Invoice,
   InvoiceItem,
@@ -477,7 +476,8 @@ export async function fetchSavedJobPositions(): Promise<SavedJobPosition[]> {
   const { data, error } = await supabase
     .from("saved_job_positions")
     .select("*")
-    .order("saved_at", { ascending: false });
+    .order("saved_at", { ascending: false })
+    .limit(500);
   if (error) throw error;
   return (data ?? []) as SavedJobPosition[];
 }
@@ -488,7 +488,8 @@ export async function fetchJobApplications(): Promise<JobApplication[]> {
     .from("job_applications")
     .select("*")
     .order("applied_on", { ascending: false })
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(500);
   if (error) throw error;
   return (data ?? []) as JobApplication[];
 }
@@ -506,16 +507,17 @@ export async function fetchJobApplicationEvents(): Promise<
   return (data ?? []) as JobApplicationEvent[];
 }
 
-export async function fetchCoverLetterTemplates(): Promise<
-  CoverLetterTemplate[]
-> {
+/** The newest 100 events of one application, for its Update dialog in Dev jobs. */
+export async function fetchJobApplicationEventsFor(applicationId: string): Promise<JobApplicationEvent[]> {
   const supabase = createClient();
   const { data, error } = await supabase
-    .from("cover_letter_templates")
+    .from("job_application_events")
     .select("*")
-    .order("created_at", { ascending: true });
+    .eq("application_id", applicationId)
+    .order("created_at", { ascending: false })
+    .limit(100);
   if (error) throw error;
-  return (data ?? []) as CoverLetterTemplate[];
+  return (data ?? []) as JobApplicationEvent[];
 }
 
 export async function fetchJobLastRun(): Promise<JobScrapeRun | null> {

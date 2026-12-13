@@ -9,7 +9,7 @@ authentic `/dev-preview` capture per feature (see `media/changelog/README.md`).
 A feature without a capture yet carries no image at all; never stand in a
 placeholder or generated screenshot.
 
-## 2026-12-13 — Design studio makes text carousels for Instagram and Threads from a pasted story
+## 2026-12-13 — Design studio makes text carousels for Instagram and Threads from a pasted story; Career splits into Dev jobs, Cover letters and CV
 
 ### Shipped
 
@@ -38,6 +38,14 @@ placeholder or generated screenshot.
 - **Credits, font sizes and cover positions on the closing slide** — The closing slide has a second line, under the shop logos, and "Available on all platforms" now starts there. The line under the covers starts empty and is drawn smaller, made for credits such as "napsala: Eva Vzorová | čte: Adam Vzor"; when it takes two lines, the bar stays at the end of the first. The heading and both lines each have a font size from 60 % to 160 %, and a long line still shrinks to fit. A slider in each cover's row moves the book cover or the audiobook cover left or right, as far as the side margins; where they overlap, the audiobook lies on top. Closing slides you made before keep their look; a new one copied from them starts with their line under the logos.
 
 - **Instant photos and your logo** — The cover can show up to three of your photos above the title, each in a white instant print frame with a note written by hand in blue or black ballpoint or black marker. You can also put your logo on the slides in white, in black, or on Auto, which picks whichever reads better, always on a transparent background. Each slide can show or hide it and give it its own colour on its Look tab. Photos, logo and title never overlap, and anything that had to shrink is flagged before you download.
+
+- **Career in three sections, Dev jobs first** — Career is now a group in the sidebar with three sections: Dev jobs, Cover letters and CV. Dev jobs opens on the offers you have not applied for yet, best chance first, with your sent applications below them. Each offer has one letter button, Mark as applied and Dismiss. Adding an offer from a link, dismissed offers and the research, job boards and companies sit under More. Home's five offers follow the same order.
+
+- **Cover letters: your letters, and new ones made from them** — Cover letters keeps the letters you wrote. Paste one with Add a letter, search them, filter by language, and open, copy, edit or delete them. Letters saved with your applications and offers join the list with one click. Compose a new letter, or Write letter on an offer in Dev jobs, lists the paragraphs of your letters in the offer's language, closest role first. Add single paragraphs or a whole letter, put them in order and edit them. The old company and role are replaced with the new ones, and a warning names any other company the letter still mentions. Nothing is written for you and no model is called. A saved letter shows on its offer in Dev jobs as Letter (1), and an unfinished one waits in the tab until you continue or discard it.
+
+- **Mark as applied with the letter you sent** — Mark as applied lists your letters for the offer first, then the ones for the same company, then the Google Drive link. The letter you pick is saved with the application and marked as sent on that day.
+
+- **CV in English and Czech side by side** — CV shows one card per role with the English and the Czech version, each with Open in Google Docs and Download PDF. A missing language has its own Add button, and the dialog links Google's Make a copy page for every version you have. The dashboard keeps only the links and calls no Google API. The CV links moved here from Settings.
 
 ### Fixes
 

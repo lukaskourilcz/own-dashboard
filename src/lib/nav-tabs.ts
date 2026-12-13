@@ -15,6 +15,8 @@ export const NAV_TABS = [
   "opportunities",
   "clients",
   "career",
+  "cover-letters",
+  "cv",
   "invoices",
   "money",
   "accounts",

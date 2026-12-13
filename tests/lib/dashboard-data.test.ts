@@ -87,14 +87,21 @@ describe("dashboard route data boundaries", () => {
     expect(dashboardDataKeysForTab("home").has("inboxItems")).toBe(false);
   });
 
-  it("seeds Career's own applications with the route and loads the rest after the check; Opportunities reads its own contact pages", () => {
-    expect([...dashboardDataKeysForTab("career")]).toEqual(["jobLastRun", "savedJobPositions", "jobApplications"]);
+  it("seeds Dev jobs' offers and applications with the route and loads the rest after the check; Opportunities reads its own contact pages", () => {
+    expect([...dashboardDataKeysForTab("career")]).toEqual(["savedJobPositions", "jobApplications"]);
+    // Cover letters needs the offers and applications for its composer; CV reads only its own query.
+    expect([...dashboardDataKeysForTab("cover-letters")]).toEqual(["savedJobPositions", "jobApplications"]);
+    expect([...dashboardDataKeysForTab("cv")]).toEqual([]);
+    expect(onDemandDataKeys("cover-letters")).toEqual([]);
+    expect(onDemandDataKeys("cv")).toEqual([]);
+    expect(tabNeedsDashboardData("career", "jobLastRun")).toBe(false);
+    expect(tabNeedsDashboardData("career", "jobLastRun", true)).toBe(true);
     expect([...dashboardDataKeysForTab("opportunities")]).toEqual([]);
     for (const key of ["savedJobPositions", "jobApplications"] as const) {
       expect(tabNeedsDashboardData("career", key), key).toBe(true);
       expect(onDemandDataKeys("career")).toContain(key);
     }
-    for (const key of ["jobListings", "jobUserStates", "jobApplicationEvents", "coverLetterTemplates"] as const) {
+    for (const key of ["jobListings", "jobUserStates", "jobApplicationEvents"] as const) {
       expect(tabNeedsDashboardData("career", key), key).toBe(false);
       expect(tabNeedsDashboardData("career", key, true), key).toBe(true);
     }

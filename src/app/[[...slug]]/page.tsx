@@ -39,7 +39,7 @@ export default async function DashboardPage({
     subscriptionAllocationsRes, competitorsRes,
     organizationsRes, inboxItemsRes, notificationsRes, weeklyReviewsRes,
     jobListingsRes, jobUserStatesRes, savedJobPositionsRes, jobApplicationsRes,
-    jobApplicationEventsRes, coverLetterTemplatesRes, jobLastRunRes,
+    jobApplicationEventsRes, jobLastRunRes,
     todayCalendar, weekCalendar, prefs, navigationProjectsRes,
   ] = await Promise.all([
     loadWhen("subscriptions", () => supabase.from("subscriptions").select("*").eq("user_id", user.id).order("created_at", { ascending: false })),
@@ -74,10 +74,9 @@ export default async function DashboardPage({
     loadWhen("weeklyReviews", () => supabase.from("weekly_reviews").select("*").eq("user_id", user.id).order("week_start", { ascending: false }).limit(12)),
     loadWhen("jobListings", () => supabase.from("job_listings").select("*").order("first_seen_at", { ascending: false }).limit(500)),
     loadWhen("jobUserStates", () => supabase.from("job_user_state").select("*").eq("user_id", user.id)),
-    loadWhen("savedJobPositions", () => supabase.from("saved_job_positions").select("*").eq("user_id", user.id).order("saved_at", { ascending: false })),
-    loadWhen("jobApplications", () => supabase.from("job_applications").select("*").eq("user_id", user.id).order("applied_on", { ascending: false })),
+    loadWhen("savedJobPositions", () => supabase.from("saved_job_positions").select("*").eq("user_id", user.id).order("saved_at", { ascending: false }).limit(500)),
+    loadWhen("jobApplications", () => supabase.from("job_applications").select("*").eq("user_id", user.id).order("applied_on", { ascending: false }).order("created_at", { ascending: false }).limit(500)),
     loadWhen("jobApplicationEvents", () => supabase.from("job_application_events").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1000)),
-    loadWhen("coverLetterTemplates", () => supabase.from("cover_letter_templates").select("*").eq("user_id", user.id).order("created_at", { ascending: true })),
     loadWhen("jobLastRun", () => supabase.from("job_scrape_runs").select("*").order("started_at", { ascending: false }).limit(1).maybeSingle()),
     loadWhen("todayCalendar", fetchTodayWindowEvents),
     loadWhen("weekCalendar", fetchUpcomingWeekEvents),
@@ -148,7 +147,6 @@ export default async function DashboardPage({
     initialSavedJobPositions={savedJobPositionsRes?.data ?? []}
     initialJobApplications={jobApplicationsRes?.data ?? []}
     initialJobApplicationEvents={jobApplicationEventsRes?.data ?? []}
-    initialCoverLetterTemplates={coverLetterTemplatesRes?.data ?? []}
     initialJobLastRun={jobLastRunRes?.data ?? null}
     todayCalendar={todayCalendar ?? { ok: true, events: [] }}
     weekCalendar={weekCalendar ?? { ok: true, events: [] }}

@@ -1190,3 +1190,31 @@ The migration was applied through Supabase MCP. Rollback: remove the `kind<>'bri
 The bucket takes JPEG, PNG and WebP up to 10 MiB. The browser uploads, reads and deletes files only under its own `<owner>/` folder; there is no update policy, and restrictive guards keep anonymous users out and stop any broader policy from opening other owners' folders. Pexels photos are not stored: a slide keeps the address of the original on `images.pexels.com`.
 
 The migration was applied to production through Supabase MCP on 13 December 2026 and is recorded there as version `20261213042759`, which the file name follows. It only adds objects, so nothing that existed before changed. Rolling back is `drop table public.design_carousels; drop function public.design_carousels_touch();`, then dropping the five `design_studio_photos_*` policies on `storage.objects` and, after emptying it, the bucket. That loses the carousels and their uploaded photos.
+
+## Dev jobs: score, logo and dismissal on saved offers, 13 December 2026 (unapplied)
+
+`20261213184229_saved_job_positions_offer_fields.sql` adds four nullable columns to `saved_job_positions`. `match_score` is the chance the research agents give an offer, an integer from 0 to 100. `company_website` is the employer's site, used only for the host name the favicon service gets for the logo; it accepts `http://` and `https://`. `logo_url` is a stored logo, `https://` or an inline `data:image/` icon, the same check as `ai_links.icon_url`. Each text is at most 2,000 characters. `dismissed_at` marks an offer the owner hid in Dev jobs; the row stays, so an agent's upsert on the same link does not bring it back, and the owner can restore it.
+
+The file then fills `match_score` once from the notes: only rows whose score is still null and whose notes start with "NN% match." and a number from 0 to 100. Other rows, and `updated_at`, stay as they are. The table has no touch trigger. RLS and grants do not change: the four own-only policies cover the new columns.
+
+It only adds columns, checks and one backfill. Apply it after a backup. To verify, `select count(*) filter (where match_score is not null), count(*) filter (where notes ~ '^[0-9]{1,3}% match\.' and match_score is null) from public.saved_job_positions;` must give 0 as the second number. Until it is applied, Dev jobs reads the score from the notes and shows monograms, but dismissing and restoring an offer fail.
+
+For the agents that save offers: write `match_score` (an integer 0 to 100), `company_website` (`http(s)://host...`) and `logo_url` (`https://...` or `data:image/(svg+xml|png|x-icon|vnd.microsoft.icon)`) directly. An upsert that breaks a check fails as a whole. When a score changes, write `match_score`, because the column wins over the notes and the backfill runs once. Never write `dismissed_at`.
+
+Rolling back, only after a backup: `alter table public.saved_job_positions drop constraint saved_job_positions_match_score_range, drop constraint saved_job_positions_company_website_http, drop constraint saved_job_positions_logo_url_safe, drop column match_score, drop column company_website, drop column logo_url, drop column dismissed_at;`. That loses dismissals, scores entered in the column, websites and logos, and nothing else.
+
+## Cover letters and CV, 13 December 2026 (unapplied)
+
+`20261213205804_cover_letters_and_cv_versions.sql` adds two tables for the Career group.
+
+`cover_letters` holds the letters the owner wrote: title, company, role, language (`en` or `cs`), the text (1 to 20,000 characters), an optional saved offer it was written for (`saved_position_id`), the day it was sent (`sent_on`) and up to 20 tags. The Cover letters section composes new letters from these paragraphs in the browser; no model is called. When `record_job_application` deletes a saved offer, the foreign key sets the letter's `saved_position_id` to null; the letter keeps its company, role and `sent_on`. The insert and update policies also check that a linked offer belongs to the owner, because a foreign key alone accepts another owner's id.
+
+`cv_versions` holds links to the owner's CV copies in Google Docs: a role, a language and a `https://docs.google.com/document/d/<id>/` address, with an optional note and a sort order. A unique index on the owner, the folded role (`lower(btrim(role))`) and the language allows one version per role and language. The dashboard calls no Google API: Open and Download PDF are plain browser links.
+
+Both tables follow `design_carousels`: `user_id` defaults to `auth.uid()`, a trigger keeps `user_id` and `created_at` on update and stamps `updated_at`, anon has no access and the signed-in owner may select, insert, update and delete only his own rows.
+
+It only adds objects. Nothing copies letters from `saved_job_positions.cover_letter` or `job_applications.cover_letter`; both columns stay as they are. Apply it after a backup and after `20261213184229`. To verify, `select relname, relrowsecurity from pg_class where relname in ('cover_letters','cv_versions');` must show `true` twice. Until it is applied, Cover letters and CV show their load error and Dev jobs shows no letter links.
+
+SQL run through Supabase MCP has no `auth.uid()`, so an import or a CV insert done there must set `user_id` explicitly; the default gives null and the insert fails. Such SQL also bypasses RLS, so the offer ownership check does not run for it.
+
+Rolling back, only after a backup: `drop table public.cover_letters, public.cv_versions; drop function public.cover_letters_touch(), public.cv_versions_touch();`. That loses the letters and CV links entered after release, and nothing else.

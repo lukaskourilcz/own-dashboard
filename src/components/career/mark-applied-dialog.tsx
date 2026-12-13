@@ -1,0 +1,242 @@
+"use client";
+
+import { useId, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SimpleSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
+import { useLang } from "@/lib/i18n";
+import { coverLetters as letterStrings } from "@/lib/i18n/sections/cover-letters";
+import { devJobs } from "@/lib/i18n/sections/dev-jobs";
+import { fetchLettersForOffer, fillPlaceholders, lettersForOffer, markLetterSent, type CoverLetter } from "@/lib/cover-letters";
+import { previewCoverLetters } from "@/lib/demo/career-letters-demo";
+import { formatOfferDate, latestApplicationDay } from "@/lib/jobs/offers";
+import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
+import { qk } from "@/lib/queries/keys";
+import { createClient } from "@/lib/supabase/client";
+import type { JobApplication, SavedJobPosition, Updater } from "@/lib/types";
+
+/** "drive", "stored", "none", or `letter:<id>` for a letter from Cover letters. */
+type LetterChoice = string;
+
+/**
+ * Mark a saved offer as applied. One call to `record_job_application` writes the application and its first history
+ * event and deletes the saved row in the same transaction; the offer's id is the request id, so a second click or a
+ * retry after a lost answer cannot record it twice. A letter from Cover letters is offered first; once the
+ * application is saved, that letter is marked as sent on the same day, unless it was sent before.
+ */
+export function MarkAppliedDialog({
+  offer,
+  onClose,
+  onSaved,
+  setApplications,
+  setSavedPositions,
+  isPreview = false,
+}: {
+  offer: SavedJobPosition;
+  onClose: () => void;
+  /** Runs right before the dialog closes after a successful save, so the list can move focus to the next offer. */
+  onSaved: () => void;
+  setApplications: Updater<JobApplication[]>;
+  setSavedPositions: Updater<SavedJobPosition[]>;
+  isPreview?: boolean;
+}) {
+  const { lang } = useLang();
+  const t = devJobs[lang];
+  const toast = useToast();
+  const qc = useQueryClient();
+  const ids = useId();
+  const [today] = useState(() => latestApplicationDay());
+  const hasStoredLetter = !!offer.cover_letter?.trim();
+  const [date, setDate] = useState(today);
+  // The letters for this offer, read when the dialog opens: linked to it, or to the same company (at most 20).
+  const library = useQuery({
+    queryKey: [...qk.coverLettersForOffer, offer.id],
+    queryFn: () => (isPreview
+      ? lettersForOffer(qc.getQueryData<CoverLetter[]>(qk.coverLetters) ?? previewCoverLetters, offer)
+      : fetchLettersForOffer(offer)),
+    staleTime: 0,
+    retry: false,
+  });
+  const libraryLetters = library.data ?? [];
+  // Until the owner picks one, the default is the newest letter written for this offer, else Drive. A letter for the
+  // same company may be for another role, so it is listed but never preselected.
+  const [picked, setPicked] = useState<LetterChoice | null>(null);
+  const linkedLetter = libraryLetters.find((item) => item.saved_position_id === offer.id);
+  const letter = picked ?? (linkedLetter ? `letter:${linkedLetter.id}` : "drive");
+  const chosenLetter = letter.startsWith("letter:") ? libraryLetters.find((item) => `letter:${item.id}` === letter) : undefined;
+  const [link, setLink] = useState(offer.cover_letter_url ?? "");
+  // The save deletes the saved row, so its notes (the agents' score and advice) start the application's note.
+  const [note, setNote] = useState(offer.notes ?? "");
+  const [attempted, setAttempted] = useState(false);
+  // A ref, not state: the dialog unmounts in the same render that would show a saved state.
+  const saved = useRef(false);
+  // The dialog has no Radix trigger to return focus to, so it remembers the button that opened it.
+  const [opener] = useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
+
+  const dateInvalid = !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today;
+  const linkInvalid = letter === "drive" && (!link.trim() || !isGoogleLetterUrl(link.trim()));
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const payload: Record<string, string | null> = {
+        title: offer.title,
+        company: offer.company,
+        url: offer.url,
+        listing_id: offer.listing_id,
+        source: offer.source,
+        location: offer.location,
+        applied_on: date,
+        notes: note.trim(),
+      };
+      // The RPC keeps the letter saved with the offer when the payload has no `cover_letter` key.
+      if (letter === "drive") payload.cover_letter_url = link.trim();
+      if (letter === "none") payload.cover_letter = "";
+      // A saved letter can still hold {company} or {pozice}; the application gets them filled from the offer.
+      if (chosenLetter) payload.cover_letter = fillPlaceholders(chosenLetter.body, { company: offer.company ?? "", role: offer.title });
+      const { data, error } = await createClient().rpc("record_job_application", {
+        p_request_id: offer.id,
+        p_saved_id: offer.id,
+        p_payload: payload,
+      });
+      if (error || !data || Array.isArray(data)) throw error ?? new Error("no-data");
+      // The application stands either way; a failed second write only leaves the letter unmarked.
+      let letterMarked = true;
+      if (chosenLetter) {
+        try {
+          if (isPreview) {
+            qc.setQueryData<CoverLetter[]>(qk.coverLetters, (rows = previewCoverLetters) =>
+              rows.map((item) => (item.id === chosenLetter.id ? { ...item, sent_on: item.sent_on ?? date, saved_position_id: item.saved_position_id === offer.id ? null : item.saved_position_id } : item)));
+          } else {
+            await markLetterSent(chosenLetter.id, date);
+          }
+        } catch {
+          letterMarked = false;
+        }
+      }
+      return { row: data as JobApplication, letterMarked };
+    },
+    onSuccess: ({ row, letterMarked }) => {
+      saved.current = true;
+      setApplications((rows) => [row, ...rows.filter((item) => item.id !== row.id)]);
+      setSavedPositions((rows) => rows.filter((item) => item.id !== offer.id));
+      void qc.invalidateQueries({ queryKey: qk.savedJobPositions });
+      void qc.invalidateQueries({ queryKey: qk.jobApplications });
+      void qc.invalidateQueries({ queryKey: qk.jobApplicationEvents });
+      // The saved row is gone, so its letters lost their link (the database sets it to null).
+      void qc.invalidateQueries({ queryKey: qk.coverLetters });
+      if (letterMarked) toast.ok(t.applySaved);
+      else toast.err(t.applyPartial);
+      onSaved();
+      onClose();
+    },
+  });
+
+  const options = [
+    ...libraryLetters.map((item) => ({
+      value: `letter:${item.id}`,
+      label: t.libraryLetter(item.title, letterStrings[lang].languageBadge[item.language], formatOfferDate(item.updated_at, lang)),
+    })),
+    { value: "drive", label: t.letterDrive },
+    ...(hasStoredLetter ? [{ value: "stored", label: t.letterStored }] : []),
+    { value: "none", label: t.letterNone },
+  ];
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
+      <DialogContent
+        className="max-w-lg"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          // The row is gone after a save; the list moves focus to the next offer instead of the lost button.
+          if (!saved.current && opener?.isConnected) opener.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{t.applyTitle}</DialogTitle>
+          <DialogDescription className="break-words">{t.applyDescription(offer.title, offer.company)}</DialogDescription>
+        </DialogHeader>
+        <form
+          noValidate
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setAttempted(true);
+            if (dateInvalid || linkInvalid || save.isPending) return;
+            save.mutate();
+          }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor={`${ids}-date`}>{t.applyDate}</Label>
+            <Input
+              id={`${ids}-date`}
+              type="date"
+              required
+              max={today}
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+              aria-invalid={attempted && dateInvalid}
+              aria-describedby={attempted && dateInvalid ? `${ids}-date-error` : undefined}
+              className="text-base md:text-[13px]"
+            />
+            {attempted && dateInvalid && <p id={`${ids}-date-error`} className="text-xs text-destructive">{t.dateInvalid}</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`${ids}-letter`}>{t.applyLetter}</Label>
+            <SimpleSelect
+              // Remount when the letters arrive: the closed select does not show a label for an option added later.
+              key={`letters-${libraryLetters.length}`}
+              id={`${ids}-letter`}
+              value={letter}
+              onValueChange={setPicked}
+              options={options}
+              className="text-base md:text-[13px]"
+            />
+          </div>
+          {letter === "drive" && (
+            <div className="space-y-1.5">
+              <Label htmlFor={`${ids}-link`}>{t.driveLink}</Label>
+              <Input
+                id={`${ids}-link`}
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                placeholder="https://docs.google.com/document/d/…"
+                value={link}
+                onChange={(event) => {
+                  setLink(event.target.value);
+                  // Typing a link is a choice: a letter list that arrives later must not switch it away.
+                  if (picked === null) setPicked("drive");
+                }}
+                aria-invalid={attempted && linkInvalid}
+                aria-describedby={attempted && linkInvalid ? `${ids}-link-error` : undefined}
+                className="text-base md:text-[13px]"
+              />
+              {attempted && linkInvalid && <p id={`${ids}-link-error`} className="text-xs text-destructive">{t.driveLinkInvalid}</p>}
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label htmlFor={`${ids}-note`}>{t.applyNote}</Label>
+            <Textarea
+              id={`${ids}-note`}
+              rows={3}
+              maxLength={2000}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              className="text-base md:text-sm"
+            />
+          </div>
+          {save.isError && <p role="alert" className="text-sm text-destructive">{t.applyFailed}</p>}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={save.isPending}>{t.cancel}</Button>
+            <Button type="submit" disabled={save.isPending}>{save.isPending ? t.saving : t.save}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

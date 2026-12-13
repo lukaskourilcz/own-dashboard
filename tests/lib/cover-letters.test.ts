@@ -1,0 +1,232 @@
+import { describe, expect, it } from "vitest";
+import {
+  countWords,
+  distinctiveWord,
+  fillPlaceholders,
+  guessLetterLanguage,
+  joinParagraphs,
+  knownCompanies,
+  letterTitle,
+  lettersForOffer,
+  matchesSearch,
+  otherCompanyMentions,
+  paragraphGroups,
+  parseTags,
+  pluralWord,
+  splitParagraphs,
+  storedLetters,
+  templatize,
+  unfilledPlaceholders,
+  validateLetterForm,
+  wordOverlap,
+  type CoverLetter,
+  type LetterSource,
+} from "@/lib/cover-letters";
+
+// Synthetic companies and letters only.
+const letter = (fields: Partial<CoverLetter> & Pick<CoverLetter, "id">): CoverLetter => ({
+  title: "Letter", company: "", role: "", language: "en", body: "Text", saved_position_id: null, sent_on: null, tags: [],
+  created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", ...fields,
+});
+
+describe("splitParagraphs", () => {
+  it("splits at blank lines, with Windows line ends, several blank lines and spaces on them", () => {
+    expect(splitParagraphs("Hello,\r\n\r\nFirst one.\r\n\r\n\r\nSecond one.\n  \nThanks")).toEqual(["Hello,", "First one.", "Second one.", "Thanks"]);
+    expect(splitParagraphs("  \n\n  ")).toEqual([]);
+  });
+
+  it("keeps the lines of a paragraph together", () => {
+    expect(splitParagraphs("Best regards,\nPreview Person\n\nPS. Thanks")).toEqual(["Best regards,\nPreview Person", "PS. Thanks"]);
+  });
+
+  it("splits a letter written with single line breaks at every line", () => {
+    const body = Array.from({ length: 11 }, (_, index) => `Line ${index + 1} of a synthetic letter.`).join("\n");
+    expect(splitParagraphs(body)).toHaveLength(11);
+    // Two blank-line paragraphs, but many lines: still split at the lines.
+    expect(splitParagraphs(`One\nTwo\nThree\n\nFour\nFive\nSix`)).toEqual(["One", "Two", "Three", "Four", "Five", "Six"]);
+    // Three blank-line paragraphs are paragraphs.
+    expect(splitParagraphs("A\nB\n\nC\nD\n\nE\nF")).toEqual(["A\nB", "C\nD", "E\nF"]);
+  });
+
+  it("joins paragraphs back with one blank line", () => {
+    expect(joinParagraphs([" A ", "", "B"])).toBe("A\n\nB");
+  });
+});
+
+describe("placeholders", () => {
+  it("fills all four names, repeated, and leaves unknown ones and empty values alone", () => {
+    const text = "{company} and {firma}, {role} / {pozice}, {company} again, {team}";
+    expect(fillPlaceholders(text, { company: "Example Studio", role: "Frontend Engineer" }))
+      .toBe("Example Studio and Example Studio, Frontend Engineer / Frontend Engineer, Example Studio again, {team}");
+    expect(fillPlaceholders(text, { company: " ", role: "Dev" })).toBe("{company} and {firma}, Dev / Dev, {company} again, {team}");
+    expect(fillPlaceholders("{Firma}", { company: "Acme", role: "" })).toBe("Acme");
+  });
+
+  it("lists the placeholders still in the text once", () => {
+    expect(unfilledPlaceholders("{firma} {firma} {Pozice} {team}")).toEqual(["{firma}", "{pozice}"]);
+    expect(unfilledPlaceholders("No placeholders.")).toEqual([]);
+  });
+});
+
+describe("guessLetterLanguage", () => {
+  it("reads Czech text as Czech", () => {
+    expect(guessLetterLanguage("Dobrý den, rád bych se ucházel o pozici vývojáře ve vaší společnosti. Těším se na odpověď.")).toBe("cs");
+  });
+
+  it("keeps an English letter signed with a Czech name English", () => {
+    const body = `${"I would like to join your team and build accessible products with React and TypeScript. ".repeat(4)}\n\nBest regards,\nAlex Example`;
+    expect(guessLetterLanguage(body)).toBe("en");
+  });
+
+  it("gives null without letters", () => {
+    expect(guessLetterLanguage("123 ...")).toBeNull();
+  });
+});
+
+describe("templatize", () => {
+  it("turns the source company and role into placeholders, whole words only, case and accents ignored", () => {
+    const text = "I want to join Northwind Labs as Frontend Developer. NORTHWIND LABS builds tools. Northwind Labsy is not it.";
+    expect(templatize(text, { company: "Northwind Labs", role: "Frontend Developer" }, "en"))
+      .toBe("I want to join {company} as {role}. {company} builds tools. Northwind Labsy is not it.");
+  });
+
+  it("uses the Czech placeholders for a Czech target and folds accents", () => {
+    expect(templatize("Chci pracovat ve firmě Čítárna jako Vývojář.", { company: "Citarna", role: "vyvojar" }, "cs"))
+      .toBe("Chci pracovat ve firmě {firma} jako {pozice}.");
+  });
+
+  it("leaves declined forms for the other-company check", () => {
+    expect(templatize("Práce v Clipsteru mě baví.", { company: "Clipster", role: "" }, "cs")).toBe("Práce v Clipsteru mě baví.");
+  });
+
+  it("replaces a company named with a common word only where it is written as a name", () => {
+    expect(templatize("I make fast apps and want to join Make.", { company: "Make", role: "" }, "en")).toBe("I make fast apps and want to join {company}.");
+    // A brand written in lower case is still its name.
+    expect(templatize("At iQuest and n8n I built tools.", { company: "iQuest", role: "" }, "en")).toBe("At {company} and n8n I built tools.");
+  });
+
+  it("then fills from the target", () => {
+    const added = fillPlaceholders(templatize("Dear Atlas Retail team", { company: "Atlas Retail", role: "" }, "en"), { company: "Example Studio", role: "" });
+    expect(added).toBe("Dear Example Studio team");
+  });
+});
+
+describe("otherCompanyMentions", () => {
+  it("finds another company by its distinctive word, also in a declined form, and ignores the target", () => {
+    const paragraphs = ["Dear Example Studio team,", "At Northwindu I learned a lot.", "Pine Systems uses design systems."];
+    const hits = otherCompanyMentions(paragraphs, ["Northwind Labs", "Example Studio", "Pine Systems", "Atlas Retail"], "Example Studio");
+    expect(hits).toEqual([{ name: "Northwind Labs", paragraph: 2 }, { name: "Pine Systems", paragraph: 3 }]);
+  });
+
+  it("does not flag a generic word alone", () => {
+    expect(distinctiveWord("Harbor Analytics")).toBe("harbor");
+    expect(distinctiveWord("Pine Systems")).toBe("pine");
+    expect(distinctiveWord("Labs Studio")).toBeNull();
+    expect(distinctiveWord("AB s.r.o.")).toBeNull();
+    expect(otherCompanyMentions(["Our analytics work"], ["Harbor Analytics"], "")).toEqual([]);
+  });
+
+  it("does not flag ordinary words that some company names are made of", () => {
+    expect(distinctiveWord("Gen Digital")).toBeNull();
+    expect(distinctiveWord("Software Mind")).toBeNull();
+    expect(distinctiveWord("Alma Career")).toBe("alma");
+    const paragraphs = ["I enjoy building digital products.", "That mindset helps me.", "My career started in an agency."];
+    expect(otherCompanyMentions(paragraphs, ["Gen Digital", "Software Mind", "Alma Career"], "Example Studio")).toEqual([]);
+  });
+
+  it("matches the whole word with a Czech case ending, not the start of a longer word", () => {
+    const hits = (text: string) => otherCompanyMentions([text], ["Northwind Labs", "Pine Systems"], "Example Studio").length;
+    expect(["Northwind", "v Northwindu", "s Northwindem", "o Northwindě", "Northwindovi", "Pine"].map(hits)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(hits("Pineapple and pinecones, a northwindish breeze.")).toBe(0);
+  });
+});
+
+describe("search and words", () => {
+  it("matches every word across fields, case and accents ignored", () => {
+    expect(matchesSearch("nabidka REACT", ["Nabídka", "react developer"])).toBe(true);
+    expect(matchesSearch("vue", ["Nabídka", "react developer"])).toBe(false);
+    expect(matchesSearch("  ", [])).toBe(true);
+  });
+
+  it("counts words and shared role words", () => {
+    expect(countWords(" one two\n\nthree ")).toBe(3);
+    expect(wordOverlap("Senior Frontend Engineer", "Frontend Developer")).toBe(1);
+    expect(wordOverlap("AI Engineer", "QA")).toBe(0);
+  });
+
+  it("titles a letter company · role", () => {
+    expect(letterTitle(" Example Studio ", "Frontend Engineer")).toBe("Example Studio · Frontend Engineer");
+    expect(letterTitle("", "Frontend Engineer")).toBe("Frontend Engineer");
+  });
+
+  it("uses Czech plural forms", () => {
+    const forms = { one: "dopis", few: "dopisy", other: "dopisů" };
+    expect([1, 2, 4, 5, 21].map((count) => pluralWord(count, "cs", forms))).toEqual(["dopis", "dopisy", "dopisy", "dopisů", "dopisů"]);
+    expect([1, 2].map((count) => pluralWord(count, "en", { one: "letter", other: "letters" }))).toEqual(["letter", "letters"]);
+  });
+});
+
+describe("paragraphGroups", () => {
+  const source = (key: string, role: string, date: string, body: string, language: "en" | "cs" = "en"): LetterSource => ({
+    key, kind: "letter", title: `X · ${role}`, company: "X", role, date, language, body,
+  });
+
+  it("puts letters for a similar role first, then the newest, in the target language only", () => {
+    const groups = paragraphGroups([
+      source("a", "Backend Engineer", "2026-12-10", "A1\n\nA2\n\nA3"),
+      source("b", "Frontend Engineer", "2026-11-01", "B1\n\nB2\n\nB3"),
+      source("c", "Data Analyst", "2026-12-12", "C1\n\nC2\n\nC3"),
+      source("d", "Frontend Engineer", "2026-12-01", "D1\n\nD2\n\nD3", "cs"),
+    ], "en", "Senior Frontend Engineer");
+    expect(groups.map((group) => group.key)).toEqual(["b", "a", "c"]);
+  });
+
+  it("lists a paragraph shared by letters once, with how many letters have it, and keeps it for Use whole letter", () => {
+    const groups = paragraphGroups([
+      source("a", "Frontend", "2026-12-10", "Hello,\n\nShared  paragraph.\n\nA only"),
+      source("b", "Frontend", "2026-12-01", "Hi,\n\nshared paragraph.\n\nB only"),
+    ], "en", "Frontend");
+    expect(groups[0].paragraphs.map((paragraph) => [paragraph.text, paragraph.count])).toEqual([["Hello,", 1], ["Shared  paragraph.", 2], ["A only", 1]]);
+    expect(groups[1].paragraphs.map((paragraph) => paragraph.text)).toEqual(["Hi,", "B only"]);
+    expect(groups[1].all.map((paragraph) => paragraph.number)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("stored letters and offer letters", () => {
+  it("lists application and offer texts newest first with a guessed language", () => {
+    const stored = storedLetters(
+      [{ id: "app-1", title: "Frontend Engineer", company: "Northwind Labs", cover_letter: "Dobrý den, rád bych se přihlásil na pozici vývojáře.", applied_on: "2026-11-18" },
+        { id: "app-2", title: "Empty", company: "Atlas Retail", cover_letter: "  ", applied_on: "2026-12-01" }],
+      [{ id: "offer-1", title: "React Engineer", company: "Quiet Forest", cover_letter: "Hello Quiet Forest team.", saved_at: "2026-12-10T08:00:00Z" }],
+      "en",
+    );
+    expect(stored.map((item) => [item.key, item.language, item.sentOn])).toEqual([["offer:offer-1", "en", null], ["application:app-1", "cs", "2026-11-18"]]);
+  });
+
+  it("offers the letters written for the offer first, then the same company, each once", () => {
+    const letters = [
+      letter({ id: "1", company: "Example Studio s.r.o.", updated_at: "2026-12-10T00:00:00Z" }),
+      letter({ id: "2", company: "Other", saved_position_id: "offer", updated_at: "2026-12-01T00:00:00Z" }),
+      letter({ id: "3", company: "Unrelated", updated_at: "2026-12-12T00:00:00Z" }),
+    ];
+    expect(lettersForOffer([...letters, letters[1]], { id: "offer", company: "Example Studio" }).map((item) => item.id)).toEqual(["2", "1"]);
+  });
+
+  it("collects every known company once", () => {
+    expect(knownCompanies([{ company: "A" }], [{ company: "B" }, { company: null }], [{ company: "A" }, { company: " C " }])).toEqual(["A", "B", "C"]);
+  });
+});
+
+describe("the add and edit form", () => {
+  it("parses comma separated tags once each", () => {
+    expect(parseTags(" frontend, React ,, react, fullstack ")).toEqual(["frontend", "React", "fullstack"]);
+  });
+
+  it("asks for a title and a text, refuses a future date, long text and too many tags", () => {
+    const form = { title: " ", company: "", role: "", body: " \n ", sentOn: "2026-12-14", tags: Array.from({ length: 21 }, (_, index) => `t${index}`).join(",") };
+    expect(validateLetterForm(form, "2026-12-13")).toEqual({ title: "missing", body: "missing", sentOn: "future", tags: "many" });
+    expect(validateLetterForm({ ...form, title: "x".repeat(201), body: "y".repeat(20001), sentOn: "2026-12-13", tags: "" }, "2026-12-13"))
+      .toEqual({ title: "long", body: "long" });
+    expect(validateLetterForm({ title: "Example Studio · Frontend", company: "Example Studio", role: "Frontend", body: "Text", sentOn: "", tags: "a" }, "2026-12-13")).toEqual({});
+  });
+});

@@ -16,12 +16,19 @@ describe("Home execution queues", () => {
     const rows = [position("a", { url: "https://www.jobs.example/a/?utm_source=ig" }), position("b", { listing_id: "listing" }), position("c")];
     expect(homeApplications(rows, [application({ url: "https://jobs.example/a", status: "rejected" }), application({ listing_id: "listing" })]).map(x => x.id)).toEqual(["c"]);
   });
-  it("puts prepared applications first, deduplicates aliases, and caps at five", () => {
-    const rows = [position("draft", { saved_at: "2026-11-11" }), position("ready", { readiness: "ready" }), position("copy", { url: "https://jobs.example/ready?ref=saved" }), ...Array.from({ length: 6 }, (_, i) => position(String(i)))];
-    const result = homeApplications(rows, []);
-    expect(result[0].id).toBe("ready");
-    expect(result.map(x => x.id)).not.toContain("copy");
-    expect(result).toHaveLength(5);
+  it("follows Dev jobs order: best chance first, unscored last, newest first among equals, aliases once, five at most", () => {
+    const rows = [
+      position("unscored-new", { saved_at: "2026-11-12" }),
+      position("notes-74", { notes: "74% match. Strong React overlap." }),
+      position("column-88", { match_score: 88 }),
+      position("copy", { url: "https://jobs.example/column-88?ref=saved", match_score: 60 }),
+      position("dismissed", { match_score: 99, dismissed_at: "2026-11-11T08:00:00Z" }),
+      ...Array.from({ length: 4 }, (_, i) => position(`old-${i}`)),
+    ];
+    expect(homeApplications(rows, []).map((x) => x.id)).toEqual(["column-88", "notes-74", "unscored-new", "old-0", "old-1"]);
+  });
+  it("never shows a dismissed offer, even the best one", () => {
+    expect(homeApplications([position("best", { match_score: 95, dismissed_at: "2026-11-11T08:00:00Z" }), position("next", { match_score: 40 })], []).map((x) => x.id)).toEqual(["next"]);
   });
   it("does not expose unsafe or empty application destinations", () => {
     expect(homeApplications([position("a", { url: "javascript:alert(1)" }), position("b", { url: "" })], [])).toEqual([]);

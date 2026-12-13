@@ -58,16 +58,26 @@ export const setDatabaseTime = (db: PGlite, instant: Date | string) =>
 
 export const MIGRATION_FILES = readdirSync('supabase/migrations').filter((file) => file.endsWith('.sql')).sort();
 
-/** Baseline, the single owner, then every migration in filename order. Returns the open database. */
-export async function createMigratedDatabase(options: { owner: string; email?: string; instant: Date | string }): Promise<PGlite> {
+/** Run one file of `supabase/migrations` on an open database, naming the file when it fails. */
+export async function applyMigration(db: PGlite, file: string): Promise<void> {
+  try { await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8')); }
+  catch (error) { throw new Error(`migration ${file} failed: ${error instanceof Error ? error.message : String(error)}`); }
+}
+
+/**
+ * Baseline, the single owner, then every migration in filename order. Returns the open database. With `before`,
+ * it stops ahead of that file, so a test can insert rows the way production holds them and then apply the file
+ * itself with `applyMigration`.
+ */
+export async function createMigratedDatabase(options: { owner: string; email?: string; instant: Date | string; before?: string }): Promise<PGlite> {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(SUPABASE_STANDINS);
   await setDatabaseTime(db, options.instant);
   await db.query('insert into auth.users(id,email) values($1,$2)', [options.owner, options.email ?? 'owner@example.test']);
   await db.exec(readFileSync('supabase/schema.sql', 'utf8'));
   for (const file of MIGRATION_FILES) {
-    try { await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8')); }
-    catch (error) { throw new Error(`migration ${file} failed: ${error instanceof Error ? error.message : String(error)}`); }
+    if (options.before && file >= options.before) break;
+    await applyMigration(db, file);
   }
   return db;
 }

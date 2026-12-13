@@ -1,31 +1,19 @@
 "use client";
 
-import { StatusBadge } from "@/components/ui/status-badge";
-import { companyMonogram } from "@/lib/jobs/monogram";
-import { CareerDocuments } from "@/components/panels/career-documents";
-import { letterKind } from "@/lib/jobs/documents";
-import { CareerResponseMetrics, CareerStageFilter, STAGE_DOT, type StageFilter } from "@/components/panels/career-stage-filter";
-import { Fragment, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
 import {
   AlertTriangle,
   BriefcaseBusiness,
   Bookmark,
   Check,
   ExternalLink,
-  Files,
-  FileText,
-  History,
-  Pencil,
-  Plus,
   RefreshCw,
   Search,
-  Send,
   Star,
   Target,
   Trash2,
-  ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -33,41 +21,23 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirmation } from "@/components/ui/confirmation-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-  SimpleSelect,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
+import { SimpleSelect } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/client";
 import { qk } from "@/lib/queries/keys";
+import type { EntityStatus } from "@/lib/queries/entities";
 import { useDateLocale, useDict, useLang } from "@/lib/i18n";
-import { useCvLinks } from "@/lib/use-prefs";
+import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import { jobSourceLabel } from "@/lib/jobs/meta";
 import { JobSources } from "@/components/panels/job-sources";
 import { compareByFit, matchListing, type JobMatch } from "@/lib/jobs/match";
-import { applicationStats } from "@/lib/jobs/stats";
-import { BUILTIN_TEMPLATES, fillTemplate } from "@/lib/jobs/template";
+import { dismissedOffers, unansweredOffers } from "@/lib/jobs/offers";
 import type {
-  CoverLetterTemplate,
   JobApplication,
   JobApplicationEvent,
-  JobApplicationStatus,
   JobListing,
   JobRole,
   JobScrapeRun,
@@ -79,15 +49,22 @@ import type {
 import { cn } from "@/lib/utils";
 
 import { isCareerRelevant, isPrague, careerSeniority } from "@/lib/jobs/filter";
-import { CareerResearchWorkspace, CareerLetterReview } from "./career-research-workspace";
-import { appliedPositionMatcher, careerPositionKey } from "@/lib/jobs/research";
-import { CareerBoard } from "./career-board";
+import { CareerResearchWorkspace, JobBoardLinks } from "./career-research-workspace";
+import { careerPositionKey } from "@/lib/jobs/research";
 import { CareerCompanies } from "./career-companies";
-import { CareerProgressDialog } from "./career-progress-dialog";
-import { isGoogleLetterUrl, isPositionReady, readinessLabel, progressEventLabel } from "@/lib/jobs/pipeline";
-import { CareerLetterHelper } from "./career-letter-helper";
+import { OfferList } from "@/components/career/offer-list";
+import { SentApplications } from "@/components/career/sent-applications";
+import {
+  AddOfferView,
+  DevJobsMore,
+  DismissedOffersView,
+  FindOffersTabs,
+  MoreViewFrame,
+  type FindTab,
+  type MoreView,
+} from "@/components/career/dev-jobs-more";
 import type { Availability } from "@/lib/jobs/availability";
-import type { LetterLanguage } from "@/lib/jobs/letter-helper";
+import type { LetterIntent } from "@/components/panels/cover-letters-panel";
 
 // Fit-level → badge tone. Warmer/greener = stronger match.
 const FIT_TONE: Record<JobMatch["level"], string> = {
@@ -101,18 +78,10 @@ const FIT_TONE: Record<JobMatch["level"], string> = {
 // A listing counts as a "strong fit" (for the quick filter) at this score.
 const STRONG_FIT_MIN = 50;
 
-const STATUSES: JobApplicationStatus[] = [
-  "applied",
-  "interviewing",
-  "offer",
-  "rejected",
-  "withdrawn",
-];
-
 type Props = {
-  /** True after an explicit private Career data load in this page session. */
+  /** True after the job boards data loaded in this page session. */
   activated: boolean;
-  /** Fetch Career's on-demand data and mark it active. */
+  /** Fetch the job boards data (on demand) and mark it active. */
   onActivate: () => Promise<void>;
   isPreview?: boolean;
   listings: JobListing[];
@@ -120,21 +89,23 @@ type Props = {
   setUserStates: Updater<JobUserState[]>;
   savedPositions: SavedJobPosition[];
   setSavedPositions: Updater<SavedJobPosition[]>;
+  /** Whether the saved offers and the applications hold real rows yet (they load with the route). */
+  careerStatus: EntityStatus;
   applications: JobApplication[];
   setApplications: Updater<JobApplication[]>;
+  /** The on-demand history store; the preview's fixture history feeds the Update dialog. */
   events: JobApplicationEvent[];
-  setEvents: Updater<JobApplicationEvent[]>;
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
   lastRun: JobScrapeRun | null;
   userId: string;
+  /** Open Cover letters: the composer for an offer, or one letter. */
+  onOpenLetters: (intent: LetterIntent) => void;
 };
 
-/** Today's date as the YYYY-MM-DD value a date input expects. */
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
+/**
+ * Dev jobs (owner request, 13 December 2026): the offers not applied for yet, best chance first, then the sent
+ * applications, then More. Job boards, research and companies open from More in place of the lists. Letters live
+ * in their own Cover letters section; each offer row opens it.
+ */
 export function JobsPanel({
   activated,
   onActivate,
@@ -144,77 +115,54 @@ export function JobsPanel({
   setUserStates,
   savedPositions,
   setSavedPositions,
+  careerStatus,
   applications,
   setApplications,
   events,
-  setEvents,
-  templates,
-  setTemplates,
   lastRun,
   userId,
+  onOpenLetters,
 }: Props) {
-  const t = useDict();
-  const { cs: cvCs, en: cvEn } = useCvLinks();
+  const tj = useDict().jobs;
   const { lang } = useLang();
-  const [view, setView] = useState<
-    "research" | "open" | "saved" | "ready" | "applied" | "letters" | "companies"
-  >("research");
-  const relevantListings = useMemo(
-    () => listings.filter(isCareerRelevant),
-    [listings],
-  );
+  const t = devJobs[lang];
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [view, setView] = useState<MoreView | null>(null);
+  const [returnTo, setReturnTo] = useState<MoreView | null>(null);
+  const [findTab, setFindTab] = useState<FindTab>("research");
+  const [checking, setChecking] = useState(false);
+  const [activationFailed, setActivationFailed] = useState(false);
+  const relevantListings = useMemo(() => listings.filter(isCareerRelevant), [listings]);
+  const offers = useMemo(() => unansweredOffers(savedPositions, applications), [savedPositions, applications]);
+  const dismissed = useMemo(() => dismissedOffers(savedPositions, applications), [savedPositions, applications]);
 
-  // Listings the user already applied to, by listing id and by URL (manual
-  // logs may match a scraped offer only by its link).
+  // Listings the owner already applied to, by listing id and by URL (a manual
+  // log may match a scraped offer only by its link).
   const appliedListingIds = useMemo(
-    () =>
-      new Set(
-        applications.map((a) => a.listing_id).filter((x): x is string => !!x),
-      ),
+    () => new Set(applications.map((a) => a.listing_id).filter((x): x is string => !!x)),
     [applications],
   );
   const appliedUrls = useMemo(
-    () =>
-      new Set(applications.filter(a => !!a.url).map(a => careerPositionKey(a.url))),
+    () => new Set(applications.filter((a) => !!a.url).map((a) => careerPositionKey(a.url))),
     [applications],
   );
 
-  // Saved positions and applications are the owner's history. Discovery is
-  // Prague-first: Prague offices, then fully remote roles open to Czechia.
-  // The Oslo saved positions were removed on 2026-12-02 at the owner's request.
-  // A saved position that already has an application (same link, or same
-  // company and title) belongs only in Sent applications.
-  const visibleSaved = useMemo(
-    () => {
-      const isApplied = appliedPositionMatcher(applications);
-      return savedPositions.filter((row) => !isApplied(row));
-    },
-    [savedPositions, applications],
-  );
-  const visibleApplications = applications;
-
-  const [applyFor, setApplyFor] = useState<JobListing | null>(null);
-  const [savedFor, setSavedFor] = useState<SavedJobPosition | null>(null);
-  const [applyOpen, setApplyOpen] = useState(false);
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [checking, setChecking] = useState(false);
-  const [activationFailed, setActivationFailed] = useState(false);
   async function loadCareer() {
     setActivationFailed(false);
     try { await onActivate(); } catch { setActivationFailed(true); }
   }
 
-  // Explicit feed refresh, separate from opening a private draft or workflow.
-  // The rate limit is unchanged; nothing refreshes on a timer or focus.
+  // Explicit feed refresh under Find offers, Job boards. The rate limit is
+  // unchanged; nothing refreshes on a timer or focus.
   async function checkOffers() {
     setChecking(true);
     try {
       if (!isPreview) {
         const response = await fetch("/api/jobs/refresh", { method: "POST" }).catch(() => null);
-        if (response?.status === 429) toast.err(t.jobs.refreshRateLimited);
-        else if (!response?.ok) toast.err(t.jobs.refreshErr);
-        else toast.ok(t.jobs.refreshOk);
+        if (response?.status === 429) toast.err(tj.refreshRateLimited);
+        else if (!response?.ok) toast.err(tj.refreshErr);
+        else toast.ok(tj.refreshOk);
       }
       await onActivate();
       await Promise.all([
@@ -223,185 +171,118 @@ export function JobsPanel({
       ]);
     } catch {
       setActivationFailed(true);
-      toast.err(t.jobs.refreshErr);
+      toast.err(tj.refreshErr);
     } finally {
       setChecking(false);
     }
   }
 
+  function retryLists() {
+    void qc.refetchQueries({ queryKey: qk.savedJobPositions });
+    void qc.refetchQueries({ queryKey: qk.jobApplications });
+  }
+
+  function openView(next: MoreView) {
+    setView(next);
+    if (!activated && next === "find" && findTab === "boards") void loadCareer();
+  }
+
+  function changeFindTab(next: FindTab) {
+    setFindTab(next);
+    if (next === "boards" && !activated) void loadCareer();
+  }
+
+  const onDemand = (content: React.ReactNode) =>
+    activated ? content : (
+      <Card className="px-4 py-5 sm:px-[18px]">
+        <p role={activationFailed ? "alert" : "status"} className="text-sm">
+          {activationFailed ? t.boardsFailed : t.boardsLoading}
+        </p>
+        {activationFailed && <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadCareer()}>{t.retry}</Button>}
+      </Card>
+    );
+
+  const titles: Record<MoreView, string> = {
+    add: t.addTitle,
+    dismissed: t.dismissedTitle,
+    find: t.findTitle,
+  };
 
   return (
     <div className="min-w-0">
-      <PageHeader
-        title={t.jobs.title}
-        description={t.jobs.description}
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            {(cvCs || cvEn) && (
-              <div className="flex items-center">
-                {cvCs && (
-                  <Tooltip content={t.jobs.cvCzech}>
-                    <Button
-                      asChild
-                      variant="ghost"
-                      size="icon-sm"
-                      className="text-base text-foreground-muted"
-                    >
-                      <a
-                        href={cvCs}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={t.jobs.cvCzech}
-                      >
-                        <span aria-hidden>🇨🇿</span>
-                      </a>
-                    </Button>
-                  </Tooltip>
-                )}
-                {cvEn && (
-                  <Tooltip content={t.jobs.cvEnglish}>
-                    <Button
-                      asChild
-                      variant="ghost"
-                      size="icon-sm"
-                      className="text-base text-foreground-muted"
-                    >
-                      <a
-                        href={cvEn}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={t.jobs.cvEnglish}
-                      >
-                        <span aria-hidden>🇬🇧</span>
-                      </a>
-                    </Button>
-                  </Tooltip>
-                )}
-              </div>
-            )}
-            {([
-              { key: "pipeline", label: lang === "cs" ? "Od nabídky k odeslané přihlášce" : "From offer to sent application", views: ["research", "open", "saved", "ready", "applied"] },
-              { key: "library", label: lang === "cs" ? "Dokumenty a odkazy" : "Documents and links", views: ["letters", "companies"] },
-            ] as const).map((group) => (
-              <div key={group.key} role="group" aria-label={group.label} className="flex max-w-full flex-wrap items-center rounded-md border border-border bg-surface p-0.5">
-                {group.views.map((v, index) => (
-                  <Fragment key={v}>
-                    {group.key === "pipeline" && index > 0 && <ChevronRight aria-hidden className="hidden h-3.5 w-3.5 shrink-0 text-foreground-subtle sm:block" />}
-
-                  <button
-                    type="button"
-                    onClick={() => { setView(v); if (v !== "research" && !activated) void loadCareer(); }}
-                    className={cn(
-                      "min-h-11 rounded px-3 py-1.5 text-sm font-medium transition-colors focus-ring",
-                      view === v
-                        ? "bg-accent text-foreground"
-                        : "text-foreground-muted hover:text-foreground",
-                    )}
-                  >
-                    {v === "research"
-                      ? lang === "cs" ? "Prověřené role" : "Researched roles"
-                      : v === "open"
-                      ? t.jobs.openTab
-                      : v === "saved"
-                        ? t.jobs.savedTab
-                      : v === "ready"
-                        ? lang === "cs" ? "Přihlášky k odeslání" : "Applications to send"
-                      : v === "applied"
-                        ? t.jobs.appliedTab
-                        : v === "letters"
-                          ? lang === "cs"
-                            ? "Dokumenty"
-                            : "Documents"
-                          : lang === "cs"
-                            ? "Kariérní odkazy"
-                            : "Career links"}
-                    {(v === "saved" || v === "ready" || v === "applied") && (
-                      <span className="ml-2 text-sm text-foreground-muted">
-                        {!activated && !isPreview ? "—" : v === "applied" ? visibleApplications.length : visibleSaved.filter(row => v === "ready" ? isPositionReady(row) : !isPositionReady(row)).length}
-                      </span>
-                    )}
-                  </button>
-                  </Fragment>
-                ))}
-              </div>
-            ))}
-            {(view !== "open" || !activated) && <Button variant="outline" className="ml-auto" onClick={() => { setView("open"); void checkOffers(); }} disabled={checking}><RefreshCw className={cn("size-4",checking && "animate-spin")} aria-hidden /><span className="sr-only 2xl:not-sr-only">{checking ? t.jobs.checking : t.jobs.checkOffers}</span></Button>}
-          </div>
-        }
-      />
-
-      {view === "research" ? (
-        <CareerResearchWorkspace activated={activated} onActivate={onActivate} isPreview={isPreview} userId={userId} savedPositions={savedPositions} setSavedPositions={setSavedPositions} applications={applications} onPrepare={position => { setSavedFor(position); setApplyFor(savedToListing(position)); setApplyOpen(true); }} />
-      ) : !activated ? (
-        <Card className="p-5"><p role={activationFailed ? "alert" : "status"} className="mb-3 text-sm">{activationFailed ? lang === "cs" ? "Uložená Kariéra se nepodařila načíst. Zkuste to znovu." : "Could not load saved Career. Please retry." : lang === "cs" ? "Načítám uloženou Kariéru…" : "Loading saved Career…"}</p><Button variant="outline" onClick={() => void loadCareer()}>{lang === "cs" ? "Načíst znovu" : "Retry loading"}</Button></Card>
-      ) : view === "companies" ? (
-        <CareerCompanies userId={userId} isPreview={isPreview} />
-      ) : view === "letters" ? (
-        <><CareerDocuments applications={visibleApplications} savedPositions={visibleSaved} cs={lang === "cs"} /><h2 className="mb-3 text-base font-semibold">{lang === "cs" ? "Rozpracovaný dopis a šablony" : "Draft letter and templates"}</h2><CareerLetterReview /><LetterWorkspace
-          templates={templates}
-          setTemplates={setTemplates}
-          userId={userId}
-          applications={visibleApplications}
-        /></>
-      ) : view === "saved" || view === "ready" ? (
-        <SavedPositionsView
-          key={view}
-          readyOnly={view === "ready"}
-          positions={visibleSaved.filter(row => view === "ready" ? isPositionReady(row) : !isPositionReady(row))}
-          setPositions={setSavedPositions}
-          userId={userId}
-          onPrepare={(position, listing) => {
-            setSavedFor(position);
-            setApplyFor(listing);
-            setApplyOpen(true);
+      <PageHeader title={t.title} description={t.description} />
+      {view ? (
+        <MoreViewFrame
+          title={view === "dismissed" ? `${titles.dismissed} (${dismissed.length})` : titles[view]}
+          onBack={() => {
+            setReturnTo(view);
+            setView(null);
           }}
-        />
-      ) : view === "open" ? (
-        <OpenPositionsView
-          isPreview={isPreview}
-          listings={relevantListings}
-          userStates={userStates}
-          setUserStates={setUserStates}
-          appliedListingIds={appliedListingIds}
-          appliedUrls={appliedUrls}
-          lastRun={lastRun}
-          userId={userId}
-          savedPositions={savedPositions}
-          setSavedPositions={setSavedPositions}
-          checking={checking}
-          onCheck={checkOffers}
-        />
+        >
+          {view === "add" ? (
+            <AddOfferView userId={userId} savedPositions={savedPositions} setSavedPositions={setSavedPositions} />
+          ) : view === "dismissed" ? (
+            <DismissedOffersView offers={dismissed} setSavedPositions={setSavedPositions} />
+          ) : (
+            <FindOffersTabs
+              tab={findTab}
+              onTabChange={changeFindTab}
+              panels={{
+                research: (
+                  <CareerResearchWorkspace
+                    isPreview={isPreview}
+                    userId={userId}
+                    savedPositions={savedPositions}
+                    setSavedPositions={setSavedPositions}
+                    applications={applications}
+                  />
+                ),
+                boards: (
+                  <div className="space-y-4">
+                    {onDemand(
+                      <OpenPositionsView
+                        isPreview={isPreview}
+                        listings={relevantListings}
+                        userStates={userStates}
+                        setUserStates={setUserStates}
+                        appliedListingIds={appliedListingIds}
+                        appliedUrls={appliedUrls}
+                        lastRun={lastRun}
+                        userId={userId}
+                        savedPositions={savedPositions}
+                        setSavedPositions={setSavedPositions}
+                        checking={checking}
+                        onCheck={checkOffers}
+                      />,
+                    )}
+                    <JobBoardLinks />
+                  </div>
+                ),
+                companies: <CareerCompanies userId={userId} isPreview={isPreview} />,
+              }}
+            />
+          )}
+        </MoreViewFrame>
       ) : (
-        <AppliedView
-          applications={visibleApplications}
-          setApplications={setApplications}
-          savedPositions={visibleSaved}
-          events={events}
-          setEvents={setEvents}
-          templates={templates}
-          setTemplates={setTemplates}
-          onPrepare={(position) => {
-            setSavedFor(position);
-            setApplyFor(savedToListing(position));
-            setApplyOpen(true);
-          }}
-          userId={userId}
-        />
+        <div className="space-y-4">
+          <OfferList
+            offers={offers}
+            status={careerStatus}
+            onRetry={retryLists}
+            setSavedPositions={setSavedPositions}
+            setApplications={setApplications}
+            isPreview={isPreview}
+            onOpenLetters={onOpenLetters}
+          />
+          <SentApplications
+            applications={applications}
+            setApplications={setApplications}
+            status={careerStatus}
+            previewEvents={isPreview ? events : undefined}
+          />
+          <DevJobsMore dismissedCount={dismissed.length} onOpen={openView} returnTo={returnTo} />
+        </div>
       )}
-
-      <ApplyDialog
-        open={applyOpen}
-        onOpenChange={setApplyOpen}
-        listing={applyFor}
-        templates={templates}
-        setTemplates={setTemplates}
-        setApplications={setApplications}
-        setEvents={setEvents}
-        userId={userId}
-        savedPosition={savedFor}
-        setSavedPositions={setSavedPositions}
-        onApplied={() => setSavedFor(null)}
-      />
     </div>
   );
 }
@@ -710,6 +591,8 @@ function OpenPositionsView({
             source: listing.source,
             location: listing.location,
             description: listing.description,
+            // No match_score: the board's technology match is a stack overlap, not a chance of getting the role,
+            // so the offer shows No score until the owner or an agent sets one.
             updated_at: new Date().toISOString(),
           },
           { onConflict: "user_id,url" },
@@ -1263,190 +1146,7 @@ function ListingRow({
   );
 }
 
-function savedToListing(position: SavedJobPosition): JobListing {
-  return {
-    id: position.listing_id ?? position.id,
-    source: position.source ?? "manual",
-    external_id: position.id,
-    title: position.title,
-    company: position.company,
-    url: position.url,
-    location: position.location,
-    role: "software",
-    remote: /remote|europe|worldwide/i.test(position.location ?? ""),
-    salary: null,
-    tags: [],
-    seniority: null,
-    description: position.description,
-    posted_at: null,
-    first_seen_at: position.saved_at,
-    last_seen_at: position.updated_at,
-  };
-}
-
-function SavedPositionsView({
-  readyOnly,
-  positions,
-  setPositions,
-  userId,
-  onPrepare,
-}: {
-  readyOnly: boolean;
-  positions: SavedJobPosition[];
-  setPositions: Updater<SavedJobPosition[]>;
-  userId: string;
-  onPrepare: (position: SavedJobPosition, listing: JobListing) => void;
-}) {
-  const t = useDict();
-  const { lang } = useLang();
-  const cs = lang === "cs";
-  const toast = useToast();
-  const locale = useDateLocale();
-  const qc = useQueryClient();
-  const supabase = createClient();
-  const [form, setForm] = useState({ url: "", title: "", company: "", location: "", description: "" });
-  const [showFields, setShowFields] = useState(false);
-  const [search, setSearch] = useState("");
-  const visible = positions.filter(row => `${row.company} ${row.title}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
-
-  function importUrl(url: string) {
-    setShowFields(true);
-    enrich.mutate(url);
-  }
-
-  const enrich = useMutation({
-    mutationFn: async (url: string) => {
-      const response = await fetch("/api/jobs/enrich", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
-      const result = (await response.json()) as Partial<typeof form> & { error?: string };
-      if (!response.ok) throw new Error(result.error ?? "enrich-failed");
-      return result;
-    },
-    onSuccess: (result) => setForm((current) => ({ ...current, ...result })),
-    onError: () => toast.err(t.jobs.urlImportFailed),
-  });
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const { data, error } = await supabase
-        .from("saved_job_positions")
-        .upsert({
-          user_id: userId,
-          title: form.title.trim(),
-          company: form.company.trim() || null,
-          url: form.url.trim(),
-          source: "manual",
-          location: form.location.trim() || null,
-          description: form.description.trim() || null,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: "user_id,url" })
-        .select()
-        .single();
-      if (error || !data) throw error ?? new Error("no-data");
-      return data as SavedJobPosition;
-    },
-    onSuccess: (position) => {
-      setPositions((current) => [position, ...current.filter((row) => row.id !== position.id)]);
-      setForm({ url: "", title: "", company: "", location: "", description: "" });
-      setShowFields(false);
-      toast.ok(t.jobs.positionSaved);
-      void qc.invalidateQueries({ queryKey: qk.savedJobPositions });
-    },
-    onError: () => toast.err(t.jobs.couldNotSave),
-  });
-
-  const remove = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("saved_job_positions").delete().eq("id", id);
-      if (error) throw error;
-      return id;
-    },
-    onSuccess: (id) => {
-      setPositions((current) => current.filter((position) => position.id !== id));
-      void qc.invalidateQueries({ queryKey: qk.savedJobPositions });
-    },
-    onError: () => toast.err(t.jobs.couldNotDelete),
-  });
-
-  return (
-    <div className="space-y-4">
-      {!readyOnly && <Card className="space-y-3">
-        <div>
-          <h2 className="text-base font-semibold">{t.jobs.saveByUrl}</h2>
-          <p className="mt-1 text-sm text-foreground-muted">{t.jobs.saveByUrlDescription}</p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            type="url"
-            value={form.url}
-            onChange={(event) => setForm((current) => ({ ...current, url: event.target.value }))}
-            onPaste={(event) => {
-              const url = event.clipboardData.getData("text").trim();
-              if (url) queueMicrotask(() => importUrl(url));
-            }}
-            placeholder="https://…"
-            aria-label={t.jobs.link}
-          />
-          <Button type="button" variant="outline" onClick={() => importUrl(form.url)} disabled={!form.url.trim() || enrich.isPending}>
-            {enrich.isPending ? t.jobs.importing : t.jobs.importFromUrl}
-          </Button>
-        </div>
-        {showFields && (
-          <div className="space-y-3 border-t border-border pt-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5"><Label htmlFor="saved-job-title">{t.jobs.position}</Label><Input id="saved-job-title" value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} /></div>
-              <div className="space-y-1.5"><Label htmlFor="saved-job-company">{t.jobs.company}</Label><Input id="saved-job-company" value={form.company} onChange={(event) => setForm((current) => ({ ...current, company: event.target.value }))} /></div>
-            </div>
-            <div className="space-y-1.5"><Label htmlFor="saved-job-location">{cs ? "Lokalita" : "Location"}</Label><Input id="saved-job-location" value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} /></div>
-            <div className="space-y-1.5"><Label htmlFor="saved-job-description">{cs ? "Popis pozice" : "Job description"}</Label><Textarea id="saved-job-description" rows={6} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} /></div>
-            <div className="flex justify-end"><Button type="button" onClick={() => save.mutate()} disabled={!form.url.trim() || !form.title.trim() || save.isPending}><Bookmark className="h-4 w-4" />{t.jobs.savePosition}</Button></div>
-          </div>
-        )}
-      </Card>}
-      <Input value={search} onChange={event=>setSearch(event.target.value)} aria-label={cs?"Hledat přihlášku":"Search applications"} placeholder={cs?"Firma nebo pozice":"Company or position"} className="max-w-sm"/>
-
-      {visible.length === 0 ? (
-        <EmptyState icon={Bookmark} title={t.jobs.noSavedPositions} description={t.jobs.noSavedPositionsDescription} className="py-16" />
-      ) : (
-        <div className="divide-y divide-border rounded-md border border-border bg-surface">
-          {visible.map((position) => (
-            <article key={position.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-start">
-              <span aria-hidden className="hidden size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-inset text-xs font-semibold text-foreground-muted sm:inline-flex">
-                {companyMonogram(position.company ?? position.title)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                  <a href={position.url} target="_blank" rel="noopener noreferrer" className="break-words text-sm font-semibold hover:underline focus-ring rounded-sm">{position.title}</a>
-                  <StatusBadge value={position.readiness ?? "draft"} label={readinessLabel(position.readiness,cs)} tone={position.readiness === "ready" ? "success" : position.readiness === "needs_review" ? "warning" : "neutral"} />
-                  {letterKind(position) === "missing" && <span className="inline-flex min-h-6 items-center rounded-sm border border-dashed border-border px-2 text-xs text-foreground-muted">{cs?"Bez dopisu":"No letter"}</span>}
-                </div>
-                <p className="mt-0.5 text-xs text-foreground-muted">{[position.company, position.location].filter(Boolean).join(" · ")}</p>
-                {position.notes && <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm text-foreground-muted">{position.notes}</p>}
-                <p className="mt-1 text-[11px] text-foreground-subtle">{cs ? "Uloženo" : "Saved"} {formatDistanceToNow(new Date(position.saved_at), { addSuffix: true, locale })}</p>
-              </div>
-              <div className="flex flex-wrap gap-2 lg:shrink-0 lg:justify-end">
-                <Button asChild variant="outline" size="sm"><a href={position.url} target="_blank" rel="noopener noreferrer">{cs?"Inzerát":"Job posting"}<ExternalLink className="h-4 w-4"/></a></Button>
-                {position.cover_letter_url && isGoogleLetterUrl(position.cover_letter_url) && <Button asChild variant="outline" size="sm"><a href={position.cover_letter_url} target="_blank" rel="noopener noreferrer">{cs?"Dopis na Google Drive":"Cover letter on Google Drive"}<ExternalLink className="h-4 w-4"/></a></Button>}
-                <Button variant="ghost" size="sm" onClick={() => remove.mutate(position.id)} aria-label={cs ? "Odebrat uloženou pozici" : "Remove saved position"}><Trash2 className="h-4 w-4" /></Button>
-                <Button size="sm" onClick={() => onPrepare(position, savedToListing(position))}><FileText className="h-4 w-4" />{readyOnly ? (cs?"Zkontrolovat / označit odeslání":"Review / mark as sent") : t.jobs.prepareApplication}</Button>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ========================================================================= *
- * Apply dialog — from a saved position or as a manual log                   *
- * ========================================================================= */
-
-/** Compact fit breakdown shown atop the apply dialog, so the cover letter can
- * lean on the skills that match and consciously address the gaps. */
+/** Compact fit breakdown in the job board details, with the skills that match and the gaps. */
 function ApplyFitSummary({ listing }: { listing: JobListing }) {
   const t = useDict();
   const match = useMemo(() => matchListing(listing), [listing]);
@@ -1483,1294 +1183,6 @@ function ApplyFitSummary({ listing }: { listing: JobListing }) {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function ApplyDialog({
-  open,
-  onOpenChange,
-  listing,
-  templates,
-  setTemplates,
-  setApplications,
-  userId,
-  savedPosition,
-  setSavedPositions,
-  onApplied,
-}: {
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-  listing: JobListing | null;
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
-  setApplications: Updater<JobApplication[]>;
-  setEvents: Updater<JobApplicationEvent[]>;
-  userId: string;
-  savedPosition: SavedJobPosition | null;
-  setSavedPositions: Updater<SavedJobPosition[]>;
-  onApplied: () => void;
-}) {
-  const t = useDict();
-  const cs = useLang().lang === "cs";
-  const [requestId, setRequestId] = useState("");
-  const toast = useToast();
-  const qc = useQueryClient();
-  const supabase = createClient();
-
-  const [form, setForm] = useState({
-    title: "",
-    company: "",
-    url: "",
-    appliedOn: todayIso(),
-    coverLetter: "",
-    coverLetterUrl: "",
-    readiness: "draft",
-    notes: "",
-  });
-  const [formError, setFormError] = useState<string | null>(null);
-  // Reset the form whenever the dialog opens for a (different) job.
-  const [seededFor, setSeededFor] = useState<string | null>(null);
-  const seedKey = listing?.id ?? "manual";
-  if (open && seededFor !== seedKey) {
-    setSeededFor(seedKey);
-    setRequestId(savedPosition?.id ?? crypto.randomUUID());
-    setForm({
-      title: listing?.title ?? "",
-      company: listing?.company ?? "",
-      url: listing?.url ?? "",
-      appliedOn: todayIso(),
-      coverLetter: savedPosition?.cover_letter ?? "",
-      coverLetterUrl: savedPosition?.cover_letter_url ?? "",
-      readiness: savedPosition?.readiness ?? "draft",
-      notes: savedPosition?.notes ?? "",
-    });
-    setFormError(null);
-  }
-  if (!open && seededFor !== null) setSeededFor(null);
-
-  const createMutation = useMutation({
-    mutationFn: async () => {
-      if (!isGoogleLetterUrl(form.coverLetterUrl)) throw new Error("Invalid Google Drive URL");
-      const { data, error } = await supabase.rpc("record_job_application", {
-        p_request_id: requestId, p_saved_id: savedPosition?.id ?? null,
-        p_payload: {
-          title: form.title.trim(), company: form.company.trim(), url: form.url.trim(),
-          listing_id: savedPosition ? savedPosition.listing_id : listing?.id ?? null,
-          source: listing?.source ?? "manual", location: listing?.location ?? null,
-          cover_letter: form.coverLetter,
-          cover_letter_url: form.coverLetterUrl.trim() || null,
-          applied_on: form.appliedOn, notes: form.notes.trim(),
-        },
-      });
-      if (error || !data) throw error ?? new Error("no-data");
-      return { app: data as JobApplication, savedRemoved: !!savedPosition };
-    },
-    onSuccess: ({ app, savedRemoved }) => {
-      setApplications((prev) => [app, ...prev.filter(row => row.id !== app.id)]);
-
-      if (savedPosition && savedRemoved) {
-        setSavedPositions((prev) => prev.filter((position) => position.id !== savedPosition.id));
-        void qc.invalidateQueries({ queryKey: qk.savedJobPositions });
-      }
-      toast.ok(t.jobs.applicationSaved);
-      void qc.invalidateQueries({ queryKey: qk.jobApplications });
-      void qc.invalidateQueries({ queryKey: qk.jobApplicationEvents });
-      onOpenChange(false);
-      onApplied();
-    },
-    onError: () => toast.err(t.jobs.couldNotSave),
-  });
-
-  const saveDraftMutation = useMutation({
-    mutationFn: async () => {
-      if (!savedPosition) return null;
-      if (!isGoogleLetterUrl(form.coverLetterUrl)) throw new Error("Invalid Google Drive URL");
-      const { data, error } = await supabase
-        .from("saved_job_positions")
-        .update({
-          title: form.title.trim(),
-          company: form.company.trim() || null,
-          url: form.url.trim(),
-          cover_letter: form.coverLetter,
-          cover_letter_url: form.coverLetterUrl.trim() || null,
-          readiness: form.readiness,
-          notes: form.notes.trim() || null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", savedPosition.id)
-        .select()
-        .single();
-      if (error || !data) throw error ?? new Error("no-data");
-      return data as SavedJobPosition;
-    },
-    onSuccess: (position) => {
-      if (!position) return;
-      setSavedPositions((current) => current.map((row) => row.id === position.id ? position : row));
-      toast.ok(t.jobs.draftSaved);
-      void qc.invalidateQueries({ queryKey: qk.savedJobPositions });
-    },
-    onError: () => toast.err(t.jobs.couldNotSave),
-  });
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.title.trim()) {
-      setFormError(t.jobs.positionRequired);
-      return;
-    }
-    if (!isGoogleLetterUrl(form.coverLetterUrl)) {
-      setFormError(cs ? "Vložte odkaz na dokument na Google Drive." : "Enter a Google Drive document link.");
-      return;
-    }
-    createMutation.mutate();
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-5xl">
-        <DialogTitle>
-          {listing ? t.jobs.applyTitle : t.jobs.logManualTitle}
-        </DialogTitle>
-        {listing && (
-          <p className="mt-1 truncate text-xs text-foreground-muted">
-            {[listing.title, listing.company].filter(Boolean).join(" — ")} (
-            {jobSourceLabel(listing.source)})
-          </p>
-        )}
-        {listing && <ApplyFitSummary listing={listing} />}
-        <form onSubmit={submit} className="mt-3 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="job-app-title">{t.jobs.position}</Label>
-              <Input
-                id="job-app-title"
-                value={form.title}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, title: e.target.value }))
-                }
-                placeholder={t.jobs.positionPlaceholder}
-                maxLength={200}
-                autoFocus={!listing}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="job-app-company">{t.jobs.company}</Label>
-              <Input
-                id="job-app-company"
-                value={form.company}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, company: e.target.value }))
-                }
-                placeholder={t.jobs.companyPlaceholder}
-                maxLength={200}
-              />
-            </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="job-app-url">{t.jobs.link}</Label>
-              <Input
-                id="job-app-url"
-                type="url"
-                value={form.url}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, url: e.target.value }))
-                }
-                placeholder="https://…"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="job-app-date">{t.jobs.appliedOn}</Label>
-              <Input
-                id="job-app-date"
-                type="date"
-                value={form.appliedOn}
-                max={todayIso()}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, appliedOn: e.target.value }))
-                }
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5"><Label htmlFor="cover-letter-drive">{cs?"Dopis na Google Drive":"Cover letter on Google Drive"}</Label><Input id="cover-letter-drive" type="url" value={form.coverLetterUrl} onChange={event=>setForm(current=>({...current,coverLetterUrl:event.target.value}))} placeholder="https://docs.google.com/document/d/…"/>
-          {form.coverLetterUrl && isGoogleLetterUrl(form.coverLetterUrl) && <a className="inline-flex min-h-11 items-center text-sm underline focus-ring" href={form.coverLetterUrl} target="_blank" rel="noopener noreferrer">{cs?"Otevřít dokument":"Open document"}</a>}</div>
-          {savedPosition && <SimpleSelect value={form.readiness} onValueChange={readiness=>setForm(current=>({...current,readiness}))} aria-label={cs?"Připravenost přihlášky":"Application readiness"} options={["draft","ready","needs_review"].map(value=>({value,label:readinessLabel(value,cs)}))}/>}
-          <p className="text-sm text-foreground-muted">{cs?"Po odeslání přihlášky na webu firmy zde potvrďte datum. Tlačítko níže pouze uloží záznam o odeslání.":"After applying on the employer website, confirm the date here. The button below only records that you sent the application."}</p>
-          <CoverLetterField
-            description={listing?.description ?? undefined}
-            value={form.coverLetter}
-            onChange={(v) => setForm((f) => ({ ...f, coverLetter: v }))}
-            templates={templates}
-            setTemplates={setTemplates}
-            vars={{
-              position: form.title,
-              company: form.company,
-              source: listing ? jobSourceLabel(listing.source) : null,
-            }}
-            userId={userId}
-          />
-
-          <div className="space-y-1.5">
-            <Label htmlFor="job-app-notes">{t.jobs.notes}</Label>
-            <Textarea
-              id="job-app-notes"
-              value={form.notes}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, notes: e.target.value }))
-              }
-              placeholder={t.jobs.notesPlaceholder}
-              rows={2}
-              className="text-xs"
-            />
-          </div>
-
-          {formError && <p className="text-xs text-destructive">{formError}</p>}
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <DialogClose asChild>
-              <Button type="button" variant="ghost" size="sm">
-                {t.jobs.cancel}
-              </Button>
-            </DialogClose>
-            {savedPosition && (
-              <Button type="button" variant="outline" size="sm" onClick={() => saveDraftMutation.mutate()} disabled={saveDraftMutation.isPending}>
-                {saveDraftMutation.isPending ? t.jobs.saving : t.jobs.saveDraft}
-              </Button>
-            )}
-            <Button type="submit" size="sm" disabled={createMutation.isPending}>
-              <Check className="h-3.5 w-3.5" />
-              {createMutation.isPending
-                ? t.jobs.saving
-                : t.jobs.saveApplication}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/**
- * Cover letter textarea + template loader + "save as template". Shared by
- * the apply dialog and the letter editor on existing applications.
- */
-function CoverLetterField({
-  value,
-  onChange,
-  templates,
-  setTemplates,
-  vars,
-  userId,
-  id = "job-cover-letter",
-  description,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
-  vars: {
-    position?: string | null;
-    company?: string | null;
-    source?: string | null;
-  };
-  userId: string;
-  id?: string;
-  description?: string;
-}) {
-  const t = useDict();
-  const { lang } = useLang();
-  const [letterLanguage, setLetterLanguage] = useState<LetterLanguage>(lang);
-  const [draftName, setDraftName] = useState("");
-  const locale = useDateLocale();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const supabase = createClient();
-
-  function loadTemplate(key: string) {
-    if (!key) return;
-    let body: string | null = null;
-    if (key.startsWith("builtin:")) {
-      const tpl = BUILTIN_TEMPLATES.find((b) => `builtin:${b.id}` === key);
-      body = tpl ? tpl.body[letterLanguage] : null;
-    } else {
-      const tpl = templates.find((x) => `tpl:${x.id}` === key);
-      body = tpl?.body ?? null;
-    }
-    if (body == null) return;
-    if (value.trim() && !window.confirm(t.jobs.overwriteLetterConfirm)) return;
-    onChange(
-      fillTemplate(body, {
-        ...vars,
-        date: format(new Date(), "PPP", { locale }),
-      }),
-    );
-  }
-
-  const saveTemplateMutation = useMutation({
-    mutationFn: async (vars2: { name: string; body: string }) => {
-      const { data, error } = await supabase
-        .from("cover_letter_templates")
-        .insert({ user_id: userId, name: vars2.name, body: vars2.body })
-        .select()
-        .single();
-      if (error || !data) throw error ?? new Error("no-data");
-      return data as CoverLetterTemplate;
-    },
-    onSuccess: (tpl) => {
-      setTemplates((prev) => [...prev, tpl]);
-      toast.ok(t.jobs.templateSaved);
-      void qc.invalidateQueries({ queryKey: qk.coverLetterTemplates });
-    },
-    onError: () => toast.err(t.jobs.couldNotSave),
-  });
-
-  function saveAsTemplate() {
-    if (!value.trim()) return;
-    const name =
-      draftName.trim() ||
-      `[${letterLanguage.toUpperCase()}] ${vars.company || (lang === "cs" ? "Firma" : "Company")} · ${vars.position || (lang === "cs" ? "Dopis" : "Letter")} · ${new Date().toISOString().slice(0, 10)}`;
-    saveTemplateMutation.mutate({ name, body: value });
-  }
-
-  return (
-    <div className="space-y-4">
-      <CareerLetterHelper
-        key={description ?? id}
-        position={vars.position ?? ""}
-        company={vars.company ?? ""}
-        description={description}
-        value={value}
-        onChange={onChange}
-        language={letterLanguage}
-        onLanguageChange={setLetterLanguage}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label htmlFor={id}>{t.jobs.coverLetter}</Label>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Select
-            value=""
-            onValueChange={(v) => {
-              if (v) loadTemplate(v);
-            }}
-          >
-            <SelectTrigger
-              className="h-7 w-auto min-w-36 text-[11px]"
-              aria-label={t.jobs.loadTemplate}
-            >
-              <SelectValue placeholder={t.jobs.loadTemplate} />
-            </SelectTrigger>
-            <SelectContent>
-              {templates.length > 0 && (
-                <SelectGroup>
-                  <SelectLabel>{t.jobs.savedTemplatesGroup}</SelectLabel>
-                  {templates.map((tpl) => (
-                    <SelectItem key={tpl.id} value={`tpl:${tpl.id}`}>
-                      {tpl.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              )}
-              <SelectGroup>
-                <SelectLabel>{t.jobs.builtinTemplatesGroup}</SelectLabel>
-                {BUILTIN_TEMPLATES.map((b) => (
-                  <SelectItem key={b.id} value={`builtin:${b.id}`}>
-                    {b.name[lang]}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Input
-            value={draftName}
-            onChange={(e) => setDraftName(e.target.value)}
-            maxLength={150}
-            className="w-full sm:w-52"
-            aria-label={
-              lang === "cs" ? "Název uloženého dopisu" : "Saved letter name"
-            }
-            placeholder={
-              lang === "cs"
-                ? "Název dopisu (volitelné)"
-                : "Letter name (optional)"
-            }
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-11 text-sm"
-            onClick={saveAsTemplate}
-            disabled={!value.trim() || saveTemplateMutation.isPending}
-          >
-            <Plus className="h-3 w-3" />
-            {t.jobs.saveAsTemplate}
-          </Button>
-        </div>
-      </div>
-      <Textarea
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={t.jobs.coverLetterPlaceholder}
-        rows={9}
-        className="text-base leading-relaxed"
-      />
-      <div className="flex flex-wrap gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!value.trim()}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(value);
-              toast.ok(lang === "cs" ? "Dopis zkopírován" : "Letter copied");
-            } catch {
-              toast.err(
-                lang === "cs"
-                  ? "Kopírování selhalo. Vyberte text ručně."
-                  : "Copy failed. Select the text manually.",
-              );
-            }
-          }}
-        >
-          {lang === "cs" ? "Kopírovat dopis" : "Copy letter"}
-        </Button>
-        <span className="self-center text-sm text-foreground-muted">
-          {value.trim().split(/\s+/).filter(Boolean).length}{" "}
-          {lang === "cs" ? "slov" : "words"}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/* ========================================================================= *
- * Applied view — stats, applications with status history, templates        *
- * ========================================================================= */
-
-function AppliedView({
-  applications,
-  setApplications,
-  savedPositions,
-  events,
-  setEvents,
-  templates,
-  setTemplates,
-  onPrepare,
-  userId,
-}: {
-  applications: JobApplication[];
-  setApplications: Updater<JobApplication[]>;
-  savedPositions: SavedJobPosition[];
-  events: JobApplicationEvent[];
-  setEvents: Updater<JobApplicationEvent[]>;
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
-  onPrepare: (position: SavedJobPosition) => void;
-  userId: string;
-}) {
-  const t = useDict();
-  const cs = useLang().lang === "cs";
-  const [search, setSearch] = useState("");
-  const [since, setSince] = useState("");
-  const [layout, setLayout] = useState<"list" | "board">("list");
-  const [responseFilter, setResponseFilter] = useState("all");
-  const [stage, setStage] = useState<StageFilter>("all");
-  const [progressFor, setProgressFor] = useState<JobApplication | null>(null);
-  const cohort = useMemo(()=>applications.filter(row=>(!since || row.applied_on >= since) && `${row.company} ${row.title}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())),[applications,since,search]);
-  const visible = cohort.filter(row=>(stage === "all" || row.status === stage) && (responseFilter === "all" || (responseFilter === "responded" ? !!row.responded_on : !row.responded_on)));
-  // The board's "Saved" column holds positions that have no application yet, so
-  // the applied-date and response filters cannot apply to them; the search box
-  // still does.
-  const visibleSaved = useMemo(()=>savedPositions.filter(row=>`${row.company} ${row.title}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())),[savedPositions,search]);
-  const toast = useToast();
-  const qc = useQueryClient();
-  const supabase = createClient();
-  const confirm = useConfirmation();
-
-  const stats = useMemo(() => applicationStats(cohort), [cohort]);
-  const [letterFor, setLetterFor] = useState<JobApplication | null>(null);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-
-  const statusMutation = useMutation({
-    mutationFn: async (vars: {
-      app: JobApplication;
-      status: JobApplicationStatus;
-    }) => {
-      const { data, error } = await supabase.rpc("update_job_application_progress", {
-        p_id: vars.app.id, p_status: vars.status, p_responded_on: vars.app.responded_on ?? null,
-        p_response_kind: vars.app.response_kind ?? null, p_follow_up_at: vars.app.next_follow_up_at ?? null,
-        p_notes: vars.app.notes ?? "",
-      });
-      if (error || !data) throw error ?? new Error("no-data");
-      return { app: data as JobApplication };
-    },
-    onSuccess: ({ app }) => {
-      setApplications((prev) => prev.map((a) => (a.id === app.id ? app : a)));
-
-      toast.ok(t.jobs.statusUpdated);
-      void qc.invalidateQueries({ queryKey: qk.jobApplications });
-      void qc.invalidateQueries({ queryKey: qk.jobApplicationEvents });
-    },
-    onError: () => toast.err(t.jobs.couldNotSave),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from("job_applications")
-        .delete()
-        .eq("id", id);
-      if (error) throw error;
-    },
-    onMutate: async (id) => {
-      await qc.cancelQueries({ queryKey: qk.jobApplications });
-      const prev = qc.getQueryData<JobApplication[]>(qk.jobApplications);
-      setApplications((old) => old.filter((a) => a.id !== id));
-      setEvents((old) => old.filter((e) => e.application_id !== id));
-      return { prev };
-    },
-    onSuccess: () => toast.ok(t.jobs.applicationDeleted),
-    onError: (_e, _id, ctx) => {
-      if (ctx?.prev) setApplications(ctx.prev);
-      toast.err(t.jobs.couldNotDelete);
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: qk.jobApplications });
-      void qc.invalidateQueries({ queryKey: qk.jobApplicationEvents });
-    },
-  });
-
-  async function removeApplication(app: JobApplication) {
-    if (
-      await confirm({
-        title: t.jobs.deleteApplication,
-        description: t.jobs.deleteApplicationConfirm,
-        confirmLabel: t.common.delete,
-        cancelLabel: t.common.cancel,
-        destructive: true,
-      })
-    )
-      deleteMutation.mutate(app.id);
-  }
-
-  const statusLabel: Record<JobApplicationStatus, string> = {
-    applied: t.jobs.statusApplied,
-    interviewing: t.jobs.statusInterviewing,
-    offer: t.jobs.statusOffer,
-    rejected: t.jobs.statusRejected,
-    withdrawn: t.jobs.statusWithdrawn,
-  };
-
-  return (
-    <div>
-      {/* stage filter, the way an applicant tracker shows its pipeline */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <CareerStageFilter stats={stats} value={stage} onChange={setStage} statuses={STATUSES} statusLabel={statusLabel} cs={cs} />
-        <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label={t.jobs.layoutLabel} className="flex rounded-md border border-border bg-surface p-0.5">
-            {([["list", t.jobs.listView], ["board", t.jobs.boardView]] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setLayout(value)}
-                aria-pressed={layout === value}
-                className={cn(
-                  "min-h-11 rounded px-3 py-1.5 text-sm font-medium transition-colors focus-ring",
-                  layout === value ? "bg-accent text-foreground" : "text-foreground-muted hover:text-foreground",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
-            <Files className="h-3.5 w-3.5" />
-            {t.jobs.manageTemplates}
-          </Button>
-        </div>
-      </div>
-      <div className="mb-3"><CareerResponseMetrics stats={stats} cs={cs} /></div>
-      <div className="mb-2 flex flex-wrap items-end gap-3"><Input value={search} onChange={event=>setSearch(event.target.value)} className="max-w-sm" aria-label={cs?"Hledat odeslané přihlášky":"Search sent applications"} placeholder={cs?"Firma nebo pozice":"Company or position"}/>
-      <div><Label htmlFor="applications-since">{cs?"Odesláno od":"Applied since"}</Label><Input id="applications-since" type="date" value={since} onChange={event=>setSince(event.target.value)}/></div>
-      <SimpleSelect value={responseFilter} onValueChange={setResponseFilter} className="w-auto min-w-44" aria-label={cs?"Filtrovat odpovědi":"Filter responses"} options={[{value:"all",label:cs?"Všechny přihlášky":"All applications"},{value:"responded",label:cs?"S odpovědí":"With response"},{value:"waiting",label:cs?"Bez odpovědi":"Without response"}]}/></div>
-      <p className="mb-4 text-xs text-foreground-muted">{cs?"Čísla vycházejí z vybraného období a hledání. Podíl odpovědí počítá přihlášky se zaznamenanou skutečnou odpovědí; u čerstvých přihlášek může být zatím nižší.":"The numbers use the selected period and search. Response rate counts applications with a recorded substantive response; recent applications have had less time to receive one."}</p>
-      {layout === "board" ? (
-        <CareerBoard
-          applications={visible}
-          savedPositions={visibleSaved}
-          statusLabel={statusLabel}
-          statuses={STATUSES}
-          onStatus={(app, status) => statusMutation.mutate({ app, status })}
-          onProgress={(app) => setProgressFor(app)}
-          onPrepare={onPrepare}
-        />
-      ) : visible.length === 0 ? (
-        <Card className="p-0">
-          <EmptyState
-            icon={Send}
-            title={t.jobs.noApplicationsYet}
-            description={t.jobs.noApplicationsDescription}
-            className="py-16"
-          />
-        </Card>
-      ) : (
-        <Card className="p-0 overflow-hidden">
-          <ul className="divide-y divide-border">
-            {visible.map((app) => (
-              <ApplicationRow
-                key={app.id}
-                app={app}
-                events={events.filter((e) => e.application_id === app.id)}
-                statusLabel={statusLabel}
-                onStatus={(status) => statusMutation.mutate({ app, status })}
-                onProgress={() => setProgressFor(app)}
-                onLetter={() => setLetterFor(app)}
-                onDelete={() => removeApplication(app)}
-              />
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {progressFor && <CareerProgressDialog key={progressFor.id} app={progressFor} onClose={()=>setProgressFor(null)} setApplications={setApplications}/>}
-      <LetterDialog
-        app={letterFor}
-        onClose={() => setLetterFor(null)}
-        templates={templates}
-        setTemplates={setTemplates}
-        setApplications={setApplications}
-        userId={userId}
-      />
-      <TemplatesDialog
-        open={templatesOpen}
-        onOpenChange={setTemplatesOpen}
-        templates={templates}
-        setTemplates={setTemplates}
-        userId={userId}
-      />
-    </div>
-  );
-}
-
-function ApplicationRow({
-  app,
-  events,
-  statusLabel,
-  onStatus,
-  onProgress,
-  onLetter,
-  onDelete,
-}: {
-  app: JobApplication;
-  events: JobApplicationEvent[];
-  statusLabel: Record<JobApplicationStatus, string>;
-  onStatus: (s: JobApplicationStatus) => void;
-  onProgress: () => void;
-  onLetter: () => void;
-  onDelete: () => void;
-}) {
-  const t = useDict();
-  const cs = useLang().lang === "cs";
-  const locale = useDateLocale();
-  const [historyOpen, setHistoryOpen] = useState(false);
-
-  const appliedDate = new Date(`${app.applied_on}T00:00:00`);
-  const subtitle = [app.company, app.source ? jobSourceLabel(app.source) : null]
-    .filter(Boolean)
-    .join(" · ");
-
-  return (
-    <li className="px-4 py-3">
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <span aria-hidden className="mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-inset text-xs font-semibold text-foreground-muted">
-          {companyMonogram(app.company ?? app.title)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            {app.url ? (
-              <a
-                href={app.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="max-w-full truncate text-sm font-medium hover:underline focus-ring rounded-sm"
-                title={app.title}
-              >
-                {app.title}
-              </a>
-            ) : (
-              <span className="truncate text-sm font-medium" title={app.title}>
-                {app.title}
-              </span>
-            )}
-          </div>
-          <p className="mt-0.5 truncate text-xs text-foreground-muted">
-            {subtitle}
-          </p>
-          <p className="mt-0.5 text-[11px] text-foreground-subtle">
-            {t.jobs.appliedOnLabel} {format(appliedDate, "PPP", { locale })} (
-            {formatDistanceToNow(appliedDate, { addSuffix: true, locale })})
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <span aria-hidden className={cn("mr-1 size-2 rounded-full", STAGE_DOT[app.status])} />
-          <SimpleSelect
-            value={app.status}
-            onValueChange={(v) => onStatus(v as JobApplicationStatus)}
-            className="h-7 w-auto min-w-28 text-[11px]"
-            aria-label={t.jobs.statusLabel}
-            options={STATUSES.map((s) => ({ value: s, label: statusLabel[s] }))}
-          />
-          <Tooltip content={t.jobs.coverLetterAction}>
-            <button
-              type="button"
-              onClick={onLetter}
-              aria-label={t.jobs.coverLetterAction}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground focus-ring"
-            >
-              <FileText className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content={t.jobs.history}>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen((v) => !v)}
-              aria-label={t.jobs.history}
-              aria-expanded={historyOpen}
-              className={cn(
-                "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-ring",
-                historyOpen
-                  ? "bg-accent text-foreground"
-                  : "text-foreground-muted hover:bg-surface-hover hover:text-foreground",
-              )}
-            >
-              <History className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content={t.jobs.deleteApplication}>
-            <button
-              type="button"
-              onClick={onDelete}
-              aria-label={t.jobs.deleteApplication}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-destructive focus-ring"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-12">
-        {app.cover_letter_url && isGoogleLetterUrl(app.cover_letter_url) && <Button asChild size="sm" variant="outline"><a href={app.cover_letter_url} target="_blank" rel="noopener noreferrer">{cs?"Dopis na Google Drive":"Cover letter on Google Drive"}<ExternalLink className="h-4 w-4"/></a></Button>}
-        {letterKind(app) === "text" && <Button size="sm" variant="outline" onClick={onLetter}><FileText className="h-4 w-4" aria-hidden />{cs?"Dopis uložený u přihlášky":"Letter stored with the application"}</Button>}
-        {letterKind(app) === "missing" && <span className="inline-flex min-h-6 items-center rounded-sm border border-dashed border-border px-2 text-xs text-foreground-muted">{cs?"Bez dopisu":"No letter"}</span>}
-        <Button size="sm" variant="outline" onClick={onProgress}>{cs?"Odpověď / další postup":"Response / follow-up"}</Button>
-        <span className="text-sm text-foreground-muted">{app.responded_on ? `${cs?"První odpověď":"First response"}: ${format(new Date(`${app.responded_on}T00:00:00`),"PP",{locale})}` : cs?"Zatím bez zaznamenané odpovědi":"No response recorded yet"}</span>
-        {app.next_follow_up_at && <span className="text-sm text-foreground-muted">{cs?"Připomenout":"Follow up"}: {format(new Date(app.next_follow_up_at),"PP",{locale})}</span>}
-      </div>
-      {historyOpen && (
-        <ul className="mt-2 space-y-1 border-l-2 border-border pl-3 sm:ml-12">
-          {events.length === 0 && (
-            <li className="text-[11px] text-foreground-subtle">—</li>
-          )}
-          {events.map((e) => (
-            <li key={e.id} className="text-[11px] text-foreground-muted">
-              <span className="font-medium text-foreground">
-                {e.kind === "applied"
-                  ? t.jobs.eventApplied
-                  : e.kind === "status"
-                    ? `${t.jobs.eventStatus} ${
-                        statusLabel[e.detail as JobApplicationStatus] ??
-                        e.detail ??
-                        ""
-                      }`
-                    : `${t.jobs.eventNote}: ${progressEventLabel(e.detail, cs)}`}
-              </span>{" "}
-              · {format(new Date(e.created_at), "PPp", { locale })}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {(app.contact_name || app.contact_email) && (
-        <p className="mt-2 break-words text-[11px] text-foreground-muted sm:pl-12">
-          {t.jobs.contactLabel}:{" "}
-          {app.contact_name}
-          {app.contact_name && app.contact_email ? " · " : null}
-          {app.contact_email && (
-            <a href={`mailto:${app.contact_email}`} className="hover:underline focus-ring rounded-sm">
-              {app.contact_email}
-            </a>
-          )}
-        </p>
-      )}
-
-      {app.notes && (
-        <p className="mt-2 whitespace-pre-wrap text-[11px] text-foreground-muted sm:pl-12">
-          {app.notes}
-        </p>
-      )}
-    </li>
-  );
-}
-
-/* ========================================================================= *
- * Cover letter editor for an existing application                           *
- * ========================================================================= */
-
-function LetterDialog({
-  app,
-  onClose,
-  templates,
-  setTemplates,
-  setApplications,
-  userId,
-}: {
-  app: JobApplication | null;
-  onClose: () => void;
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
-  setApplications: Updater<JobApplication[]>;
-  userId: string;
-}) {
-  const t = useDict();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const supabase = createClient();
-
-  const [letter, setLetter] = useState("");
-  const [seededFor, setSeededFor] = useState<string | null>(null);
-  if (app && seededFor !== app.id) {
-    setSeededFor(app.id);
-    setLetter(app.cover_letter);
-  }
-  if (!app && seededFor !== null) setSeededFor(null);
-
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!app) throw new Error("no-app");
-      const { data, error } = await supabase
-        .from("job_applications")
-        .update({
-          cover_letter: letter,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", app.id)
-        .select()
-        .single();
-      if (error || !data) throw error ?? new Error("no-data");
-      return data as JobApplication;
-    },
-    onSuccess: (row) => {
-      setApplications((prev) => prev.map((a) => (a.id === row.id ? row : a)));
-      toast.ok(t.jobs.letterSaved);
-      void qc.invalidateQueries({ queryKey: qk.jobApplications });
-      onClose();
-    },
-    onError: () => toast.err(t.jobs.couldNotSave),
-  });
-
-  return (
-    <Dialog open={app !== null} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-xl">
-        <DialogTitle>{t.jobs.coverLetter}</DialogTitle>
-        {app && (
-          <p className="mt-1 truncate text-xs text-foreground-muted">
-            {[app.title, app.company].filter(Boolean).join(" — ")}
-          </p>
-        )}
-        <div className="mt-3 space-y-3">
-          <CoverLetterField
-            id="job-letter-editor"
-            value={letter}
-            onChange={setLetter}
-            templates={templates}
-            setTemplates={setTemplates}
-            vars={{
-              position: app?.title,
-              company: app?.company,
-              source: app?.source ? jobSourceLabel(app.source) : null,
-            }}
-            userId={userId}
-          />
-          <div className="flex items-center justify-end gap-2">
-            <DialogClose asChild>
-              <Button type="button" variant="ghost" size="sm">
-                {t.jobs.cancel}
-              </Button>
-            </DialogClose>
-            <Button
-              size="sm"
-              onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending}
-            >
-              <Check className="h-3.5 w-3.5" />
-              {saveMutation.isPending ? t.jobs.saving : t.jobs.save}
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/* ========================================================================= *
- * Templates manager                                                         *
- * ========================================================================= */
-
-function TemplatesDialog({
-  open,
-  onOpenChange,
-  templates,
-  setTemplates,
-  userId,
-}: {
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
-  userId: string;
-}) {
-  const t = useDict();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const supabase = createClient();
-  const confirm = useConfirmation();
-
-  const [editing, setEditing] = useState<CoverLetterTemplate | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ name: "", body: "" });
-  const [formError, setFormError] = useState<string | null>(null);
-  const formOpen = creating || editing !== null;
-
-  function openCreate() {
-    setEditing(null);
-    setCreating(true);
-    setForm({ name: "", body: "" });
-    setFormError(null);
-  }
-
-  function openEdit(tpl: CoverLetterTemplate) {
-    setCreating(false);
-    setEditing(tpl);
-    setForm({ name: tpl.name, body: tpl.body });
-    setFormError(null);
-  }
-
-  function closeForm() {
-    setCreating(false);
-    setEditing(null);
-    setFormError(null);
-  }
-
-  const saveMutation = useMutation({
-    mutationFn: async (vars: {
-      id: string | null;
-      name: string;
-      body: string;
-    }) => {
-      if (vars.id) {
-        const { data, error } = await supabase
-          .from("cover_letter_templates")
-          .update({
-            name: vars.name,
-            body: vars.body,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", vars.id)
-          .select()
-          .single();
-        if (error || !data) throw error ?? new Error("no-data");
-        return data as CoverLetterTemplate;
-      }
-      const { data, error } = await supabase
-        .from("cover_letter_templates")
-        .insert({ user_id: userId, name: vars.name, body: vars.body })
-        .select()
-        .single();
-      if (error || !data) throw error ?? new Error("no-data");
-      return data as CoverLetterTemplate;
-    },
-    onSuccess: (tpl, vars) => {
-      setTemplates((prev) =>
-        vars.id ? prev.map((x) => (x.id === tpl.id ? tpl : x)) : [...prev, tpl],
-      );
-      toast.ok(t.jobs.templateSaved);
-      void qc.invalidateQueries({ queryKey: qk.coverLetterTemplates });
-      closeForm();
-    },
-    onError: () => toast.err(t.jobs.couldNotSave),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from("cover_letter_templates")
-        .delete()
-        .eq("id", id);
-      if (error) throw error;
-    },
-    onMutate: async (id) => {
-      await qc.cancelQueries({ queryKey: qk.coverLetterTemplates });
-      const prev = qc.getQueryData<CoverLetterTemplate[]>(
-        qk.coverLetterTemplates,
-      );
-      setTemplates((old) => old.filter((x) => x.id !== id));
-      return { prev };
-    },
-    onSuccess: () => toast.ok(t.jobs.templateDeleted),
-    onError: (_e, _id, ctx) => {
-      if (ctx?.prev) setTemplates(ctx.prev);
-      toast.err(t.jobs.couldNotDelete);
-    },
-    onSettled: () =>
-      qc.invalidateQueries({ queryKey: qk.coverLetterTemplates }),
-  });
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const name = form.name.trim();
-    const body = form.body.trim();
-    if (!name) {
-      setFormError(t.jobs.nameRequired);
-      return;
-    }
-    if (!body) {
-      setFormError(t.jobs.bodyRequired);
-      return;
-    }
-    saveMutation.mutate({ id: editing?.id ?? null, name, body });
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl" showClose={false}>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <DialogTitle>{t.jobs.templatesTitle}</DialogTitle>
-            <p className="mt-1 text-xs text-foreground-muted">
-              {t.jobs.templatesDescription}
-            </p>
-          </div>
-          {!formOpen && (
-            <Button size="sm" onClick={openCreate}>
-              <Plus className="h-3.5 w-3.5" />
-              {t.jobs.newTemplate}
-            </Button>
-          )}
-        </div>
-
-        {formOpen ? (
-          <form onSubmit={submit} className="mt-4 space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="tpl-name">{t.jobs.templateName}</Label>
-              <Input
-                id="tpl-name"
-                value={form.name}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, name: e.target.value }))
-                }
-                placeholder={t.jobs.templateNamePlaceholder}
-                maxLength={120}
-                autoFocus
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="tpl-body">{t.jobs.templateBody}</Label>
-              <Textarea
-                id="tpl-body"
-                value={form.body}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, body: e.target.value }))
-                }
-                placeholder={t.jobs.templateBodyPlaceholder}
-                rows={10}
-                className="text-base leading-relaxed"
-              />
-              <p className="text-[11px] text-foreground-subtle">
-                {t.jobs.placeholdersHint}
-              </p>
-            </div>
-            {formError && (
-              <p className="text-xs text-destructive">{formError}</p>
-            )}
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={closeForm}
-              >
-                {t.jobs.cancel}
-              </Button>
-              <Button type="submit" size="sm" disabled={saveMutation.isPending}>
-                <Check className="h-3.5 w-3.5" />
-                {saveMutation.isPending ? t.jobs.saving : t.jobs.save}
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <div className="mt-4">
-            {templates.length === 0 ? (
-              <p className="py-6 text-center text-xs text-foreground-muted">
-                {t.jobs.noTemplatesYet}
-              </p>
-            ) : (
-              <ul className="divide-y divide-border rounded-md border border-border">
-                {templates.map((tpl) => (
-                  <li
-                    key={tpl.id}
-                    className="flex items-center gap-2 px-3 py-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium">{tpl.name}</p>
-                      <p className="truncate text-[11px] text-foreground-subtle">
-                        {tpl.body.replace(/\s+/g, " ").slice(0, 90)}
-                      </p>
-                    </div>
-                    <Tooltip content={t.jobs.editTemplate}>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(tpl)}
-                        aria-label={t.jobs.editTemplate}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground focus-ring"
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </button>
-                    </Tooltip>
-                    <Tooltip content={t.jobs.deleteTemplate}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void confirm({
-                            title: t.jobs.deleteTemplate,
-                            description: t.jobs.deleteTemplateConfirm,
-                            confirmLabel: t.common.delete,
-                            cancelLabel: t.common.cancel,
-                            destructive: true,
-                          }).then((approved) => {
-                            if (approved) deleteMutation.mutate(tpl.id);
-                          })
-                        }
-                        aria-label={t.jobs.deleteTemplate}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-destructive focus-ring"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </Tooltip>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-4 flex justify-end">
-              <DialogClose asChild>
-                <Button type="button" variant="ghost" size="sm">
-                  {t.jobs.cancel}
-                </Button>
-              </DialogClose>
-            </div>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function LetterWorkspace({
-  templates,
-  setTemplates,
-  applications,
-  userId,
-}: {
-  templates: CoverLetterTemplate[];
-  setTemplates: Updater<CoverLetterTemplate[]>;
-  applications: JobApplication[];
-  userId: string;
-}) {
-  const { lang } = useLang();
-  const cs = lang === "cs";
-  const [position, setPosition] = useState("");
-  const [company, setCompany] = useState("");
-  const [letter, setLetter] = useState("");
-  return (
-    <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(240px,1fr)]">
-      <section className="min-w-0 space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-2 text-sm">
-            <span>{cs ? "Pozice" : "Position"}</span>
-            <Input
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-            />
-          </label>
-          <label className="space-y-2 text-sm">
-            <span>{cs ? "Firma" : "Company"}</span>
-            <Input
-              value={company}
-              onChange={(e) => setCompany(e.target.value)}
-            />
-          </label>
-        </div>
-        <CoverLetterField
-          value={letter}
-          onChange={setLetter}
-          templates={templates}
-          setTemplates={setTemplates}
-          vars={{ position, company }}
-          userId={userId}
-        />
-        <p className="text-sm text-foreground-muted">
-          {cs
-            ? "Rozpracovaný dopis uložte jako pojmenovanou šablonu. Odeslaný dopis připojte k žádosti v sekci Přihlášky."
-            : "Save an unfinished letter as a named template. Record a sent letter with its application in Applications."}
-        </p>
-      </section>
-      <aside className="min-w-0 space-y-4">
-        <h2 className="text-base font-semibold">
-          {cs ? "Předchozí dopisy" : "Previous letters"}
-        </h2>
-        {applications
-          .filter((a) => a.cover_letter.trim())
-          .map((a) => (
-            <details key={a.id} className="border-b border-border pb-3">
-              <summary className="cursor-pointer break-words text-sm font-medium">
-                {a.company} · {a.title}
-                <span className="block text-foreground-muted">
-                  {a.applied_on}
-                </span>
-              </summary>
-              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed">
-                {a.cover_letter}
-              </p>
-              <Button
-                variant="outline"
-                className="mt-3"
-                onClick={() => {
-                  if (
-                    !letter.trim() ||
-                    window.confirm(
-                      cs
-                        ? "Nahradit aktuální návrh?"
-                        : "Replace the current draft?",
-                    )
-                  )
-                    setLetter(a.cover_letter);
-                }}
-              >
-                {cs ? "Použít jako základ" : "Use as starting point"}
-              </Button>
-            </details>
-          ))}
-        {!applications.some((a) => a.cover_letter.trim()) && (
-          <p className="text-sm text-foreground-muted">
-            {cs
-              ? "Uložené dopisy k žádostem se objeví zde."
-              : "Letters saved with applications will appear here."}
-          </p>
-        )}
-      </aside>
     </div>
   );
 }
@@ -2823,8 +1235,8 @@ function CareerJobDetails({
       <p className="whitespace-pre-wrap break-words text-base leading-relaxed">
         {detail.description ||
           (cs
-            ? "Zdroj neposkytl popis. Otevřete inzerát a vložte text do průvodce dopisem."
-            : "This source did not provide a description. Open the posting and paste it into the letter helper.")}
+            ? "Zdroj neposkytl popis. Otevři inzerát."
+            : "This source did not provide a description. Open the posting.")}
       </p>
       <p className="mt-4 text-sm text-foreground-muted">
         {jobSourceLabel(detail.source)} ·{" "}

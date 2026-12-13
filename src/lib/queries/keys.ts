@@ -58,7 +58,17 @@ export const qk = {
   savedJobPositions: ["savedJobPositions"] as const,
   jobApplications: ["jobApplications"] as const,
   jobApplicationEvents: ["jobApplicationEvents"] as const,
-  coverLetterTemplates: ["coverLetterTemplates"] as const,
+  // One application's history in its Update dialog, followed by the application id. Invalidating
+  // `jobApplicationEvents` covers it too.
+  jobApplicationEventsFor: ["jobApplicationEvents", "for"] as const,
+  /** Cover letters (`cover_letters`), read through the owner's session when the section opens. */
+  coverLetters: ["cover-letters"] as const,
+  /** Only which offers have letters (id, saved_position_id), for Dev jobs. Invalidating `coverLetters` covers it. */
+  coverLetterLinks: ["cover-letters", "links"] as const,
+  /** The letters Mark as applied offers for one offer, followed by the offer id. */
+  coverLettersForOffer: ["cover-letters", "for-offer"] as const,
+  /** CV versions (`cv_versions`), links to the owner's Google Docs copies. */
+  cvVersions: ["cv-versions"] as const,
   jobLastRun: ["jobLastRun"] as const,
   bankConnections: ["bankConnections"] as const,
   categoryRules: ["categoryRules"] as const,

@@ -83,7 +83,7 @@ export function careerPositionKey(url: string | null | undefined): string {
 
 /** Company and title folded for comparison: case, diacritics, legal suffixes
  * ("s.r.o.", "a.s.", "(agency)") and punctuation do not count. */
-function foldName(value: string | null | undefined): string {
+export function foldName(value: string | null | undefined): string {
   return (value ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")

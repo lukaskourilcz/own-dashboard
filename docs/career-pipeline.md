@@ -1,59 +1,44 @@
-# Career applications and document links
+# Career applications
 
-Career now stores the company directory in Supabase and connects saved positions to their Google Drive cover letters. The prepared list contains the company, role, posting and letter, while the sent list records the application date, subsequent responses, follow-ups and history. Both interfaces support Czech and English.
+Updated 13 December 2026. Dev jobs records the applications the owner sends and follows them until an answer. The company directory, the atomic sent transition, the Update dialog and the response metrics are described here. Dev jobs itself is in [Dev jobs](career-workspace.md), letters and CVs in [Cover letters and CV](career-letters-and-cv.md). Both languages are supported.
 
-## Workflow
+## Mark as applied
 
-Career displays public Czech research immediately. Opening a role or saved/workflow tab loads private records on demand; **Check for new offers / Zkontrolovat nové nabídky** also refreshes feeds and availability. The prepared queue accepts explicit ready text-only drafts as well as Google Docs links. See [current workflow](career-workspace.md).
+The owner applies through the employer's own site, then presses **Mark as applied / Označit jako odeslanou** on the offer. This records an action he has already taken; nothing contacts an employer. The dialog asks for:
 
-1. Save a position or open an imported one. Attach its Google Docs or Drive file URL and review the posting, letter and eligibility notes. Readiness is explicit: draft, ready or needs review.
-2. Open **Applications to send / Přihlášky k odeslání**. The list includes every saved position with a letter link, including visibly marked items needing review. Search by company or role.
-3. Apply through the employer's own site. Return to the review dialog, choose the actual date and select **Record sent application**. This records an action the owner has already taken; it does not contact an employer.
-4. Open **Applied** and record the first substantive response separately from the hiring stage. An automated receipt does not count as a reply. Record a follow-up date, the contact at the company and the next step; the contact has its own two fields and the notes hold the rest.
-5. Filter the sent cohort by application date and company/role. The response filter changes the visible list while the metric denominator remains the whole selected sent cohort.
+- **Sent on**: today by default, never in the future. Today is the Prague day, but `record_job_application` checks the UTC day, so from midnight to 1 a.m. (2 a.m. in summer) the latest day is yesterday (`latestApplicationDay` in `src/lib/jobs/offers.ts`).
+- **Letter you sent**: his letters from Cover letters come first, the ones linked to this offer before the ones for the same company, newest first, at most 20 (`fetchLettersForOffer` in `src/lib/cover-letters.ts`). The same company ignores case, accents and legal suffixes such as s.r.o., so the dialog reads the ids and company names of up to 500 letters, matches them in the browser and then reads only the matching letters. Then come the Google Drive link, the letter stored with the offer when there is one, and No letter. A letter linked to this offer is chosen by default, else the Drive link. A letter for the same company may be for another role, so the owner picks it himself. Typing a Drive link chooses it.
+- **Note (optional)**.
 
-## Stage board
+Saving calls `record_job_application`, which records the application, adds its first history row and removes the saved offer in one transaction. A library letter goes with the application as its text (`cover_letter`), with `{company}`, `{firma}`, `{role}` and `{pozice}` filled from the offer; a Drive letter as its link (`cover_letter_url`); with neither key the function keeps the letter stored with the offer. After the function succeeds, a chosen library letter gets its `sent_on` date in a second write, only when it has none, so an earlier send date stays. When only that second write fails, the application stands and the owner is told the letter could not be marked as sent. Removing the saved offer clears the `saved_position_id` of its letters, because the foreign key is `on delete set null`.
 
-**Applied** has two layouts and the dense list stays the default. The **Board**
-toggle groups the same filtered cohort into five columns: Saved, Applied,
-Interviewing, Offer and Closed.
+Focus then moves to the offer that took the place of the recorded one.
 
-- Four of the columns are `job_applications.status`. Closed holds both
-  `rejected` and `withdrawn`, because neither is still moving; each card keeps
-  its own badge, so which one it was stays visible.
-- Saved is a different table. `saved_job_positions` rows have no application
-  date, so a card there cannot be dragged into Applied — it carries the same
-  **Review / mark as sent** button the prepared list uses, which opens the
-  review dialog and records the date the owner actually applied through
-  `record_job_application`. A drag that skipped it would invent that date.
-- Dragging a card calls the same `update_job_application_progress` RPC the list
-  uses, passing the existing response, follow-up and notes back unchanged: the
-  function is a whole-row update, so an omitted argument would erase the value.
-  The RPC appends a `status` history row only when the stage really changed, so
-  the board's moves land in the same timeline as everything else.
-- Every drag has a keyboard and touch equivalent. Each card carries a stage
-  menu, which is the complete path without dragging; the drag handle is the
-  only element with drag listeners and `touch-action: none`, so card text stays
-  selectable and the links and buttons on it stay ordinary controls. In a
-  keyboard drag the left and right arrows jump between columns.
-- The board is the only horizontally scrolling region on the page, is labelled,
-  and is reachable by keyboard.
+## Update
 
-`src/lib/jobs/board.ts` holds the column mapping, the grouping and the
-follow-up rule. It is pure and clock-injected, and `applicationStats` derives
-its "Follow-ups due" count from the same function, so the metric, the board
-badge and the two overview surfaces cannot disagree.
+Every sent application has **Update / Upravit**, which opens one dialog:
+
+- the stage: applied, interviewing, offer, rejected or withdrawn;
+- the first substantive response and its date; an automated receipt does not count;
+- the follow-up date;
+- the contact at the company, name and e-mail;
+- notes and the next step;
+- the letter that was sent, to open in Google Drive or copy;
+- the history: sent, stage changes, answer and follow-up updates;
+- **Delete application**, after a confirmation.
+
+Saving calls `update_job_application_progress` with the stage, response and follow-up together and adds history only when a value changed. The contact is a separate own-only update and is reported separately when it fails.
+
+There is no stage board any more. A stage filter above Sent applications narrows the list, with the count of each stage.
 
 ## Follow-ups outside Career
 
 A follow-up date on an active application (applied or interviewing) now shows up
 where work is planned, derived at read time from the records already loaded:
 
-- **Work overview** lists the due applications with the date, linking to Career.
-- **Home** merges them into the hero's follow-up column beside client
-  opportunities; each row is tagged with which pipeline it came from. Home loads
-  `jobApplications` for this and nothing else — the scraped listings and the
-  application history stay out of that route.
+- **Work overview** lists the due applications with the date, linking to Dev jobs.
+
+`dueFollowUps` in `src/lib/jobs/board.ts` is the one rule, shared with the count above Sent applications. Home shows no follow-ups; it shows the first five offers of Dev jobs.
 
 Nothing writes to `notifications`. Email or push reminders would need a cron
 entry and Resend credentials; this surfacing needs neither and cannot drift out
@@ -73,21 +58,21 @@ save.
 
 [Teal's tracker](https://www.tealhq.com/tools/job-tracker) and [Huntr's tracker](https://huntr.co/product/job-tracker) connect saved jobs, documents and hiring stages. OwnDashboard already had saved positions, applications and events, so extending those records keeps one history and avoids synchronizing a second tracking system. This is an implementation decision informed by those workflows, not a claim that their internal architecture is the same.
 
-Google Drive remains the document editor; Supabase stores the document URL and a text snapshot. Opening a link uses the user's existing Google session and [Drive permissions](https://support.google.com/drive/answer/2494822?hl=en), with no new OAuth scope or public sharing required. Editing a Google Doc does not automatically update the dashboard's text copy. Before recording an application, paste the final submitted text into the review dialog when an exact historical snapshot matters. Deleting or moving a file into another account can make the link inaccessible.
+Google Drive remains the document editor; Supabase stores the document URL and a text snapshot. Opening a link uses the user's existing Google session and [Drive permissions](https://support.google.com/drive/answer/2494822?hl=en), with no new OAuth scope or public sharing required. Editing a Google Doc does not automatically update the dashboard's text copy. When an exact copy of the sent text matters, keep it as a letter in Cover letters and pick it in Mark as applied. Deleting or moving a file into another account can make the link inaccessible.
 
 A direct link is sufficient for this workflow and creates no extra background API traffic. Automatic document synchronization or mailbox response detection would require additional authorization, revision handling and reconciliation; neither is part of this implementation.
 
 ## Data and consistency
 
-- `career_companies` stores the owner, company name, URL, category, country, research notes and last check date. The directory loads only when its Career subtab is open, with a user-scoped React Query key and a 1,000-row bound. The public Czech careers directory is available in production and merges with owner links.
-- `saved_job_positions` adds `cover_letter_url` and `readiness`. Existing saved positions keep their identities and drafts. The prepared list uses the presence of a letter link; readiness is a review flag, not a second application status.
+- `career_companies` stores the owner, company name, URL, category, country, research notes and last check date. The directory loads only when the Companies tab under Find offers is open, with a user-scoped React Query key and a 1,000-row bound. The public Czech careers directory is available in production and merges with owner links.
+- `saved_job_positions` adds `cover_letter_url` and `readiness`. Existing saved positions keep their identities and drafts. Readiness is a review flag shown as **Needs a check**, not a second application status. `20261213184229_saved_job_positions_offer_fields.sql` adds the chance (`match_score`), the company website and logo, and `dismissed_at`.
 - `job_applications` adds the letter URL, idempotent request ID, first-response date and response kind. Existing status and follow-up columns remain authoritative. A later migration adds the contact pair; the progress RPC does not take it, so the contact is a separate own-only update guarded by the same RLS policies and reported separately when it fails.
 - `record_job_application` records the application, adds its initial event and consumes the saved position in one transaction. An owner/request unique key and transaction lock make retries return the original record. A manually saved position retains a null listing foreign key instead of incorrectly using its saved-row UUID.
 - `update_job_application_progress` updates the stage, response and follow-up together, adding history only when values change. Response dates cannot precede sending or lie in the future through the RPC.
 
 The functions use `SECURITY INVOKER`, an empty search path and explicit owner checks, following [Supabase's function guidance](https://supabase.com/docs/guides/database/functions). Directory access has explicit authenticated grants and [own-only RLS policies](https://supabase.com/docs/guides/database/postgres/row-level-security). [PostgreSQL transaction and row locks](https://www.postgresql.org/docs/current/explicit-locking.html) keep the sent transition atomic. Anonymous callers cannot read the directory or execute these functions.
 
-Career and professional exports include the new directory; existing saved/application exports automatically include the added fields. Private company imports, real letters and owner identifiers are data, and are not committed as public preview fixtures.
+Career and professional exports include the directory, `cover_letters` and `cv_versions`; the saved offer and application exports include the added fields. Private company imports, real letters and owner identifiers are data, and are not committed as public preview fixtures.
 
 ## Metric definitions
 
@@ -99,7 +84,7 @@ Career and professional exports include the new directory; existing saved/applic
 | Responses | Applications with an explicitly recorded response kind and valid date |
 | Response rate | Responses divided by sent applications in the selected cohort; blank for zero applications |
 | Median days to response | Median calendar-day difference from sending to first response, among replies only |
-| Follow-ups due | Active applications — applied or interviewing — whose next follow-up timestamp has arrived. A malformed timestamp is skipped, not guessed at. |
+| Follow-ups due | Active applications (applied or interviewing) whose next follow-up timestamp has arrived. A malformed timestamp is skipped, not guessed at. |
 
 A recent cohort has had less time to receive replies, so its response rate should not be compared directly with a mature cohort. The median describes received replies, not the expected response time of silent companies. Rejections can be recorded as negative replies; a status change alone does not imply a reply.
 

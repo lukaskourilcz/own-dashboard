@@ -1,7 +1,7 @@
 import { brandConfig } from "@/lib/brand";
 import type { NavTab } from "@/lib/nav-tabs";
 
-type NavGroup = "work" | "money" | "planning" | "library";
+type NavGroup = "work" | "career" | "money" | "planning" | "library";
 
 type NavStrings = {
   brand: string;
@@ -40,7 +40,9 @@ export const nav: { en: NavStrings; cs: NavStrings } = {
       competition: "Competition",
       opportunities: "Opportunities",
       clients: "Clients",
-      career: "Career",
+      career: "Dev jobs",
+      "cover-letters": "Cover letters",
+      cv: "CV",
       invoices: "Invoices",
       money: "Money overview",
       accounts: "Accounts",
@@ -63,7 +65,7 @@ export const nav: { en: NavStrings; cs: NavStrings } = {
       references: "References",
       settings: "Settings",
     },
-    groups: { work: "Work", money: "Money", planning: "Planning", library: "Library" },
+    groups: { work: "Work", career: "Career", money: "Money", planning: "Planning", library: "Library" },
     short: { opportunities: "Leads", subscriptions: "Subs", transactions: "Tx", competition: "Compete" },
     theme: "Theme",
     settings: "Settings",
@@ -95,7 +97,9 @@ export const nav: { en: NavStrings; cs: NavStrings } = {
       competition: "Konkurence",
       opportunities: "Příležitosti",
       clients: "Klienti",
-      career: "Kariéra",
+      career: "Dev inzeráty",
+      "cover-letters": "Motivační dopis",
+      cv: "Životopis",
       invoices: "Faktury",
       money: "Přehled peněz",
       accounts: "Účty",
@@ -118,7 +122,7 @@ export const nav: { en: NavStrings; cs: NavStrings } = {
       references: "Reference",
       settings: "Nastavení",
     },
-    groups: { work: "Práce", money: "Peníze", planning: "Plánování", library: "Knihovna" },
+    groups: { work: "Práce", career: "Kariéra", money: "Peníze", planning: "Plánování", library: "Knihovna" },
     short: { opportunities: "Lead", subscriptions: "Předpl.", transactions: "Trans.", competition: "Konkur." },
     theme: "Motiv",
     settings: "Nastavení",

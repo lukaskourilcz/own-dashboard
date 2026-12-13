@@ -44,7 +44,6 @@ export const DASHBOARD_DATA_KEYS = [
   "savedJobPositions",
   "jobApplications",
   "jobApplicationEvents",
-  "coverLetterTemplates",
   "jobLastRun",
   "todayCalendar",
   "weekCalendar",
@@ -127,11 +126,16 @@ const TAB_DATA: Record<NavTab, readonly DashboardDataKey[]> = {
     "projects",
     "organizations",
   ],
-  // The default Career view ranks public research against the owner's own
-  // applications, so a role already applied for never appears there. Saved
-  // positions and applications therefore load with the route, as on Home;
-  // listings, states, events and templates still wait for the explicit check.
-  career: ["jobLastRun", "savedJobPositions", "jobApplications"],
+  // Dev jobs opens on the offers not applied for yet and the sent
+  // applications, so both load with the route, as on Home. Job boards,
+  // listing states, events, templates and the last board check wait until the
+  // owner opens Find offers or the letters under More.
+  career: ["savedJobPositions", "jobApplications"],
+  // Cover letters reads its letters through its own query; the offers and
+  // applications give the composer its targets and the stored letters.
+  "cover-letters": ["savedJobPositions", "jobApplications"],
+  // CV reads only its own cv_versions query.
+  cv: [],
   // "transactions" so a paid invoice can name the bank payment that settled it.
   invoices: ["invoices", "invoiceItems", "invoiceSettings", "transactions", "projects", "organizations"],
   // The Money overview renders development finance only, so it carries no
@@ -173,12 +177,12 @@ const TAB_DATA: Record<NavTab, readonly DashboardDataKey[]> = {
  */
 const ON_DEMAND_TAB_DATA: Partial<Record<NavTab, readonly DashboardDataKey[]>> = {
   career: [
+    "jobLastRun",
     "jobListings",
     "jobUserStates",
     "savedJobPositions",
     "jobApplications",
     "jobApplicationEvents",
-    "coverLetterTemplates",
   ],
 };
 

@@ -6,7 +6,6 @@ import {
   Bell,
   Coins,
   Download,
-  FileText,
   FolderKanban,
   GripVertical,
   Languages,
@@ -40,8 +39,6 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PageHeader, SectionLabel } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -49,7 +46,6 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useDict, useLang } from "@/lib/i18n";
 import {
-  useCvLinks,
   useDisplayCurrency,
   useNavOrder,
   useNavVisibility,
@@ -279,7 +275,6 @@ export function SettingsPanel({
   }
   const { count: tasksPerCategory, setCount: setTasksPerCategory } =
     useTasksPerCategory();
-  const { cs: cvCs, en: cvEn, setCs: setCvCs, setEn: setCvEn } = useCvLinks();
   const { hiddenProjectTabs, setHiddenProjectTabs } =
     useProjectTabVisibility();
   const dneskaiTabsHeadingId = useId();
@@ -598,44 +593,6 @@ export function SettingsPanel({
                 projectTabRow(tab, dneskaiTabsHeadingId),
               )}
             </ul>
-          </CardContent>
-        </Card>
-
-        {/* CV links */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="inline-flex items-center gap-1.5">
-              <FileText className="h-3 w-3" /> {t.settings.cv}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-xs text-foreground-subtle">{t.settings.cvDesc}</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="cv-cs">{t.settings.cvCzech}</Label>
-                <Input
-                  id="cv-cs"
-                  type="url"
-                  inputMode="url"
-                  placeholder={t.settings.cvPlaceholder}
-                  value={cvCs}
-                  onChange={(e) => setCvCs(e.target.value.trim())}
-                  onBlur={() => savePreferences({ cv_url_cs: cvCs })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="cv-en">{t.settings.cvEnglish}</Label>
-                <Input
-                  id="cv-en"
-                  type="url"
-                  inputMode="url"
-                  placeholder={t.settings.cvPlaceholder}
-                  value={cvEn}
-                  onChange={(e) => setCvEn(e.target.value.trim())}
-                  onBlur={() => savePreferences({ cv_url_en: cvEn })}
-                />
-              </div>
-            </div>
           </CardContent>
         </Card>
 
