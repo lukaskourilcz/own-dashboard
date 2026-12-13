@@ -28,26 +28,40 @@ async function open(page: Page, mobile: boolean, name: string) {
   }
 }
 
-test("Career shows public Czech research without eager private or scraper requests", async ({ page }, testInfo) => {
+test("Dev jobs opens on the offers not applied for, and job boards load only under Find offers", async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name === "mobile";
   await gotoPreview(page);
   const requests = watchDataRequests(page);
-  await open(page, testInfo.project.name === "mobile", "Career");
-  await expect(page.getByRole("heading", { name: "Your next role in Czechia." })).toBeVisible();
-  await expect(page.getByTestId("career-job-grid")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Senior Frontend Engineer (React)", exact: true })).toHaveCount(0);
+  await open(page, mobile, "Dev jobs");
+  const main = page.locator("#main-content");
+  // The first card is the offers not applied for, best chance first; the sent applications follow.
+  const offersHeading = main.getByRole("heading", { level: 2, name: /^Not applied yet \(\d+\)$/ });
+  const sentHeading = main.getByRole("heading", { level: 2, name: /^Sent applications \(\d+\)$/ });
+  await expect(offersHeading).toBeVisible();
+  await expect(main.getByTestId("dev-jobs-offer").first()).toContainText("88% chance");
+  expect((await offersHeading.boundingBox())!.y).toBeLessThan((await sentHeading.boundingBox())!.y);
   await page.waitForTimeout(500);
   expect(requests).toEqual([]);
-  if (testInfo.project.name === "desktop") {
+  if (!mobile) {
     expect((await new AxeBuilder({ page: page as unknown as AxePage }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
   }
 
-  await page.getByRole("button", { name: "Check for new offers", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Senior Frontend Engineer (React)", exact: true })).toBeVisible();
-  // Leaving and returning keeps the loaded state for the session.
-  await open(page, testInfo.project.name === "mobile", "Projects");
-  await open(page, testInfo.project.name === "mobile", "Career");
-  await page.getByRole("button", { name: "Researched roles", exact: true }).click();
-  await expect(page.getByTestId("career-job-grid")).toBeVisible();
-  await page.getByRole("button", { name: "Open positions", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Senior Frontend Engineer (React)", exact: true })).toBeVisible();
+  // Research is public and loads nothing private; the job boards load when their tab opens.
+  await main.getByRole("button", { name: "Find offers: research, job boards, companies", exact: true }).click();
+  await expect(main.getByRole("heading", { level: 2, name: "Find offers" })).toBeFocused();
+  await expect(main.getByRole("heading", { name: "Your next role in Czechia." })).toBeVisible();
+  expect(requests).toEqual([]);
+  await main.getByRole("tab", { name: "Job boards", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Senior Frontend Engineer (React)", exact: true })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Check for new offers", exact: true })).toBeVisible();
+
+  // Leaving and returning opens on the offers again; the boards stay loaded for the session.
+  await open(page, mobile, "Projects");
+  await open(page, mobile, "Dev jobs");
+  await expect(offersHeading).toBeVisible();
+  await main.getByRole("button", { name: "Find offers: research, job boards, companies", exact: true }).click();
+  await main.getByRole("tab", { name: "Job boards", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Senior Frontend Engineer (React)", exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "Back to Dev jobs", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Find offers: research, job boards, companies", exact: true })).toBeFocused();
 });
