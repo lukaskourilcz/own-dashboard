@@ -360,32 +360,36 @@ describe("the logo on the closing slide", () => {
     expect(layout.logo!.y + layout.logo!.h + 8).toBeLessThanOrEqual(scrimTop + E);
     expect(layout.logo!.y + layout.logo!.h / 2).toBe(LOGO.line);
     expect(kinds(layout)).not.toContain("logo-no-room");
-    expect(layout.warnings).toContainEqual({ kind: "logo-shrunk", width: layout.logo!.w });
+    expect(layout.warnings).toContainEqual({ kind: "logo-fitted", width: layout.logo!.w });
   });
 });
 
 describe("the logo's size on the slide", () => {
   const WIDE = { width: 800, height: 100 };
-  /** One `logo-shrunk` with the drawn width when the logo is drawn smaller than its set size, and none otherwise. */
-  function saysSize(deck: Deck, slide: Slide, layout: SlideLayout, label: string) {
-    const shrunk = layout.warnings.filter((warning) => warning.kind === "logo-shrunk");
+  /**
+   * One size warning with the drawn width when the logo is drawn smaller than its set size, and none otherwise. It is
+   * `logo-shrunk` only where the cover's photos took the room, and `logo-fitted` everywhere else.
+   */
+  function saysSize(deck: Deck, slide: Slide, layout: SlideLayout, label: string, photos = false) {
+    const sizes = layout.warnings.filter((warning) => warning.kind === "logo-shrunk" || warning.kind === "logo-fitted");
     if (!layout.logo) {
-      expect(shrunk, label).toEqual([]);
+      expect(sizes, label).toEqual([]);
       return;
     }
     const set = deckLogoBox(deck.logo!, slide.kind);
-    expect(shrunk, label).toEqual(layout.logo.w < set.w || layout.logo.h < set.h ? [{ kind: "logo-shrunk", width: layout.logo.w }] : []);
+    expect(sizes.map((warning) => warning.width), label).toEqual(layout.logo.w < set.w || layout.logo.h < set.h ? [layout.logo.w] : []);
+    if (!photos) expect(sizes.every((warning) => warning.kind === "logo-fitted"), label).toBe(true);
   }
 
   it("says so when the pills or a scrim leave a top-row logo less room than its size", () => {
     const text = textSlide({ place: "top-left", handle: LONG_HANDLE, mark: WIDE, size: 0.12 });
     expect(deckLogoBox(text.deck.logo!, "text")).toMatchObject({ w: 367, h: 46 });
     expect(text.layout.logo).toMatchObject({ w: 231, h: 29 });
-    expect(text.layout.warnings).toEqual([{ kind: "logo-shrunk", width: 231 }]);
+    expect(text.layout.warnings).toEqual([{ kind: "logo-fitted", width: 231 }]);
     const end = closing({ place: "top-left", handle: LONG_HANDLE, mark: WIDE, size: 0.2 });
     expect(deckLogoBox(end.deck.logo!, "closing")).toMatchObject({ w: 416, h: 52 });
     expect(end.layout.logo).toMatchObject({ w: 330, h: 41 });
-    expect(end.layout.warnings).toContainEqual({ kind: "logo-shrunk", width: 330 });
+    expect(end.layout.warnings).toContainEqual({ kind: "logo-fitted", width: 330 });
   });
 
   it("warns once with the drawn width on every kind, and never when the logo keeps its size", () => {
@@ -405,7 +409,7 @@ describe("the logo's size on the slide", () => {
           for (const place of COVER_LOGO_PLACES) {
             for (const count of [0, 2]) {
               const { deck, slide, layout } = cover({ format, frames: count, handle, title: "Zasněžená stanice", logo: coverLogo(mark, place, size) });
-              saysSize(deck, slide, layout, `cover ${format} ${handle.length} ${mark.width} ${size} ${place} ${count}`);
+              saysSize(deck, slide, layout, `cover ${format} ${handle.length} ${mark.width} ${size} ${place} ${count}`, count > 0);
             }
           }
         }

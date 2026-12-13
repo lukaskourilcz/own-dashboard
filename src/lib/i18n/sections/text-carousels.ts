@@ -270,6 +270,7 @@ const en = {
     },
     logoWarnings: {
       shrunk: (width: number) => `The logo is smaller here (${width} px wide) to leave room for the photos.`,
+      fitted: (width: number) => `The logo is smaller here (${width} px wide) so it fits. Another place may give it its full size.`,
       noRoom: "The logo does not fit on this slide, so it is left out. Make it smaller or choose another place.",
       soft: (drawn: number, file: number, want: number) => `The logo is ${drawn} px wide on the slide but its file is ${file} px, so it may look soft. Use a file at least ${want} px wide, or an SVG.`,
       grid: "The logo reaches into what the profile grid cuts off. Top centre or Above the title stays visible.",
@@ -979,6 +980,7 @@ const cs: typeof en = {
     },
     logoWarnings: {
       shrunk: (width: number) => `Logo je tu menší (široké ${width} px), aby se vešly fotky.`,
+      fitted: (width: number) => `Logo je tu menší (široké ${width} px), aby se vešlo. Na jiném místě může mít plnou velikost.`,
       noRoom: "Logo se na tento slide nevejde, a proto chybí. Zmenši ho nebo vyber jiné umístění.",
       soft: (drawn: number, file: number, want: number) => `Logo je na slidu široké ${drawn} px, ale soubor má jen ${file} px, takže může být rozmazané. Nahraj soubor široký aspoň ${want} px nebo SVG.`,
       grid: "Logo zasahuje do části, kterou mřížka profilu ořízne. Nahoře uprostřed nebo Nad titulkem zůstane vidět.",

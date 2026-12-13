@@ -41,6 +41,8 @@ export function warningText(warning: SlideWarning, t: Strings["editor"]): string
       return instant.noteLong(warning.photo);
     case "logo-shrunk":
       return logo.shrunk(warning.width);
+    case "logo-fitted":
+      return logo.fitted(warning.width);
     case "logo-no-room":
       return logo.noRoom;
     case "logo-soft":

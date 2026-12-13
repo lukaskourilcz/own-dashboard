@@ -14,6 +14,7 @@ const WARNINGS: SlideWarning[] = [
   { kind: "instant-no-room" },
   { kind: "note-long", photo: 2 },
   { kind: "logo-shrunk", width: 114 },
+  { kind: "logo-fitted", width: 231 },
   { kind: "logo-no-room" },
   { kind: "logo-soft", drawn: 249, file: 120 },
   { kind: "logo-grid" },
@@ -28,6 +29,7 @@ describe("instant photo and logo warnings", () => {
       "No room for the photos, so they are left out. Make the title smaller or move it.",
       "The note on photo 2 does not fit its frame. Shorten it or make the photos larger.",
       "The logo is smaller here (114 px wide) to leave room for the photos.",
+      "The logo is smaller here (231 px wide) so it fits. Another place may give it its full size.",
       "The logo does not fit on this slide, so it is left out. Make it smaller or choose another place.",
       "The logo is 249 px wide on the slide but its file is 120 px, so it may look soft. Use a file at least 500 px wide, or an SVG.",
       "The logo reaches into what the profile grid cuts off. Top centre or Above the title stays visible.",
@@ -42,6 +44,7 @@ describe("instant photo and logo warnings", () => {
       "Na fotky nezbylo místo, a proto chybí. Zmenši titulek nebo ho posuň.",
       "Popisek fotky 2 se do rámečku nevejde. Zkrať ho nebo zvětši fotky.",
       "Logo je tu menší (široké 114 px), aby se vešly fotky.",
+      "Logo je tu menší (široké 231 px), aby se vešlo. Na jiném místě může mít plnou velikost.",
       "Logo se na tento slide nevejde, a proto chybí. Zmenši ho nebo vyber jiné umístění.",
       "Logo je na slidu široké 249 px, ale soubor má jen 120 px, takže může být rozmazané. Nahraj soubor široký aspoň 500 px nebo SVG.",
       "Logo zasahuje do části, kterou mřížka profilu ořízne. Nahoře uprostřed nebo Nad titulkem zůstane vidět.",
@@ -56,7 +59,7 @@ describe("instant photo and logo warnings", () => {
   });
 
   it("are errors when something is left out or does not fit, and information otherwise", () => {
-    expect(WARNINGS.map(warningLevel)).toEqual(["info", "error", "error", "info", "error", "info", "info", "info", "info"]);
+    expect(WARNINGS.map(warningLevel)).toEqual(["info", "error", "error", "info", "info", "error", "info", "info", "info", "info"]);
   });
 });
 
