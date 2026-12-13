@@ -15,11 +15,11 @@ Start with the [system map](./docs/SYSTEM-MAP.md): what the app does today, how 
 - **Competition** — per-project competitor research: most useful features, social-media content, pricing model, lessons, a relevance score and a review date that is marked as needing a refresh once it is 90 days old.
 - **Opportunities** — **Contacts**: tradespeople the owner offers a website with a booking form to, per trade (first trade: Hodinový manžel), with search, region, outreach-status and website filters, sorting by website quality and 50-row pages; **Emails**: one editable template per trade with variables and a live preview. A row opens the filled-in e-mail in the owner's mail client or copies it; the dashboard sends nothing. `npm run import:leads` fills the contacts ([import](docs/lead-contacts.md)).
 - **Clients** — organizations with their projects, invoices, tasks, notes and dates.
-- **Career** — a Prague and Czech-remote frontend/fullstack/AI integration workspace with a ranked research grid of 98 live roles at 77 companies, transparent profile-match scores, role dialogs and private letters. It includes 132 official Czech careers destinations, manual feed/availability checks, saved/ready/sent workflows and follow-up tracking. History from the retired Oslo search stays visible. See [Czech research](docs/career-czech-research.md).
+- **Career**: three sections for a Prague and Czech-remote frontend, fullstack and AI integration search. **Dev jobs** lists the offers not applied for yet, best chance first, then the sent applications with Update and follow-ups; More holds adding an offer from a link, dismissed offers and Find offers (a ranked research grid, the job boards and 132 official Czech careers pages). **Cover letters** keeps the owner's letters and composes new ones from their paragraphs without a model. **CV** links his Google Docs CVs, English and Czech per role. See [Dev jobs](docs/career-workspace.md) and [Cover letters and CV](docs/career-letters-and-cv.md).
 - **Money and invoices** — a development-finance overview (recurring tooling and hosting spend split between own projects, client projects and unallocated overhead, per-project and per-vendor breakdowns, a committed-versus-paid timeline, and how much rests on amounts not yet checked against an invoice), accounts, CSV import and bank sync behind one provider interface (GoCardless, Fio, Enable Banking), staged transaction rules that file a payment by description, account, amount, date or direction and can be applied retroactively, deterministic pairing of incoming payments with issued invoices by variable symbol and amount, subscriptions grouped by operational purpose and importance with lifecycle dates, renewal countdowns and project allocations, project costs, static FX summaries, Czech VAT-aware invoices, QR Platba, print output, and deterministic PDF text extraction with a review form.
 - **Planning** — GLOBAL priority-6 tasks, active-project/client-linked tasks, Google Calendar agenda and event creation, professional goals, and project/organization-linked deadlines, launches, renewals, interviews, and milestones.
 - **Library** — BlockNote notes with full-context copy and automatic stale-empty cleanup; prompts grouped by the kind of job (design, audit, competition, UX and UI, analysis, documentation, new project, SEO, marketing) with the links an agent should open and a copy preview that fills in a project and its links; Tools, which lists by itself what the active projects' repositories use (their `about-project.md`, or `package.json` as a fallback) next to the library links added by hand with what each does, its status, cost and how it helps each project; masonry-grouped enriched links showing which projects use them; and IG TIPS, the tips saved from Instagram Reels and research, grouped by topic, each card saying in plain sentences what the tip is and how to use it and which marketing plans apply it, read live from the devShark and DNESKAi calendars. Project Knowledge renders the linked repository's `about-project.md` as formatted Markdown.
-- **Settings** — database-synchronized appearance, navigation, task density, CV links, active GitHub projects with an Own/Freelance choice for each active one, integrations, notification controls, own-only exports, legacy archive download, and account controls.
+- **Settings** — database-synchronized appearance, navigation, task density, active GitHub projects with an Own/Freelance choice for each active one, integrations, notification controls, own-only exports, legacy archive download, and account controls.
 
 Pulse, habits/streaks, books/reading, and couples mode are retired. The cleanup migration archives their rows before removal, restores strict own-only policies, and keeps the archive downloadable from Settings → Data & export.
 
@@ -46,7 +46,8 @@ The authenticated dashboard uses one canonical catch-all route and interactive s
 
 ```text
 Home
-Work: Overview · Projects · Competition · Opportunities · Clients · Career · Invoices
+Work: Overview · Projects · Competition · Opportunities · Clients · Invoices
+Career: Dev jobs · Cover letters · CV
 Money: Overview · Accounts · Transactions · Subscriptions · Categories
 Planning: Tasks · Calendar · Goals · Dates
 Library: Notes · Prompts · Tools · Links · IG TIPS
@@ -280,7 +281,7 @@ The repository cannot safely configure external account secrets, OAuth consent s
 - [Visual QA record](./docs/design/visual-qa.md)
 - [Future-agent control document](./CLAUDE.md)
 
-Career source research, operating limits and optional Apify setup: [Career workspace](docs/career-workspace.md).
+Dev jobs, its source research and operating limits: [Dev jobs](docs/career-workspace.md). Letters and CVs: [Cover letters and CV](docs/career-letters-and-cv.md).
 
 Career tracking and integration decisions: [Career pipeline](docs/career-pipeline.md).
 
