@@ -95,15 +95,25 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
   );
 }
 
-/** Shows a prepared cover with and without its plain backdrop before it is uploaded. */
+/**
+ * Shows a prepared cover with and without its plain backdrop before it is uploaded. The cut is offered first,
+ * unless it fell apart into separate shapes, as a cover file on a white ground does.
+ */
 function BackdropCheck({ draft, onUse, onCancel, t }: { draft: Draft | null; onUse: (cut: boolean) => void; onCancel: () => void; t: Strings }) {
   const c = t.closing;
   const open = draft !== null;
   const returnFocus = useReturnFocus(open);
+  const pieces = Boolean(draft?.prepared.cutInPieces);
   const [cut, setCut] = useState(true);
+  // Each new picture starts with the choice it suggests, whatever the owner chose for the one before.
+  const [shown, setShown] = useState<Draft | null>(null);
+  if (draft !== shown) {
+    setShown(draft);
+    if (draft) setCut(!pieces);
+  }
   const name = draft ? c[draft.cover] : "";
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (next) return; onCancel(); setCut(true); }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
       <DialogContent className="max-w-lg" data-testid="closing-backdrop-check" onCloseAutoFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle>{c.check}</DialogTitle>
@@ -116,12 +126,12 @@ function BackdropCheck({ draft, onUse, onCancel, t }: { draft: Draft | null; onU
               {/* eslint-disable-next-line @next/next/no-img-element -- a local object URL of a picture not uploaded yet */}
               <img src={cut ? draft.cut : draft.original} alt={c.preview(name)} className="max-h-full max-w-full object-contain" />
             </div>
-            <SwitchField label={c.removeBackdrop} checked={cut} onChange={setCut} help={c.removeBackdropHelp} />
+            <SwitchField label={c.removeBackdrop} checked={cut} onChange={setCut} help={pieces ? c.removeBackdropPiecesHelp : c.removeBackdropHelp} />
           </div>
         )}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => { onCancel(); setCut(true); }}>{t.cancel}</Button>
-          <Button type="button" onClick={() => { onUse(cut); setCut(true); }}>{c.usePicture}</Button>
+          <Button type="button" variant="outline" onClick={onCancel}>{t.cancel}</Button>
+          <Button type="button" onClick={() => onUse(cut)}>{c.usePicture}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

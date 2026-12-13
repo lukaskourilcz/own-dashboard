@@ -190,6 +190,34 @@ describe("Closing slide fields", () => {
     expect(slide.audiobook).toEqual({ path: expect.stringMatching(/\.jpg$/), width: 1200, height: 1800 });
   });
 
+  it("offers a cover file whose cut fell apart as it is, and the next photo cut out again", async () => {
+    const cut = { blob: new Blob(["cut"], { type: "image/png" }), width: 400, height: 500, alpha: true, sample: sample([30, 30, 40]) };
+    mocks.prepare.mockResolvedValue(prepared({ cut, cutInPieces: true }));
+    await open();
+    await click(button(c.upload, host.querySelector(`[aria-label="${c.book}"]`)!));
+    await choose("closing-cover-file", new File(["x"], "cover.jpg", { type: "image/jpeg" }));
+
+    const dialog = document.querySelector<HTMLElement>('[data-testid="closing-backdrop-check"]')!;
+    expect(dialog.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+    expect(dialog.textContent).toContain(c.removeBackdropPiecesHelp);
+    expect(dialog.textContent).not.toContain(c.removeBackdropHelp);
+    expect(dialog.querySelector("img")?.getAttribute("src")).toBe("blob:7-image/jpeg");
+    await click(button(c.usePicture, dialog));
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].type).toBe("image/jpeg");
+    expect(slide.book).toEqual({ path: expect.stringMatching(/\.jpg$/), width: 1200, height: 1800 });
+    expect(host.textContent).not.toContain(c.backdropRemoved);
+
+    // A photographed book that stays in one piece is offered cut out again.
+    mocks.prepare.mockResolvedValue(prepared({ cut }));
+    await click(button(c.upload, host.querySelector(`[aria-label="${c.audiobook}"]`)!));
+    await choose("closing-cover-file", new File(["x"], "photo.jpg", { type: "image/jpeg" }));
+    const again = document.querySelector<HTMLElement>('[data-testid="closing-backdrop-check"]')!;
+    expect(again.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
+    expect(again.textContent).toContain(c.removeBackdropHelp);
+  });
+
   it("uploads nothing when the check is cancelled", async () => {
     mocks.prepare.mockResolvedValue(prepared({ cut: { blob: new Blob(["cut"], { type: "image/png" }), width: 10, height: 10, alpha: true, sample: sample([0, 0, 0]) } }));
     await open();

@@ -1,4 +1,4 @@
-import { detectBackdrop, removeBackdrop } from "@/lib/text-carousels/backdrop";
+import { detectBackdrop, ONE_PIECE, removeBackdrop } from "@/lib/text-carousels/backdrop";
 import type { Pixels } from "@/lib/text-carousels/palette";
 
 /**
@@ -34,6 +34,11 @@ export type PreparedCover = PreparedPicture & {
   cut: PreparedPicture | null;
   /** A plain backdrop was found, but taking it away left too little: the picture stays as it is. */
   backdropFailed: boolean;
+  /**
+   * The cut fell apart into separate shapes, as flat artwork on a white ground does when its ground goes, so the
+   * check offers the picture as it is first. A photographed book stays in one piece.
+   */
+  cutInPieces?: boolean;
 };
 
 /** The size a picture is stored at: its longer side at most `maxSide`. A bitmap is never made larger. */
@@ -185,7 +190,7 @@ export async function preparePicture(file: Blob, maxSide: number, options: { svg
   if (!backdrop) return { ...original, cut: null, backdropFailed: false };
   const cut = removeBackdrop(pixels, backdrop);
   if (!cut) return { ...original, cut: null, backdropFailed: true };
-  return { ...original, cut: { blob: await encode(cut, true), width: cut.width, height: cut.height, alpha: true, sample: samplePixels(cut) }, backdropFailed: false };
+  return { ...original, cut: { blob: await encode(cut, true), width: cut.width, height: cut.height, alpha: true, sample: samplePixels(cut) }, backdropFailed: false, cutInPieces: cut.whole < ONE_PIECE };
 }
 
 /** A small copy of a picture that is already loaded, for the palette; null where no canvas can be made. */
