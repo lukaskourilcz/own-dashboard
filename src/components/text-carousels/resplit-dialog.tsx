@@ -35,7 +35,8 @@ export function ResplitDialog({ open, onOpenChange, deck, measureFor, initial, o
     setWasOpen(open);
     if (open) setSlides(initial);
   }
-  const covers = deck.slides.filter((slide) => slide.kind === "cover").length;
+  // Covers and the closing slide stay through a split and take places of the 20.
+  const covers = deck.slides.filter((slide) => slide.kind !== "text").length;
   // An earlier split made the text smaller: this one asks for the larger size again, and the question says so.
   const asked = askedSizeOf(deck);
   // The number the automatic split gives, for the field while the choice is automatic.

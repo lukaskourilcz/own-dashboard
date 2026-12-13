@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { EyeOff, GalleryHorizontal, LayoutGrid, Plus } from "lucide-react";
+import { BookOpen, EyeOff, GalleryHorizontal, LayoutGrid, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -53,7 +53,8 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
   t: Strings;
 }) {
   const layout = useSlideLayout(slide, deck, renderer, position);
-  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: slide.id });
+  // The closing slide always stays last, so it cannot be dragged.
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: slide.id, disabled: slide.kind === "closing" });
   // Radix reports the new state without the click, so the Shift key is read from the click that precedes it.
   const shift = useRef(false);
   return (
@@ -108,7 +109,7 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
  * removes it. The tick box of the slide being edited is the next Tab stop. A slide is moved with the buttons
  * above the preview.
  */
-export function SlideStrip({ deck, renderer, activeId, selected, issues, view, onView, onActivate, onStep, onRemove, onSelect, onSelectAll, onAdd, onMove, onChangeCount, changeCountDisabled, t }: {
+export function SlideStrip({ deck, renderer, activeId, selected, issues, view, onView, onActivate, onStep, onRemove, onSelect, onSelectAll, onAdd, onMove, onChangeCount, changeCountDisabled, onClosing, closingBusy = false, t }: {
   deck: Deck;
   renderer: StudioRenderer;
   activeId: string;
@@ -130,9 +131,18 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
   /** Opens the dialog that splits the text into another number of slides. Left out, the header has no button for it. */
   onChangeCount?: () => void;
   changeCountDisabled?: boolean;
+  /**
+   * Adds the closing slide, or opens it when the carousel has one. Left out, the header has no button for it.
+   */
+  onClosing?: () => void;
+  /** The closing slide is being copied from the last one; the button says so and waits. */
+  closingBusy?: boolean;
   t: Strings;
 }) {
   const e = t.editor;
+  const hasClosing = deck.slides.some((slide) => slide.kind === "closing");
+  // The "+" tile adds a slide at the end, which is before the closing slide when that is last.
+  const addLabel = deck.slides[deck.slides.length - 1]?.kind === "closing" ? t.closing.addBefore : e.addSlideEnd;
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
@@ -196,6 +206,11 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
         <p className="text-xs font-medium tabular-nums text-foreground">{e.slideCount(deck.slides.length)}</p>
         {onChangeCount && <Button variant="ghost" size="sm" onClick={onChangeCount} disabled={changeCountDisabled}>{e.changeCount}</Button>}
         <Button variant="ghost" size="sm" onClick={onSelectAll} disabled={selected.size === deck.slides.length}>{e.selectAll}</Button>
+        {onClosing && (
+          <Button variant="ghost" size="sm" onClick={onClosing} disabled={closingBusy} aria-busy={closingBusy || undefined}>
+            <BookOpen aria-hidden="true" />{closingBusy ? t.closing.copying : hasClosing ? t.closing.open : t.closing.add}
+          </Button>
+        )}
         <p id={helpId} title={e.selectionHelp} className="hidden min-w-0 flex-1 truncate text-xs text-foreground-muted lg:block">{e.selectionHelp}</p>
         {/* Empty while nothing is ticked, so adding or deleting a slide does not read out "0 of N selected". */}
         <p className="sr-only" aria-live="polite">{selected.size ? e.selection(selected.size, deck.slides.length) : ""}</p>
@@ -232,10 +247,10 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
                 />
               ))}
             </ol>
-            <Tooltip content={e.addSlideEnd}>
+            <Tooltip content={addLabel}>
               <button
                 type="button"
-                aria-label={e.addSlideEnd}
+                aria-label={addLabel}
                 onClick={onAdd}
                 style={{ width: THUMB_WIDTH[view] + 8 }}
                 className="flex shrink-0 items-center justify-center self-stretch rounded-md border-2 border-dashed border-border-strong text-foreground-muted transition-colors hover:text-foreground focus-ring"

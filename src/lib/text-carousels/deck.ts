@@ -1,5 +1,7 @@
 import {
   BODY_SIZE_DEFAULT,
+  CLOSING_CAPTION_MAX,
+  CLOSING_HEADING_MAX,
   DEFAULT_DECK_STYLE,
   MAX_BODY_CHARS,
   MAX_LIBRARY,
@@ -20,6 +22,7 @@ import {
   type TextSlide,
   type TextStyle,
 } from "./model";
+import { pinClosingLast } from "./closing";
 import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, outsideMarks, wrapOpenMarks } from "./inline";
 import { normalizeStoryText, SLIDE_BREAK, storyShape, type LineBreaks } from "./normalize";
@@ -201,7 +204,8 @@ export function hasTextToSplit(slide: Slide): boolean {
  * whether it could be.
  *
  * Covers are kept as they are and stay on their side of the text: a cover that closes the carousel still closes
- * it. A cover that stood between two text slides goes after the text, since the text is split as one story.
+ * it. A cover that stood between two text slides goes after the text, since the text is split as one story. The
+ * closing slide is kept too, always last, and every slide that is not a text slide counts toward the slide limit.
  */
 export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slides?: number } = {}): { deck: Deck; truncated: boolean; rest: string[]; count?: SlideCount } {
   const textSlides = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
@@ -211,15 +215,16 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
     return joinBodies(heading ? `${joined}\n${SLIDE_BREAK}` : joined, slide.body, slide.continues === true);
   }, "");
   const paragraphs = story.split("\n").map((line) => line.trim()).filter(Boolean);
-  const covers = deck.slides.filter((slide) => slide.kind === "cover");
+  // Covers and the closing slide: every slide that is not a text slide is kept and takes a place of the 20.
+  const covers = deck.slides.filter((slide) => slide.kind !== "text");
   const height = slideHeight(deck);
   const asked = askedSizeOf(deck);
   const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: asked, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
   // The covers in front of the first slide with text to split open the carousel as before; any other cover closes
   // it. A text slide the split drops is no border: a cover behind it still opens the carousel.
   const firstText = deck.slides.findIndex(hasTextToSplit);
-  const opening = firstText < 0 ? covers : deck.slides.slice(0, firstText).filter((slide) => slide.kind === "cover");
-  const slides: Slide[] = [...opening, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index])), ...covers.slice(opening.length)];
+  const opening = firstText < 0 ? covers : deck.slides.slice(0, firstText).filter((slide) => slide.kind !== "text");
+  const slides = pinClosingLast([...opening, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index])), ...covers.slice(opening.length)]);
   // A carousel with no cover and no text would be left with no slide at all, which no deck may be: it keeps one.
   return { deck: withAsked({ ...deck, bodySize: size, slides: slides.length ? slides : [emptyTextSlide()] }, asked), truncated, rest, ...(count ? { count } : {}) };
 }
@@ -234,9 +239,13 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
  * - the text slide after it keeps its flag while the edited slide's last paragraph is still the old one.
  * A change that sets `continues` itself is taken as given. Moving, adding and removing slides follow
  * `settleContinues`.
+ *
+ * A slide that is no longer in the deck changes nothing and the same deck comes back, so Undo gets no empty step.
+ * That happens when an upload ends after Undo or Delete took its slide away.
  */
 export function updateSlide(deck: Deck, id: string, change: Partial<Slide>): Deck {
   const index = deck.slides.findIndex((slide) => slide.id === id);
+  if (index < 0) return deck;
   const old = deck.slides[index];
   const slides = deck.slides.map((slide) => (slide.id === id ? ({ ...slide, ...change } as Slide) : slide));
   const edited = slides[index];
@@ -254,13 +263,17 @@ export function insertTextSlide(deck: Deck, afterId: string, body = ""): { deck:
   const slide = emptyTextSlide(body);
   const index = deck.slides.findIndex((item) => item.id === afterId);
   const slides = [...deck.slides];
-  slides.splice(index < 0 ? slides.length : index + 1, 0, slide);
+  // The closing slide stays last: a slide asked for after it, or at the end, goes just before it.
+  const closing = deck.slides.findIndex((item) => item.kind === "closing");
+  const at = index < 0 ? slides.length : index + 1;
+  slides.splice(closing >= 0 ? Math.min(at, closing) : at, 0, slide);
   return { deck: { ...deck, slides: settleContinues(deck.slides, slides) }, id: slide.id };
 }
 
 export function duplicateSlide(deck: Deck, id: string): { deck: Deck; id: string | null } {
   const index = deck.slides.findIndex((item) => item.id === id);
-  if (index < 0 || deck.slides.length >= MAX_SLIDES) return { deck, id: null };
+  // A carousel has one closing slide, so it is never copied.
+  if (index < 0 || deck.slides.length >= MAX_SLIDES || deck.slides[index].kind === "closing") return { deck, id: null };
   const copy = { ...deck.slides[index], id: newId() };
   const slides = [...deck.slides];
   slides.splice(index + 1, 0, copy);
@@ -276,6 +289,8 @@ export function moveSlide(deck: Deck, id: string, by: -1 | 1): Deck {
   const index = deck.slides.findIndex((slide) => slide.id === id);
   const target = index + by;
   if (index < 0 || target < 0 || target >= deck.slides.length) return deck;
+  // The closing slide stays last: it does not move, and no slide trades places with it.
+  if (deck.slides[index].kind === "closing" || deck.slides[target].kind === "closing") return deck;
   const slides = [...deck.slides];
   [slides[index], slides[target]] = [slides[target], slides[index]];
   return { ...deck, slides: settleContinues(deck.slides, slides) };
@@ -331,11 +346,14 @@ export function moveOverflowOnward(deck: Deck, measureFor: MeasureFor, fromId?: 
 /** Moves a slide to a new position (drag and drop). */
 export function moveSlideTo(deck: Deck, id: string, to: number): Deck {
   const from = deck.slides.findIndex((slide) => slide.id === id);
-  if (from < 0) return deck;
-  const target = Math.max(0, Math.min(deck.slides.length - 1, to));
-  if (target === from) return deck;
+  // The closing slide is not dragged; it stays last.
+  if (from < 0 || deck.slides[from].kind === "closing") return deck;
   const slides = [...deck.slides];
   const [slide] = slides.splice(from, 1);
+  // A slide dragged to the end lands just before the closing slide.
+  const closing = slides.findIndex((item) => item.kind === "closing");
+  const target = Math.max(0, Math.min(closing >= 0 ? closing : slides.length, to));
+  if (target === from) return deck;
   slides.splice(target, 0, slide);
   return { ...deck, slides: settleContinues(deck.slides, slides) };
 }
@@ -769,7 +787,7 @@ export function findInDeck(deck: Deck, query: string, matchCase = false): Match[
   if (!pattern) return [];
   const matches: Match[] = [];
   for (const slide of deck.slides) {
-    const fields: Array<[Match["field"], string]> = slide.kind === "cover" ? [["title", slide.title], ["subtitle", slide.subtitle]] : [["body", slide.body], ["quote", slide.quote]];
+    const fields: Array<[Match["field"], string]> = slide.kind === "closing" ? [["title", slide.heading], ["body", slide.caption]] : slide.kind === "cover" ? [["title", slide.title], ["subtitle", slide.subtitle]] : [["body", slide.body], ["quote", slide.quote]];
     for (const [field, value] of fields) {
       const count = value.match(pattern)?.length ?? 0;
       if (count) matches.push({ slideId: slide.id, field, count });
@@ -819,6 +837,8 @@ export function replaceInDeckCounted(deck: Deck, query: string, replacement: str
   };
   const slides = deck.slides.map((slide) => {
     if (set && !set.has(slide.id)) return slide;
+    // The closing slide's heading and line keep their own limits; its shop names are not searched.
+    if (slide.kind === "closing") return { ...slide, heading: swap(slide.heading, CLOSING_HEADING_MAX), caption: swap(slide.caption, CLOSING_CAPTION_MAX) };
     if (slide.kind === "cover") return { ...slide, title: swap(slide.title, MAX_TITLE_CHARS), subtitle: swap(slide.subtitle, MAX_TITLE_CHARS) } satisfies CoverSlide;
     return { ...slide, body: swap(slide.body, MAX_BODY_CHARS), quote: swap(slide.quote, MAX_QUOTE_CHARS) } satisfies TextSlide;
   });

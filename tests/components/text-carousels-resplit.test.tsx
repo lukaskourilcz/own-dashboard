@@ -10,6 +10,7 @@ import type { StudioRenderer } from "@/components/text-carousels/use-studio-rend
 import { ConfirmationProvider } from "@/components/ui/confirmation-dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { newClosingSlide } from "@/lib/text-carousels/closing";
 import { createDeck } from "@/lib/text-carousels/deck";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { parseDeck, type Carousel, type Deck } from "@/lib/text-carousels/model";
@@ -253,6 +254,27 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     await type("40");
     expect(count().value).toBe("19");
     expect(button(c.more, dialog()!).disabled).toBe(true);
+  });
+
+  it("keeps the closing slide last and leaves it out of the number of text slides", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    const closing = newClosingSlide(t.closing.defaultCaption);
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides: [...carousel.deck.slides, closing] } });
+    expect(thumbs()).toBe(6);
+    await openFromTab();
+    // The automatic split gives four text slides; the closing slide is not one of them.
+    expect(count().placeholder).toBe("4");
+    // The cover and the closing slide leave room for 18 text slides.
+    await type("40");
+    expect(count().value).toBe("18");
+    expect(button(c.more, dialog()!).disabled).toBe(true);
+    await type("6");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(8);
+    expect(notice().textContent).toContain(e.resplitDone(6));
+    const six = await lastSaved();
+    expect(six.slides.map((slide) => slide.kind)).toEqual(["cover", "text", "text", "text", "text", "text", "text", "closing"]);
+    expect(six.slides.at(-1)).toEqual(closing);
   });
 
   it("opens on the current number of text slides from the button in the slide strip", async () => {

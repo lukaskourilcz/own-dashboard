@@ -33,6 +33,41 @@ async function photoFile(page: import("@playwright/test").Page) {
   return { name: "les.jpg", mimeType: "image/jpeg", buffer: Buffer.from(bytes) };
 }
 
+/**
+ * Covers drawn in the page, standing in for the owner's own: a book photographed on a plain white backdrop, which
+ * the studio offers cut out, and a full-bleed audiobook cover, which goes up as it is. Plain shapes, no text.
+ */
+async function coverFile(page: import("@playwright/test").Page, kind: "book" | "audiobook") {
+  const bytes = await page.evaluate(async (cover) => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    if (cover === "book") {
+      canvas.width = 600;
+      canvas.height = 900;
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, 600, 900);
+      context.fillStyle = "#8a6a46";
+      context.fillRect(130, 120, 340, 640);
+      context.fillStyle = "#efe6cf";
+      context.fillRect(180, 260, 240, 160);
+    } else {
+      canvas.width = 800;
+      canvas.height = 800;
+      context.fillStyle = "#3b2a6b";
+      context.fillRect(0, 0, 800, 800);
+      context.fillStyle = "#c84f8a";
+      context.beginPath();
+      context.arc(260, 300, 220, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = "#9bd23c";
+      context.fillRect(420, 420, 380, 380);
+    }
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!), "image/jpeg", 0.92));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }, kind);
+  return { name: `${kind}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from(bytes) };
+}
+
 for (const lang of ["en", "cs"] as const) {
   const cs = lang === "cs";
   test(`Design studio formats, ticks, downloads and splits a new story (${lang})`, async ({ page }) => {
@@ -226,6 +261,73 @@ for (const lang of ["en", "cs"] as const) {
     // Undo brings the slides from before the replacement back.
     await notice.getByRole("button", { name: cs ? "Zpět" : "Undo" }).click();
     await expect(strip).toHaveCount(4);
+
+    // The closing slide: added last from above the strip, with the default line and boxes where the covers go.
+    const closingName = cs ? /Dostupná na všech platformách/ : /Available on all platforms/;
+    const closingLast = async () => expect(strip.last().getByRole("button", { name: closingName })).toBeVisible();
+    await created.getByRole("button", { name: cs ? "Přidat závěrečný slide" : "Add closing slide" }).click();
+    await expect(strip).toHaveCount(5);
+    await closingLast();
+    await expect(created.getByLabel(cs ? "Text pod obálkami" : "Line under the covers")).toHaveValue(cs ? "Dostupná na všech platformách" : "Available on all platforms");
+    await expect(created.getByTestId("closing-slots")).toBeVisible();
+
+    // The book stands on a white backdrop: the check shows it cut out before it is uploaded.
+    const coverRow = (name: string) => created.getByRole("group", { name, exact: true });
+    const upload = async (row: string, kind: "book" | "audiobook") => {
+      const chooser = page.waitForEvent("filechooser");
+      await coverRow(row).getByRole("button", { name: cs ? "Nahrát" : "Upload", exact: true }).click();
+      await (await chooser).setFiles(await coverFile(page, kind));
+    };
+    const bookRow = cs ? "Obálka knihy" : "Book cover";
+    const audiobookRow = cs ? "Obálka audioknihy" : "Audiobook cover";
+    await upload(bookRow, "book");
+    const backdrop = page.getByTestId("closing-backdrop-check");
+    await expect(backdrop).toBeVisible();
+    await expect(backdrop.getByRole("switch", { name: cs ? "Odstranit pozadí" : "Remove the background" })).toBeChecked();
+    await backdrop.getByRole("button", { name: cs ? "Použít obrázek" : "Use this picture" }).click();
+    await expect(backdrop).toBeHidden();
+    await expect(coverRow(bookRow)).toContainText(/\d+ × \d+ px/);
+    // The full-bleed audiobook cover has no plain backdrop and goes up as it is.
+    await upload(audiobookRow, "audiobook");
+    await expect(coverRow(audiobookRow)).toContainText("800 × 800 px");
+    await expect(created.getByTestId("closing-slots")).toHaveCount(0);
+
+    // It cannot be moved, and no slide moves past it.
+    await expect(created.getByRole("button", { name: cs ? "Posunout doleva" : "Move left" })).toBeDisabled();
+    await page.keyboard.press("Alt+Shift+ArrowUp");
+    await closingLast();
+    await strip.nth(3).getByRole("button").first().click();
+    await expect(created.getByRole("button", { name: cs ? "Posunout doprava" : "Move right" })).toBeDisabled();
+    await page.keyboard.press("Alt+Shift+ArrowDown");
+    await closingLast();
+
+    // Split the text again: one text slide more, and the closing slide is still last.
+    await created.getByRole("button", { name: cs ? "Změnit počet" : "Change the number" }).click();
+    await expect(resplit.getByRole("textbox", { name: cs ? "Počet slidů" : "Number of slides" })).toHaveValue("3");
+    await resplit.getByRole("button", { name: cs ? "O slide víc" : "One slide more" }).click();
+    await resplit.getByRole("button", { name: cs ? "Rozdělit znovu" : "Split again" }).click();
+    await expect(resplit).toBeHidden();
+    await expect(strip).toHaveCount(6);
+    await closingLast();
+
+    // Another background style, and other colours in it.
+    await strip.last().getByRole("button").first().click();
+    await created.getByRole("tab", { name: "Text", exact: true }).click();
+    const styles = created.getByRole("group", { name: cs ? "Z barev obálek" : "From the covers", exact: true });
+    const mist = styles.getByRole("button", { name: cs ? "Mlha" : "Mist", exact: true });
+    await mist.click();
+    await expect(mist).toHaveAttribute("aria-pressed", "true");
+    await created.getByRole("button", { name: cs ? "Jiné barvy" : "Other colours" }).click();
+    expect(await scan('[data-testid="design-studio-panel"]')).toEqual([]);
+
+    // The download check passes and the slide comes as a picture.
+    await created.getByRole("button", { name: cs ? "Stáhnout tenhle slide" : "Download this slide" }).click();
+    await expect(exporter).toBeVisible();
+    await expect(exporter.getByText(cs ? "Všechny slidy jsou připravené." : "Every slide is ready.")).toBeVisible();
+    const closingFile = page.waitForEvent("download");
+    await exporter.getByRole("button", { name: cs ? "Stáhnout" : "Download", exact: true }).click();
+    expect((await closingFile).suggestedFilename()).toBe("jezero-06.png");
+    await expect(exporter).toBeHidden();
     expect(errors).toEqual([]);
   });
 }
