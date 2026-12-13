@@ -289,10 +289,14 @@ function wordGroups(text: string): WordGroup[] {
   return groups;
 }
 
-/** The unit cut after the groups listed in `cuts`. Marks opened inside the unit stay open into the next piece. */
-function piecesOf(unit: Unit, groups: WordGroup[], cuts: number[]): Unit[] {
-  const whole = wrapOpenMarks(unit.text, unit.open, []);
-  const lead = whole.length - unit.text.length;
+/**
+ * The unit cut after the groups listed in `cuts`. Marks opened inside the unit stay open into the next piece. The
+ * marks open before the unit and after it (`next` is the unit that follows) are written around it first, so that a
+ * run that goes on into the next sentence finds its partner, as it does in the paragraph.
+ */
+function piecesOf(unit: Unit, groups: WordGroup[], cuts: number[], next?: Unit): Unit[] {
+  const whole = wrapOpenMarks(unit.text, unit.open, next && !next.startsParagraph ? next.open : []);
+  const lead = wrapOpenMarks("", unit.open, []).length;
   const starts = [0, ...cuts.map((cut) => groups[cut + 1].start)];
   const ends = [...cuts.map((cut) => groups[cut].end), unit.text.length];
   const open = marksOpenAt(whole, starts.map((start) => lead + start));
@@ -338,7 +342,7 @@ function splitTallUnit(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
   const fits = (pieces: Unit[]) => pieces.every((piece, index) => fitsIn(room, [piece], pieces[index + 1] ?? next));
   const fewest = Math.max(2, Math.ceil(room.heightOf([unit], next) / room.limit), Math.ceil(unit.text.length / (MAX_BODY_CHARS - MARKS_ROOM)));
   for (let count = fewest; count <= Math.min(groups.length, fewest + 3); count += 1) {
-    const pieces = piecesOf(unit, groups, evenCuts(groups, count, unit.text.length));
+    const pieces = piecesOf(unit, groups, evenCuts(groups, count, unit.text.length), next);
     if (fits(pieces)) return pieces;
   }
   // Groups of very uneven width (one very long word): fill each piece as far as it goes.
@@ -346,10 +350,10 @@ function splitTallUnit(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
   for (let index = 1; index < groups.length; index += 1) {
     // A piece of one group goes as it is, even when that group alone is too tall.
     if (index === (cuts[cuts.length - 1] ?? -1) + 1) continue;
-    const pieces = piecesOf(unit, groups, index < groups.length - 1 ? [...cuts, index] : cuts);
+    const pieces = piecesOf(unit, groups, index < groups.length - 1 ? [...cuts, index] : cuts, next);
     if (!fitsIn(room, [pieces[cuts.length]], pieces[cuts.length + 1] ?? next)) cuts.push(index - 1);
   }
-  return piecesOf(unit, groups, cuts);
+  return piecesOf(unit, groups, cuts, next);
 }
 
 /**
@@ -360,7 +364,7 @@ function fillFirst(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
   const groups = wordGroups(unit.text);
   if (groups.length < 2) return [unit];
   const headFits = (count: number) => {
-    const pieces = piecesOf(unit, groups, [count - 1]);
+    const pieces = piecesOf(unit, groups, [count - 1], next);
     return room.heightOf([pieces[0]], pieces[1]) <= room.limit;
   };
   // The longest head that fits, found by halving. One group always goes, so the head is never empty.
@@ -373,9 +377,9 @@ function fillFirst(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
   }
   const end = groups[low - 1].end;
   for (let count = low; count >= 1 && end - groups[count - 1].end <= CLAUSE_REACH * end; count -= 1) {
-    if (groups[count - 1].clauseEnd) return piecesOf(unit, groups, [count - 1]);
+    if (groups[count - 1].clauseEnd) return piecesOf(unit, groups, [count - 1], next);
   }
-  return piecesOf(unit, groups, [low - 1]);
+  return piecesOf(unit, groups, [low - 1], next);
 }
 
 /** Paragraph groups between forced slide breaks (`---`). */

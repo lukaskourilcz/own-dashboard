@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { isOneLetterWord, isPreposition } from "@/lib/text-carousels/czech";
 import { createDeck, updateSlide } from "@/lib/text-carousels/deck";
-import { plainText } from "@/lib/text-carousels/inline";
+import { INLINE_MARKS, parseInline, plainText } from "@/lib/text-carousels/inline";
 import { bodyFont, bodyHeight, bodyRoom, contentMax, layoutText, setBody, splitHeight, TEXT_WIDTH, type MeasureFor } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { BODY_SIZE_MIN, DeckSchema, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, textStyle, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
@@ -111,6 +111,25 @@ describe("planning the text that is drawn", () => {
     const { head, tail } = splitOverflow(`==${BAKERY}==`, 36, measureFor, 500);
     expect(head.endsWith("==") && tail.startsWith("==")).toBe(true);
     expect(heightOfBody(head, 36)).toBeLessThanOrEqual(500);
+  });
+
+  it("keeps formatting that runs from one sentence over a tall one into another", () => {
+    // The run opens in the first sentence and closes in the last. The sentence between them is taller than a slide
+    // and is cut: its pieces lost the formatting, and the two marks showed as text.
+    const tall = `Potom ${Array.from({ length: 34 }, (_, index) => `jsme šli kolem řeky ${index + 1} a dál`).join(", ")}, až jsme došli domů.`;
+    const story = `První věta je krátká. ${tall} Poslední věta je zase krátká.`;
+    const styles = (body: string) => parseInline(body).filter((run) => run.text.trim()).map((run) => INLINE_MARKS.filter((mark) => run.style[mark]).join("+"));
+    for (const [mark, name] of [["*", "italic"], ["**", "bold"], ["==", "mark"]] as const) {
+      const bodies = textSlides(createDeck({ text: `${mark}${story}${mark}`, title: "Noční vlak", subtitle: "" }, measureFor).deck).map((slide) => slide.body);
+      expect(bodies).toHaveLength(2);
+      expect(bodies.map((body) => plainText(body)).join(" ")).toBe(story);
+      expect(bodies.map(styles)).toEqual([[name], [name]]);
+      // The overflow of a slide that opens with the tall sentence is cut the same way.
+      const rest = story.slice(story.indexOf("Potom"));
+      const moved = splitOverflow(`${mark}${rest}${mark}`, 44, measureFor, 300);
+      expect([plainText(moved.head), plainText(moved.tail)].join(" ")).toBe(rest);
+      expect([moved.head, moved.tail].map(styles)).toEqual([[name], [name]]);
+    }
   });
 });
 
