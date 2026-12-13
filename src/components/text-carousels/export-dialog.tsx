@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { archiveName, logoContrastWarning, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
+import { archiveName, eitherPhoto, logoContrastWarning, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
 import { closingPictures, pictureKey, shownPhoto, slideImages, slidesMissingLogo, slidesMissingPicture } from "@/lib/text-carousels/closing";
 import { showsLogo } from "@/lib/text-carousels/logo";
 import { layoutSlide, type SlidePosition } from "@/lib/text-carousels/layout";
@@ -78,7 +78,7 @@ const stuck = (failed: ReturnType<typeof failedPicture>) => failed.photo || fail
  * empty, a closing slide without covers, a slide left without a photo, a logo hard to see, caption limits. A slide carries the number it has
  * in the strip, the pager and Find (hidden slides counted), so "Slide 4" is the fourth thumbnail.
  */
-export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady" | "failedPhotos" | "photos">, t: Strings): Issue[] {
+export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady" | "failedPhotos" | "photos" | "thumbs">, t: Strings): Issue[] {
   const issues: Issue[] = [];
   const positions = slidePositions(deck);
   const numbers = slideNumbers(deck);
@@ -86,6 +86,8 @@ export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRend
   const withPhoto = deck.slides.filter((slide) => !slide.hidden && slide.kind !== "closing" && shownPhoto(deck, slide)).length;
   // Text is measured only once its faces are in; a missing photo is known without them.
   const measureFor = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
+  // A slide that was never opened has only the small copies of its photos, so the logo is judged on those.
+  const previewPhotos = eitherPhoto(renderer.photos, renderer.thumbs);
   for (const slide of slides) {
     const number = numbers.get(slide.id) ?? 0;
     const photo = shownPhoto(deck, slide);
@@ -97,7 +99,7 @@ export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRend
     if (!measureFor) continue;
     const layout = layoutSlide(slide, deck, measureFor, positions.get(slide.id));
     // A logo hard to see over the photo is only information: the owner may want it faint.
-    const contrast = logoContrastWarning(layout, renderer.photos);
+    const contrast = logoContrastWarning(layout, previewPhotos);
     for (const warning of contrast ? [...layout.warnings, contrast] : layout.warnings) {
       issues.push({ level: warningLevel(warning), text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
     }

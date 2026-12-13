@@ -8,8 +8,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { inkedCopy, type PhotoImage } from "@/lib/text-carousels/canvas";
 import { NEAR_BLACK, WHITE } from "@/lib/text-carousels/color";
-import { deckLogoBox, newDeckLogo, newestLogo, showsLogo, withLogoPicture } from "@/lib/text-carousels/logo";
-import { LOGO_INKS, LOGO_SIZE_MAX, LOGO_SIZE_MIN, LOGO_SIZE_STEP, pictureKey, picturePhoto, type Deck, type LogoInk, type LogoKind, type LogoPlace, type Photo, type Picture, type Slide } from "@/lib/text-carousels/model";
+import { deckLogoBox, largestLogoSize, newDeckLogo, newestLogo, showsLogo, withLogoPicture } from "@/lib/text-carousels/logo";
+import { LOGO_INKS, LOGO_SIZE_MIN, LOGO_SIZE_STEP, pictureKey, picturePhoto, type Deck, type LogoInk, type LogoKind, type LogoPlace, type Photo, type Picture, type Slide } from "@/lib/text-carousels/model";
 import { copyLogo, LOGO_PLACES, removeLogo, setLogoInk, setLogoSpot, setSlideLogo } from "./logo-actions";
 import { LOGO_ACCEPT, NOT_IMAGE, prepareLogo, type PreparedLogo, type PreparedPicture } from "./picture-upload";
 import { Choice, Legend, RangeField, SwitchField } from "./style-controls";
@@ -373,6 +373,9 @@ export function LogoFields({ deck, carouselId, store, renderer, autoPick, onChan
           {KINDS.filter((kind) => kind !== "closing" || hasClosing).map((kind) => {
             const spot = logo[kind];
             const box = deckLogoBox(logo, kind);
+            // The slider ends where the place stops the logo growing, so every step changes it.
+            const largest = largestLogoSize(logo, kind);
+            const atLargest = spot.size >= largest - 1e-9;
             return (
               <fieldset key={kind} className="min-w-0 space-y-3 rounded-md border border-border p-3" data-testid={`logo-${kind}`}>
                 <Legend>{l.kinds[kind]}</Legend>
@@ -380,7 +383,7 @@ export function LogoFields({ deck, carouselId, store, renderer, autoPick, onChan
                 {/* Place and size stay where they are while the logo is off, so nothing jumps. */}
                 <fieldset disabled={!spot.on} className="min-w-0 space-y-3">
                   <Choice<LogoPlace> legend={l.place} options={LOGO_PLACES[kind]} value={spot.place} labels={l.places} icons={PLACE_ICONS} onChange={(place) => onChange((current) => setLogoSpot(current, kind, { place }))} />
-                  <RangeField label={l.size} value={spot.size} min={LOGO_SIZE_MIN} max={LOGO_SIZE_MAX} step={LOGO_SIZE_STEP} display={l.sizeValue(box.w)} help={l.sizeHelp} onChange={(size) => onChange((current) => setLogoSpot(current, kind, { size }), `logo:${kind}:size`)} />
+                  <RangeField label={l.size} value={Math.min(spot.size, largest)} min={LOGO_SIZE_MIN} max={largest} step={LOGO_SIZE_STEP} disabled={largest <= LOGO_SIZE_MIN} display={l.sizeValue(box.w)} help={atLargest ? l.sizeLargest : l.sizeHelp} onChange={(size) => onChange((current) => setLogoSpot(current, kind, { size }), `logo:${kind}:size`)} />
                 </fieldset>
               </fieldset>
             );

@@ -1,4 +1,4 @@
-import { LOGO_SIZE_MIN, SLIDE_WIDTH, type Carousel, type Deck, type DeckLogo, type LogoInk, type LogoKind, type LogoPlace, type Picture, type Slide } from "./model";
+import { LOGO_SIZE_MAX, LOGO_SIZE_MIN, LOGO_SIZE_STEP, SLIDE_WIDTH, type Carousel, type Deck, type DeckLogo, type LogoInk, type LogoKind, type LogoPlace, type Picture, type Slide } from "./model";
 
 /**
  * The owner's logo (owner request, 13 December 2026): one picture per carousel, with a switch, a place and a size
@@ -76,6 +76,23 @@ export function deckLogoBox(logo: DeckLogo, kind: LogoKind): DeckLogoBox {
   const box = { w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(h)) };
   const minH = Math.ceil((SLIDE_WIDTH * LOGO_SIZE_MIN) / root);
   return { ...box, place: spot.place, ratio, minH: Math.max(1, Math.min(box.h, minH)) };
+}
+
+/**
+ * The largest size that still changes the logo's box on one kind of slide, so the size slider ends there. Past it
+ * the height cap of its place or the width cap holds the box. It is the first slider step whose whole pixel box is
+ * the box at LOGO_SIZE_MAX, so every step up to it draws the logo larger and the last one draws it at its cap.
+ */
+export function largestLogoSize(logo: DeckLogo, kind: LogoKind): number {
+  const box = (size: number) => deckLogoBox({ ...logo, [kind]: { ...logo[kind], size } }, kind);
+  const biggest = box(LOGO_SIZE_MAX);
+  const steps = Math.round((LOGO_SIZE_MAX - LOGO_SIZE_MIN) / LOGO_SIZE_STEP);
+  for (let step = 0; step < steps; step += 1) {
+    const size = Number((LOGO_SIZE_MIN + step * LOGO_SIZE_STEP).toFixed(3));
+    const at = box(size);
+    if (at.w === biggest.w && at.h === biggest.h) return size;
+  }
+  return LOGO_SIZE_MAX;
 }
 
 /** The newest carousel other than `exceptId` that has a logo, to copy it from. `carousels` is newest first. */
