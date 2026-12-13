@@ -24,6 +24,8 @@ const CAROUSEL = "5d2f8a41-7c36-4e9b-a1d0-3b6c9e7f2a48";
 const FIELD = "cover";
 const libraryPhoto = (n: number): Photo => ({ kind: "upload", path: `${OWNER}/${CAROUSEL}/1a57a000-0000-4000-8000-00000000000${n}.jpg`, focus: { x: 0.3, y: 0.6 }, zoom: 1.4, gray: true });
 const LIBRARY = [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)];
+/** A library of `count` other made-up photos, to fill it up to its limit. */
+const manyPhotos = (count: number): Photo[] => Array.from({ length: count }, (_, index) => ({ kind: "upload", path: `${OWNER}/${CAROUSEL}/1a57a100-0000-4000-8000-${String(index + 1).padStart(12, "0")}.jpg`, focus: { x: 0.5, y: 0.5 } }));
 const PEXELS_RESULT = { id: 42, src: "https://images.pexels.com/photos/42/winter-platform.jpeg", thumb: "https://images.pexels.com/photos/42/winter-platform.jpeg?w=200", page: "https://www.pexels.com/photo/42/", photographer: "Jana Nováková", alt: "Nástupiště v zimě", width: 900, height: 900, color: "#334455" };
 
 /** The demo carousel with three photos in its library and `frames` of them on the cover. */
@@ -91,6 +93,7 @@ const row = (id: string, part: string) => byId<HTMLButtonElement>(`${FIELD}-inst
 const click = (target: HTMLElement | undefined) => act(async () => { target!.click(); });
 const settle = (ms = 0) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const photoDialog = () => document.querySelector<HTMLElement>('[data-testid="carousel-photo-dialog"]');
+const status = () => host.querySelector<HTMLElement>('[data-testid="instant-fields"] > [role="status"]')!;
 
 async function type(input: HTMLInputElement, value: string) {
   await act(async () => {
@@ -297,6 +300,32 @@ describe("Instant photo fields", () => {
     // One slot was left: one new photo went on the cover, and the line says where the others are.
     expect(frames()).toHaveLength(3);
     expect(host.textContent).toContain(en.instants.addedSome(1, 4));
+  });
+
+  it.each([
+    [37, 40, en.instants.addedSome(1, 3)],
+    [38, 40, `${en.instants.full(3)} ${en.library.full(40)}`],
+    [40, 40, `${en.instants.full(3)} ${en.library.full(40)}`],
+  ])("with %i photos in the library, says only what the library really took", async (size, after, said) => {
+    await open({ ...deckWith(2), library: manyPhotos(size) });
+    await click(button(en.instants.add, host));
+    await uploadFiles(3);
+
+    expect(frames()).toHaveLength(3);
+    expect(deck.library).toHaveLength(after);
+    expect(status().textContent).toBe(said);
+  });
+
+  it("says the library is full when a replaced frame's other new photos do not fit", async () => {
+    await open({ ...deckWith(2), library: manyPhotos(40) });
+    const first = frames()[0];
+    await click(row(first.id, "edit"));
+    await click(row(first.id, "replace"));
+    await uploadFiles(2);
+
+    expect(frames()[0].photo).toEqual({ kind: "upload", path: expect.stringContaining("00000001-0000"), focus: { x: 0.5, y: 0.5 } });
+    expect(deck.library).toHaveLength(40);
+    expect(status().textContent).toBe(en.library.full(40));
   });
 
   it("keeps a photo picked while an upload was on its way", async () => {

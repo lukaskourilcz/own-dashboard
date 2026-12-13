@@ -10,7 +10,7 @@ import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { photoKey } from "@/lib/text-carousels/canvas";
 import { addToLibrary } from "@/lib/text-carousels/deck";
 import { addInstants, fanAngle, instantLookOf, moveInstant, removeInstant, replaceInstantPhoto, setInstantLook, updateInstant, type InstantPhotoChange } from "@/lib/text-carousels/instants";
-import { INSTANT_INKS, INSTANT_NOTE_MAX, INSTANT_SHAPES, INSTANT_SIZES, INSTANT_TILT_MAX, MAX_INSTANTS, newId, samePhoto, type CoverSlide, type Deck, type InstantPhoto, type Photo } from "@/lib/text-carousels/model";
+import { INSTANT_INKS, INSTANT_NOTE_MAX, INSTANT_SHAPES, INSTANT_SIZES, INSTANT_TILT_MAX, MAX_INSTANTS, MAX_LIBRARY, newId, samePhoto, type CoverSlide, type Deck, type InstantPhoto, type Photo } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { PhotoDialog } from "./photo-dialog";
 import { PhotoThumb } from "./photo-library";
@@ -97,9 +97,12 @@ export function InstantFields({ deck, slide, onChange, onUploaded, store, render
    * changed the cover, so the room it finds is read here and not from the render it started in.
    */
   const frames = useRef(count);
-  // Every render brings the true number back, also after an add that the deck did not take.
+  /** The carousel's photos as the latest change left them, read the same way: the library may fill up meanwhile. */
+  const library = useRef(deck.library);
+  // Every render brings the true values back, also after an add that the deck did not take.
   useEffect(() => {
     frames.current = count;
+    library.current = deck.library;
   });
 
   // Focus that waits for the element it names: a new row's note, the next row after a removal, a moved button.
@@ -149,6 +152,16 @@ export function InstantFields({ deck, slide, onChange, onUploaded, store, render
   };
 
   /**
+   * Adds `photos` to the library as the latest change left it, as the deck change does, and returns how many of
+   * `others` it did not take. The library takes new photos only while it has fewer than `MAX_LIBRARY`.
+   */
+  const notKept = (photos: Photo[], others: Photo[]) => {
+    const next = addToLibrary({ ...deck, library: library.current }, photos).library;
+    library.current = next;
+    return others.filter((photo) => !next.some((item) => samePhoto(item, photo))).length;
+  };
+
+  /**
    * Adds photos to the cover after the frames it has by then, and says when not all of them fit. The new ids are
    * made here, once, so the update gives the same frames however often React runs it. Returns the first new id.
    */
@@ -156,8 +169,11 @@ export function InstantFields({ deck, slide, onChange, onUploaded, store, render
     const ids = photos.map(() => newId());
     const added = Math.min(Math.max(0, MAX_INSTANTS - frames.current), photos.length);
     frames.current += added;
+    // Photos picked from the library are in it already; only new ones can find it full.
+    const lost = withLibrary ? notKept(photos, photos.slice(added)) : 0;
     onChange((current) => addInstants(withLibrary ? addToLibrary(current, photos) : current, slide.id, photos, ids).deck);
-    setNote(added === 0 ? i.full(MAX_INSTANTS) : added < photos.length ? i.addedSome(added, photos.length) : null);
+    // Photos that fit neither on the cover nor in the full library are gone, so the note never says they are kept.
+    setNote(lost ? `${i.full(MAX_INSTANTS)} ${l.full(MAX_LIBRARY)}` : added === 0 ? i.full(MAX_INSTANTS) : added < photos.length ? i.addedSome(added, photos.length) : null);
     return added > 0 ? ids[0] : null;
   };
 
@@ -178,14 +194,17 @@ export function InstantFields({ deck, slide, onChange, onUploaded, store, render
   /**
    * Photos uploaded or found in the photo dialog. They are recorded as uploads first, then join the library and,
    * in the same change, the cover or the frame being replaced. The dialog keeps the `onAdd` of the render it opened
-   * in, so the room on the cover is read from `frames` and the deck from the update.
+   * in, so the room on the cover and in the library is read from `frames` and `library`, and the deck from the
+   * update.
    */
   const fromDialog = (photos: Photo[]) => {
     if (!photos.length) return;
     onUploaded(photos);
     if (picker?.mode === "replace") {
       const target = picker.id;
+      const lost = notKept(photos, photos.slice(1));
       onChange((current) => replaceInstantPhoto(addToLibrary(current, photos), slide.id, target, photos[0]));
+      setNote(lost ? l.full(MAX_LIBRARY) : null);
       setDialog(false);
       closePicker();
       return;
