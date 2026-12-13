@@ -453,16 +453,17 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   }, [activePhoto, slide, deck, photoVersion, ensure]);
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
-  // What Auto draws on the open slide, read on what the preview shows (full photos, else small copies). The contrast
-  // warning reads the full photos only, as a download does, the same way the strip's marks do.
-  const autoPick: AutoPick = useMemo(() => (layout?.logo ? readUnderLogo(layout, eitherPhoto(renderer.photos, renderer.thumbs))?.auto ?? null : null), [layout, renderer]);
-  const logoContrast = useMemo(() => (layout ? logoContrastWarning(layout, renderer.photos) : null), [layout, renderer]);
+  // What Auto draws and whether the logo is hard to see, read on what the preview shows: full photos, else small
+  // copies. A slide that was never opened has only its small copies, so the strip's marks read those too.
+  const previewPhotos = useMemo(() => eitherPhoto(renderer.photos, renderer.thumbs), [renderer]);
+  const autoPick: AutoPick = useMemo(() => (layout?.logo ? readUnderLogo(layout, previewPhotos)?.auto ?? null : null), [layout, previewPhotos]);
+  const logoContrast = useMemo(() => (layout ? logoContrastWarning(layout, previewPhotos) : null), [layout, previewPhotos]);
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
   // Every slide is laid out again to find the ones to fix; deferred, so typing in a long carousel stays quick.
   const checkedDeck = useDeferredValue(deck);
   const issues = useMemo(
-    () => (renderer.measureFor && renderer.fontsReady(checkedDeck) ? slideIssues(checkedDeck, renderer.measureFor, t, renderer.photos) : []),
-    [checkedDeck, renderer, t],
+    () => (renderer.measureFor && renderer.fontsReady(checkedDeck) ? slideIssues(checkedDeck, renderer.measureFor, t, previewPhotos) : []),
+    [checkedDeck, renderer, previewPhotos, t],
   );
   const issueMarks = useMemo(() => issuesBySlide(issues), [issues]);
   /** How many slides hold more text than fits at their size. */

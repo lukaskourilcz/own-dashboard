@@ -7,7 +7,7 @@ import type { StudioRenderer } from "@/components/text-carousels/use-studio-rend
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { photoKey } from "@/lib/text-carousels/canvas";
+import { photoKey, type PhotoImage } from "@/lib/text-carousels/canvas";
 import { addInstants } from "@/lib/text-carousels/instants";
 import { newDeckLogo } from "@/lib/text-carousels/logo";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
@@ -68,6 +68,20 @@ describe("checkDeck with instant photos and a logo", () => {
     const line = t.exporter.checkSlide(1, t.editor.logoWarnings.contrast("white", 1.4));
     expect(issues).toContainEqual({ level: "info", text: line, slideId: deck.slides[0].id });
     expect(mocks.contrast).toHaveBeenCalledWith(expect.anything(), ready.photos);
+  });
+
+  it("reads a slide's photo from its small copy while the full size is not loaded", () => {
+    // A black logo over a light photo on a slide that was never opened: only the strip's small copy is loaded.
+    const PHOTO: Photo = { kind: "upload", path: `${OWNER}/${CAROUSEL}/1a57a000-0000-4000-8000-000000000002.jpg`, focus: { x: 0.5, y: 0.5 } };
+    const base = withLogo();
+    const deck: Deck = { ...base, logo: { ...base.logo!, ink: "black" }, slides: base.slides.map((slide, index) => (index === 0 ? { ...slide, photo: PHOTO } : slide)) };
+    // The stand-in reads the light photo where it finds one, else the dark ground under a missing photo.
+    mocks.contrast.mockImplementation((_layout: unknown, photos: { get: (key: string) => unknown }) => (photos.get(photoKey(PHOTO)) ? null : { kind: "logo-contrast", ink: "black", ratio: 1.2 }));
+    const line = t.exporter.checkSlide(1, t.editor.logoWarnings.contrast("black", 1.2));
+    const thumbs = new Map([[photoKey(PHOTO), {} as PhotoImage]]);
+    expect(texts(deck, { ...ready, thumbs } as typeof ready)).not.toContain(line);
+    // With neither size loaded there is nothing to read but the ground.
+    expect(texts(deck)).toContain(line);
   });
 
   it("adds no line for a deck with neither", () => {
