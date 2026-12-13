@@ -60,7 +60,7 @@ import {
   updateSlide,
 } from "@/lib/text-carousels/deck";
 import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
-import { applyLook, resetOwnLooks, styleInScope, type LookScope } from "@/lib/text-carousels/looks";
+import { applyLook, bandInScope, resetOwnLooks, styleInScope, type LookScope } from "@/lib/text-carousels/looks";
 import {
   ACCENTS,
   BAND_POSITIONS,
@@ -418,6 +418,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   // With nothing ticked, "selected" has no slides of its own and falls back to the slide being edited.
   const scope: LookScope = lookScope === "selected" && !selected.length ? "slide" : lookScope;
   const changeStyle = (next: Partial<TextStyle>, key: string) => change((current) => styleInScope(current, scope, slide.id, selected, next), `style:${scope}:${slide.id}:${key}`);
+  // The band place follows "Applies to" like the controls beside it.
+  const changeBand = (band: TextSlide["band"]) => change((current) => bandInScope(current, scope, slide.id, selected, band));
   const changeDeckStyle = (next: Partial<DeckStyle>, key: string) => change((current) => ({ ...current, style: { ...current.style, ...next } }), `deck:${key}`);
   const changeCover = (next: Partial<CoverStyle>, key: string) => change((current) => {
     const cover = current.slides.find((item) => item.id === slide.id);
@@ -980,7 +982,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                   </div>
                   <div className="flex flex-wrap gap-x-6 gap-y-3">
                     <SizeStepper legend={e.slideSize} value={textSlide.size ?? deck.bodySize} auto={textSlide.size === null} onAuto={() => changeSlide({ size: null })} onChange={(size) => changeSlide({ size }, "size")} t={t} />
-                    <Choice legend={e.band} options={BAND_POSITIONS} value={textSlide.band} labels={e.bands} onChange={(band) => changeSlide({ band })} />
+                    <Choice legend={e.band} options={BAND_POSITIONS} value={textSlide.band} labels={e.bands} onChange={changeBand} />
                   </div>
                   <TextStyleControls value={look} onChange={changeStyle} markFallback={markColorOf({ ...deck, style: { ...deck.style, markColor: null } }, { ...look, markColor: null })} t={t} />
                   <div className="space-y-1 border-t border-border pt-3">

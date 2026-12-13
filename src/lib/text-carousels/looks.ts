@@ -143,6 +143,12 @@ export function styleInScope(deck: Deck, scope: LookScope, slideId: string, sele
   return styleSlides(deck, scope === "selected" ? [...new Set([slideId, ...selected])] : [slideId], change);
 }
 
+/** Moves the text band on the slides the scope names: the open slide, the open and the ticked ones, or every text slide. */
+export function bandInScope(deck: Deck, scope: LookScope, slideId: string, selected: ReadonlyArray<string>, band: TextSlide["band"]): Deck {
+  const ids = scope === "all" ? null : new Set(scope === "selected" ? [slideId, ...selected] : [slideId]);
+  return { ...deck, slides: deck.slides.map((slide) => (slide.kind === "text" && (!ids || ids.has(slide.id)) && slide.band !== band ? { ...slide, band } : slide)) };
+}
+
 /** How many text slides have a look of their own, which a carousel look does not reach. */
 export function ownLookCount(deck: Deck): number {
   return deck.slides.filter((slide) => slide.kind === "text" && slide.style && Object.keys(slide.style).length > 0).length;

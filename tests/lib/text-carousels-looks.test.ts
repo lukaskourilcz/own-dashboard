@@ -11,7 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { createDeck, mergeWithNext, removeSlide, splitSlideAt, updateSlide } from "@/lib/text-carousels/deck";
 import { layoutSlide, type DrawOp } from "@/lib/text-carousels/layout";
-import { applyLook, CAPTION_FOLD, captionFold, contrast, lookMarkColor, lookMatches, LOOK_IDS, LOOK_PRESETS, ownLookCount, resetOwnLooks, styleAll, styleInScope, type LookId } from "@/lib/text-carousels/looks";
+import { applyLook, bandInScope, CAPTION_FOLD, captionFold, contrast, lookMarkColor, lookMatches, LOOK_IDS, LOOK_PRESETS, ownLookCount, resetOwnLooks, styleAll, styleInScope, type LookId } from "@/lib/text-carousels/looks";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { ACCENTS, coverStyle, DEFAULT_DECK_STYLE, DeckSchema, DeckStyleSchema, emptyTextSlide, textStyle, type CoverSlide, type Deck, type TextSlide } from "@/lib/text-carousels/model";
 
@@ -206,6 +206,21 @@ describe("how far a change of look reaches", () => {
     const all = styleInScope(one, "all", second, [third], { align: "left" });
     expect(own(all)).toEqual([null, null, null, null]);
     expect(all.style.align).toBe("left");
+  });
+
+  it("moves the text band on the open slide, the ticked slides or every text slide", () => {
+    const deck = story();
+    const [coverId, first, second, third] = deck.slides.map((slide) => slide.id);
+    const bands = (next: Deck) => texts(next).map((slide) => slide.band);
+    const start = bands(deck)[0];
+
+    expect(bands(bandInScope(deck, "slide", second, [third], "top"))).toEqual([start, "top", start, start]);
+    expect(bands(bandInScope(deck, "selected", first, [third, coverId], "top"))).toEqual(["top", start, "top", start]);
+    const all = bandInScope(deck, "all", second, [], "top");
+    expect(bands(all)).toEqual(["top", "top", "top", "top"]);
+    // The cover has no band and is left as it was.
+    expect(all.slides[0]).toBe(deck.slides[0]);
+    expect(DeckSchema.parse(all)).toEqual(all);
   });
 
   it("counts the slides with their own look and lets them follow the carousel again", () => {
