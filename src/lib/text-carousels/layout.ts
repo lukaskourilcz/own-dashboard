@@ -1,6 +1,6 @@
 import { averageColor, bestText, isLight, mix, NEAR_BLACK, readableOn, WHITE } from "./color";
 import { defaultPalette, generatedBackground, type Box, type GeneratedBackground } from "./closing-background";
-import { BODY_WEIGHTS, cssFamily, HEAVY_WEIGHTS, TITLE_WEIGHTS, type BodyFont, type FontFamily } from "./fonts";
+import { BODY_WEIGHTS, cssFamily, HEAVY_WEIGHTS, TITLE_WEIGHTS, type BodyFont, type FontFamily, type HandFont } from "./fonts";
 import { plainText, type InlineStyle } from "./inline";
 import {
   BODY_SIZE_MIN,
@@ -19,6 +19,7 @@ import {
   type Deck,
   type Format,
   type Logo,
+  type LogoInk,
   type Photo,
   type Picture,
   type Slide,
@@ -33,6 +34,9 @@ import { balanceLines, typeset, type Measure, type StyleMeasure, type Typeset } 
  * 1080 tall). The browser draws them on a canvas for the editor and for the exported picture, so both always match.
  * Text is measured with the same fonts the canvas draws with, passed in as `measureFor`.
  */
+
+/** A box in slide pixels. The one type for every box, declared beside the closing slide's background. */
+export type { Box } from "./closing-background";
 
 export type FontSpec = { family: FontFamily; weight: number; size: number; italic?: boolean };
 export type MeasureFor = (font: FontSpec) => Measure;
@@ -99,13 +103,37 @@ export type GradientGeometry =
   | { kind: "linear"; x0: number; y0: number; x1: number; y1: number }
   | { kind: "radial"; x0: number; y0: number; r0: number; x1: number; y1: number; r1: number };
 
-export type DrawOp =
-  /**
-   * The slide's ground colour, then the photo over it. The closing slide's blurred cover background is this op
-   * too: `picturePhoto(cover)` with `blur` and `darken` set, so it loads and draws like any photo.
-   */
-  | { kind: "photo"; photo: Photo | null; ground: string }
-  | { kind: "rect"; x: number; y: number; w: number; h: number; color: string; alpha: number; radius?: number }
+/**
+ * One drawn piece of a handwritten note: a word for a pen, a letter for a marker. `x` and `y` are its centre and
+ * baseline offset from the line's centre and baseline; `w` is its measured width; `angle` turns it in degrees.
+ * `passes` are the marker's extra strokes, each offset from the first.
+ */
+export type HandUnit = { text: string; x: number; y: number; w: number; size: number; angle: number; alpha: number; passes: Array<{ dx: number; dy: number }> };
+/** A pale spot in a ballpoint line, where the pen gave less ink. Line coordinates, as a unit's. */
+export type HandPatch = { x: number; y: number; radius: number; alpha: number };
+/** One line of a handwritten note. x and baseline are the line's centre and baseline; angle is its slope in degrees. */
+export type HandOp = {
+  kind: "hand";
+  x: number;
+  baseline: number;
+  angle: number;
+  family: HandFont;
+  color: string;
+  recipe: "pen" | "marker";
+  size: number;
+  width: number;
+  units: HandUnit[];
+  patches: HandPatch[];
+  /** The frame's strip: a note never draws over its photo. */
+  clip: Box;
+};
+/** A photo cover-fitted into a box, with its own focus, zoom, darken, blur and gray, clipped to the box. */
+export type PhotoBoxOp = { kind: "photoBox"; photo: Photo; x: number; y: number; w: number; h: number; placeholder: string; film: boolean; recess: DrawShadow | null; edge: string | null };
+
+/** Ops that may stand inside a group. Spelled out, so the recursive type stays simple. */
+export type LeafOp =
+  /** `shadows`, each cast by the box's own fill, back to front, before the box is filled. */
+  | { kind: "rect"; x: number; y: number; w: number; h: number; color: string; alpha: number; radius?: number; shadows?: DrawShadow[] }
   /** Rectangles filled together as one path: see-through ones that touch show no line where they meet. */
   | { kind: "shape"; rects: Array<{ x: number; y: number; w: number; h: number }>; color: string; alpha: number }
   | { kind: "text"; text: string; x: number; y: number; font: FontSpec; color: string; align: TextAlign; shadow?: boolean }
@@ -114,12 +142,30 @@ export type DrawOp =
    * A cover or a logo file, shown whole in its box. `placeholder` fills the box while the picture is not loaded or
    * failed; a download stops before it would draw one. A picture with `alpha` is drawn once with its shadow, which
    * then follows its shape; the layout gives it radius 0 and no edge, as a rounded box would not fit its shape.
+   * `ink`, "#rrggbb" or "auto", draws the picture's shape in one flat colour and keeps its see-through parts clear.
    */
-  | { kind: "image"; picture: Picture; x: number; y: number; w: number; h: number; radius: number; shadow: DrawShadow | null; edge: string | null; placeholder: string }
-  /** A box filled with a gradient, for the closing slide's generated backgrounds. */
-  | { kind: "gradient"; x: number; y: number; w: number; h: number; geometry: GradientGeometry; stops: GradientStop[] }
+  | { kind: "image"; picture: Picture; x: number; y: number; w: number; h: number; radius: number; shadow: DrawShadow | null; edge: string | null; placeholder: string; ink?: string }
+  /** A box filled with a gradient, for the closing slide's generated backgrounds. `radius` rounds the box. */
+  | { kind: "gradient"; x: number; y: number; w: number; h: number; geometry: GradientGeometry; stops: GradientStop[]; radius?: number }
+  | PhotoBoxOp
+  | HandOp;
+
+/**
+ * Ops drawn in a box of w × h whose centre stands at (x, y), turned by angle degrees clockwise. Children use the
+ * box's own coordinates, origin top left. An instant photo's frame is one group, with the id `instant:<photo id>`.
+ */
+export type GroupOp = { kind: "group"; id: string; x: number; y: number; angle: number; w: number; h: number; ops: LeafOp[] };
+
+export type DrawOp =
+  /**
+   * The slide's ground colour, then the photo over it. The closing slide's blurred cover background is this op
+   * too: `picturePhoto(cover)` with `blur` and `darken` set, so it loads and draws like any photo.
+   */
+  | { kind: "photo"; photo: Photo | null; ground: string }
   /** Fine noise over the whole slide at a low opacity, the same for the same seed, so gradients do not band in a JPG. */
-  | { kind: "grain"; seed: number; alpha: number };
+  | { kind: "grain"; seed: number; alpha: number }
+  | GroupOp
+  | LeafOp;
 
 export type SlideWarning =
   | { kind: "empty" }
@@ -133,7 +179,23 @@ export type SlideWarning =
   /** The closing slide's heading or line takes more than two lines, or its logos more than three rows. */
   | { kind: "too-long"; part: "heading" | "caption" | "logos" }
   /** A cover drawn taller than 0.8 of its own pixels may look blurry; `height` is the height to upload it at. */
-  | { kind: "soft"; cover: ClosingCover; height: number };
+  | { kind: "soft"; cover: ClosingCover; height: number }
+  /** The narrowest instant photo frame shown is under 240 px wide; `width` is its width, rounded. */
+  | { kind: "instant-small"; width: number }
+  /** The cover has no room for its instant photos, so they are left out. */
+  | { kind: "instant-no-room" }
+  /** A note does not fit its frame at the smallest size; `photo` is the frame's place in the list, from 1. */
+  | { kind: "note-long"; photo: number }
+  /** The logo gave way to the instant photos; `width` is the width it is drawn at. */
+  | { kind: "logo-shrunk"; width: number }
+  /** The logo does not fit on the slide, so it is left out. */
+  | { kind: "logo-no-room" }
+  /** The logo is drawn wider than 0.8 of its file's width; `drawn` and `file` are both widths in pixels. */
+  | { kind: "logo-soft"; drawn: number; file: number }
+  /** On a 1:1 cover the logo reaches into what the profile grid cuts off. */
+  | { kind: "logo-grid" }
+  /** The flat logo colour has under 3:1 contrast with what lies under it, measured on the drawn pixels. */
+  | { kind: "logo-contrast"; ink: "white" | "black"; ratio: number };
 
 /**
  * Where a missing cover goes on a closing slide with no cover. The editor draws these boxes over the preview; they
@@ -142,7 +204,12 @@ export type SlideWarning =
  */
 export type ClosingSlot = { part: ClosingCover; x: number; y: number; w: number; h: number; radius: number; light: boolean };
 
-export type SlideLayout = { width: number; height: number; ops: DrawOp[]; warnings: SlideWarning[]; slots?: ClosingSlot[] };
+/** The height a cover or closing layout leaves for the logo, and where it starts. `h` 0 means there is no room. */
+export type LogoSlot = { y: number; h: number };
+/** Where the logo is drawn: `at` is its image op's index in `ops`, `mode` the slide's logo colour. */
+export type SlideLogo = { at: number; x: number; y: number; w: number; h: number; mode: LogoInk };
+
+export type SlideLayout = { width: number; height: number; ops: DrawOp[]; warnings: SlideWarning[]; slots?: ClosingSlot[]; logoSlot?: LogoSlot; logo?: SlideLogo };
 /** Where a slide sits in its carousel, for the slide number. */
 export type SlidePosition = { index: number; total: number };
 

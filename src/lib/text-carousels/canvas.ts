@@ -103,8 +103,10 @@ export function eitherPhoto(first: PhotoSource, second?: PhotoSource): PhotoSour
   return second ? { get: (key) => first.get(key) ?? second.get(key) } : first;
 }
 
+/** An image's own size. Outside a browser, as in node tests, there is no HTMLImageElement and any image is a bitmap. */
 function imageSize(image: PhotoImage): { width: number; height: number } {
-  return image instanceof HTMLImageElement ? { width: image.naturalWidth, height: image.naturalHeight } : { width: image.width, height: image.height };
+  const element = typeof HTMLImageElement !== "undefined" && image instanceof HTMLImageElement;
+  return element ? { width: image.naturalWidth, height: image.naturalHeight } : { width: image.width, height: image.height };
 }
 
 /**
@@ -260,19 +262,32 @@ function drawGradient(context: CanvasRenderingContext2D, op: GradientOp) {
   context.fillRect(op.x, op.y, op.w, op.h);
 }
 
-export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout, photos: PhotoSource, scale = 1) {
+type DrawEnv = { layout: SlideLayout; photos: PhotoSource; scale: number };
+
+/**
+ * Draws one op. Each op starts at full opacity and keeps its composite mode, filter, shadow, clip and transform
+ * between its own save and restore, so nothing leaks into the next op. A group draws its children in its own
+ * turned box. `at` is the op's index in the layout, null inside a group.
+ */
+function drawOp(context: CanvasRenderingContext2D, op: DrawOp, env: DrawEnv, at: number | null): void {
   context.save();
-  context.setTransform(scale, 0, 0, scale, 0, 0);
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = "high";
-  for (const op of layout.ops) {
-    context.globalAlpha = 1;
-    if (op.kind === "photo") {
+  context.globalAlpha = 1;
+  drawOpBody(context, op, env, at);
+  context.restore();
+}
+
+function drawOpBody(context: CanvasRenderingContext2D, op: DrawOp, env: DrawEnv, at: number | null): void {
+  const { layout, photos, scale } = env;
+  switch (op.kind) {
+    case "photo": {
       context.fillStyle = op.ground;
       context.fillRect(0, 0, layout.width, layout.height);
       const image = op.photo ? photos.get(photoKey(op.photo)) : undefined;
       if (op.photo && image) drawPhoto(context, image, op.photo, layout.height, scale);
-    } else if (op.kind === "rect") {
+      return;
+    }
+    case "rect":
+      // Shadows are not drawn yet.
       context.globalAlpha = op.alpha;
       context.fillStyle = op.color;
       if (op.radius && typeof context.roundRect === "function") {
@@ -280,7 +295,8 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
         context.roundRect(op.x, op.y, op.w, op.h, op.radius);
         context.fill();
       } else context.fillRect(op.x, op.y, op.w, op.h);
-    } else if (op.kind === "shape") {
+      return;
+    case "shape":
       // One path and one fill. Filled one by one, two see-through rectangles that share an edge each cover a
       // part of the pixel row the edge falls in, and the photo shows through that row as a thin line.
       context.globalAlpha = op.alpha;
@@ -288,7 +304,8 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
       context.beginPath();
       for (const rect of op.rects) context.rect(rect.x, rect.y, rect.w, rect.h);
       context.fill();
-    } else if (op.kind === "arrow") {
+      return;
+    case "arrow": {
       const half = op.size / 2;
       context.strokeStyle = op.color;
       context.lineWidth = op.size * 0.16;
@@ -301,15 +318,41 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
       context.lineTo(op.x + half, op.y);
       context.lineTo(op.x + half * 0.2, op.y + half * 0.7);
       context.stroke();
-    } else if (op.kind === "image") {
+      return;
+    }
+    case "image":
+      // The ink is not drawn yet, so a logo shows in its own colours. `at` will tell the logo op, the one Auto
+      // reads under, from the others.
+      void at;
       drawPicture(context, op, photos, scale);
-    } else if (op.kind === "gradient") {
+      return;
+    case "gradient":
+      // The rounded box is not drawn yet.
       drawGradient(context, op);
-    } else if (op.kind === "grain") {
+      return;
+    case "grain":
       // Not drawn, and the layout makes none. Measured on a JPG export at 0.92: the glow steps one level in 255 at
       // a time. Noise broke up the flat steps but left the rings as strong, about one level, and they are hard to
       // see at normal contrast, so grain would only add noise.
-    } else {
+      return;
+    case "group":
+      context.translate(op.x, op.y);
+      context.rotate((op.angle * Math.PI) / 180);
+      context.translate(-op.w / 2, -op.h / 2);
+      for (const child of op.ops) drawOp(context, child, env, null);
+      return;
+    case "photoBox":
+      // The box in its placeholder colour, as an undeveloped print. The photo is not drawn yet.
+      if (!(op.w > 0 && op.h > 0)) return;
+      boxPath(context, op.x, op.y, op.w, op.h, 0);
+      context.clip();
+      context.fillStyle = op.placeholder;
+      context.fillRect(op.x, op.y, op.w, op.h);
+      return;
+    case "hand":
+      // Notes are not drawn yet.
+      return;
+    case "text":
       context.font = fontCss(op.font);
       context.fillStyle = op.color;
       context.textAlign = op.align;
@@ -320,13 +363,22 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
         context.shadowOffsetY = Math.max(1, op.font.size * 0.05 * scale);
       }
       context.fillText(op.text, op.x, op.y);
-      if (op.shadow) {
-        context.shadowColor = "transparent";
-        context.shadowBlur = 0;
-        context.shadowOffsetY = 0;
-      }
+      return;
+    default: {
+      // Every kind is drawn above; a new kind fails to compile here instead of being drawn as text.
+      const unknown: never = op;
+      void unknown;
     }
   }
+}
+
+export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout, photos: PhotoSource, scale = 1) {
+  context.save();
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  const env: DrawEnv = { layout, photos, scale };
+  layout.ops.forEach((op, at) => drawOp(context, op, env, at));
   context.restore();
 }
 
