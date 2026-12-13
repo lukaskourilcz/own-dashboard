@@ -1,6 +1,6 @@
 import { cssFamily, facesFor, type FontFamily } from "./fonts";
-import { fontCss, layoutSlide, memoMeasureFor, type DrawOp, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
-import { coverStyle, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
+import { fontCss, layoutSlide, memoMeasureFor, type DrawOp, type DrawShadow, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
+import { coverStyle, pictureKey, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
 /**
  * Browser-only drawing of slide layouts. The editor preview, the thumbnails and the exported pictures all go
@@ -179,15 +179,60 @@ function boxPath(context: CanvasRenderingContext2D, x: number, y: number, w: num
   else context.rect(x, y, w, h);
 }
 
+/** Sets a shadow in slide pixels. Canvas shadows ignore the transform, so blur and offset are scaled here. */
+function castShadow(context: CanvasRenderingContext2D, shadow: DrawShadow, scale: number) {
+  context.shadowColor = shadow.color;
+  context.shadowBlur = shadow.blur * scale;
+  context.shadowOffsetX = 0;
+  context.shadowOffsetY = shadow.offsetY * scale;
+}
+
 /**
- * A cover or a logo file in its box. So far only the placeholder is drawn: a faint box in the placeholder colour,
- * which is what a picture that is still loading or failed shows.
+ * A cover or a logo file, whole in its box; the layout gives the box the picture's own shape. While the picture is
+ * not loaded, or failed, a faint box in the placeholder colour stands in; a download stops before it would draw one.
+ *
+ * A picture with see-through parts is drawn once, with its shadow, so the shadow follows its shape. Drawn twice,
+ * its half see-through edges would come out darker. An opaque picture casts its shadow from its rounded box, is
+ * drawn clipped to that box and gets the edge line the layout asks for. Every shadow is set between save and
+ * restore, so nothing drawn after the picture gets one.
  */
-function drawPicture(context: CanvasRenderingContext2D, op: ImageOp) {
-  context.globalAlpha = 0.12;
-  context.fillStyle = op.placeholder;
+function drawPicture(context: CanvasRenderingContext2D, op: ImageOp, photos: PhotoSource, scale: number) {
+  const image = photos.get(pictureKey(op.picture));
+  if (!image) {
+    context.globalAlpha = 0.12;
+    context.fillStyle = op.placeholder;
+    boxPath(context, op.x, op.y, op.w, op.h, op.radius);
+    context.fill();
+    return;
+  }
+  if (op.picture.alpha) {
+    context.save();
+    if (op.shadow) castShadow(context, op.shadow, scale);
+    context.drawImage(image, op.x, op.y, op.w, op.h);
+    context.restore();
+    return;
+  }
+  if (op.shadow) {
+    // The box is filled only to cast the shadow; the picture covers the fill.
+    context.save();
+    castShadow(context, op.shadow, scale);
+    context.fillStyle = "#000000";
+    boxPath(context, op.x, op.y, op.w, op.h, op.radius);
+    context.fill();
+    context.restore();
+  }
+  context.save();
   boxPath(context, op.x, op.y, op.w, op.h, op.radius);
-  context.fill();
+  context.clip();
+  context.drawImage(image, op.x, op.y, op.w, op.h);
+  context.restore();
+  if (op.edge) {
+    // A 2 px line just inside the box, so it never shows beyond the picture.
+    context.strokeStyle = op.edge;
+    context.lineWidth = 2;
+    boxPath(context, op.x + 1, op.y + 1, op.w - 2, op.h - 2, Math.max(0, op.radius - 1));
+    context.stroke();
+  }
 }
 
 /** A #rrggbb colour at an opacity, as the canvas reads it. */
@@ -257,7 +302,7 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
       context.lineTo(op.x + half * 0.2, op.y + half * 0.7);
       context.stroke();
     } else if (op.kind === "image") {
-      drawPicture(context, op);
+      drawPicture(context, op, photos, scale);
     } else if (op.kind === "gradient") {
       drawGradient(context, op);
     } else if (op.kind === "grain") {
