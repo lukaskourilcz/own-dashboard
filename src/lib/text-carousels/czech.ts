@@ -153,10 +153,22 @@ function counted(nextBare: string, nextCore: string): boolean {
   return !(ONE_LETTER.has(word) || PREPOSITIONS.has(word) || SOMETIMES_PREPOSITIONS.has(word) || CONJUNCTIONS.has(word) || NOT_COUNTED.has(word));
 }
 
+/** Set when a bond was decided by the word before the pair, so the answer is not remembered for the pair alone. */
+let readPrevious = false;
+
 /** Whether the paragraph has just started a sentence: nothing before, or a word that ended one. */
 function sentenceStart(previous: string | undefined): boolean {
+  readPrevious = true;
   return previous === undefined || ENDS_SENTENCE.test(previous);
 }
+
+/**
+ * Bonds already worked out, by word and next word. A story repeats the same pairs every time it is set again (each
+ * size tried, each slide laid out, each keystroke), and the answer for a pair never changes.
+ */
+const REMEMBERED_PAIRS = 20_000;
+const remembered: [Map<string, Map<string, Bond>>, Map<string, Map<string, Bond>>] = [new Map(), new Map()];
+let rememberedCount = 0;
 
 /**
  * How firmly `word` holds `next`, the word after it in the same paragraph. Both are plain words as typed (no
@@ -165,6 +177,30 @@ function sentenceStart(previous: string | undefined): boolean {
  */
 export function bondAfter(word: string, next: string, options: BondOptions = {}): Bond {
   if (!word || !next) return "free";
+  const cache = remembered[options.display ? 1 : 0];
+  let byNext = cache.get(word);
+  const known = byNext?.get(next);
+  if (known !== undefined) return known;
+  readPrevious = false;
+  const bond = decideBond(word, next, options);
+  if (!readPrevious) {
+    if (rememberedCount >= REMEMBERED_PAIRS) {
+      remembered[0].clear();
+      remembered[1].clear();
+      rememberedCount = 0;
+      byNext = undefined;
+    }
+    if (!byNext) {
+      byNext = new Map();
+      cache.set(word, byNext);
+    }
+    byNext.set(next, bond);
+    rememberedCount += 1;
+  }
+  return bond;
+}
+
+function decideBond(word: string, next: string, options: BondOptions): Bond {
   const first = bare(word);
   const firstLower = lower(first);
   const nextBare = bare(next);
@@ -213,7 +249,10 @@ export function bondAfter(word: string, next: string, options: BondOptions = {})
   }
 
   // 2 h 40 min: a unit between two numbers holds the second one.
-  if (UNITS.has(first) && options.previous !== undefined && NUMBER.test(bare(options.previous)) && /^\d/u.test(nextBare)) return "strong";
+  if (UNITS.has(first) && /^\d/u.test(nextBare)) {
+    readPrevious = true;
+    if (options.previous !== undefined && NUMBER.test(bare(options.previous))) return "strong";
+  }
 
   // 16. ledna | 1972: the year may be parted from the month, but better not.
   if (MONTHS.has(lower(core(word))) && first === core(word) && YEAR_LIKE.test(nextCore)) return "weak";

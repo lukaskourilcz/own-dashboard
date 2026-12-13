@@ -89,6 +89,8 @@ export function wrapOpenMarks(text: string, before: InlineMark[], after: InlineM
 
 /** Splits text into runs of one style each; adjacent runs of the same style are merged. */
 export function parseInline(text: string): Run[] {
+  // Most paragraphs carry no mark at all; they are one plain run.
+  if (!/[*_~=\\]/.test(text)) return text ? [{ text, style: PLAIN }] : [];
   const list = pieces(text);
   // A mark that has no partner later in the text stays as written.
   const paired = pairedMarks(list);
