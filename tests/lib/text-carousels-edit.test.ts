@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+import {
+  addToLibrary,
+  adjustPhoto,
+  applyPhoto,
+  clearPhoto,
+  copyFormat,
+  createDeck,
+  distributePhotos,
+  findInDeck,
+  inheritPhoto,
+  makeDefaultStyle,
+  mergeWithNext,
+  moveSlideTo,
+  removeFromLibrary,
+  removeSlides,
+  replaceInDeck,
+  splitSlideAt,
+  styleSlides,
+} from "@/lib/text-carousels/deck";
+import { plainText } from "@/lib/text-carousels/inline";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
+import { DeckSchema, MAX_LIBRARY, slidePhoto, textStyle, uploadPaths, type Deck, type Photo, type TextSlide } from "@/lib/text-carousels/model";
+
+const OWNER = "11111111-1111-4111-8111-111111111111";
+const CAROUSEL = "0b7c2a43-5f0e-4b55-9d5a-2f4f8e0f1c11";
+const upload = (n: number): Photo => ({ kind: "upload", path: `${OWNER}/${CAROUSEL}/00000000-0000-4000-8000-${String(n).padStart(12, "0")}.jpg`, focus: { x: 0.5, y: 0.5 } });
+
+function story(): Deck {
+  const text = ["První odstavec o vlaku.", "Druhý odstavec o lese.", "Třetí odstavec o sněhu.", "Čtvrtý odstavec o nádraží."].join("\n---\n");
+  return createDeck({ text, title: "Vlak", subtitle: "Příběh", photo: upload(1) }, metricsMeasureFor).deck;
+}
+
+const ids = (deck: Deck) => deck.slides.map((slide) => slide.id);
+const texts = (deck: Deck) => deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
+
+describe("photos on slides", () => {
+  it("starts the library with the first photo", () => {
+    const deck = story();
+    expect(deck.library).toEqual([upload(1)]);
+    expect(deck.slides).toHaveLength(5);
+  });
+
+  it("puts a photo on every slide, clearing the slides' own choices", () => {
+    const deck = applyPhoto(story(), upload(2), [story().slides[1].id]);
+    const everywhere = applyPhoto({ ...deck, slides: deck.slides.map((slide, index) => (index === 1 ? { ...slide, photo: upload(3) } : slide)) }, upload(4), "all");
+    expect(everywhere.photo).toEqual(upload(4));
+    expect(everywhere.slides.every((slide) => slidePhoto(everywhere, slide)?.kind === "upload" && slidePhoto(everywhere, slide) === everywhere.photo)).toBe(true);
+    expect(everywhere.library.map((photo) => (photo as Extract<Photo, { kind: "upload" }>).path.slice(-6))).toEqual(["01.jpg", "02.jpg", "04.jpg"]);
+  });
+
+  it("puts a photo on chosen slides only", () => {
+    const deck = story();
+    const [, second, , fourth] = ids(deck);
+    const next = applyPhoto(deck, upload(2), [second, fourth]);
+    expect(next.slides.map((slide) => (slidePhoto(next, slide) as Extract<Photo, { kind: "upload" }>).path.slice(-6))).toEqual(["01.jpg", "02.jpg", "01.jpg", "02.jpg", "01.jpg"]);
+    expect(next.library).toHaveLength(2);
+    expect(DeckSchema.parse(next)).toEqual(next);
+  });
+
+  it("takes the photo off chosen slides and gives them the carousel photo back", () => {
+    const deck = story();
+    const [first, second] = ids(deck);
+    const bare = clearPhoto(deck, [first, second]);
+    expect(slidePhoto(bare, bare.slides[0])).toBeNull();
+    expect(slidePhoto(bare, bare.slides[2])).toEqual(upload(1));
+    const back = inheritPhoto(bare, [first]);
+    expect(slidePhoto(back, back.slides[0])).toEqual(upload(1));
+    expect("photo" in back.slides[0]).toBe(false);
+  });
+
+  it("removes a photo from the library and from every slide showing it", () => {
+    const deck = applyPhoto(story(), upload(2), [story().slides[2].id]);
+    const withSecond = applyPhoto(deck, upload(2), [deck.slides[3].id]);
+    const removed = removeFromLibrary(withSecond, upload(2));
+    expect(removed.library).toEqual([upload(1)]);
+    expect(removed.slides.every((slide) => slidePhoto(removed, slide) === removed.photo)).toBe(true);
+    expect([...uploadPaths(removed)]).toEqual([(upload(1) as Extract<Photo, { kind: "upload" }>).path]);
+  });
+
+  it("deals the library's photos out over the slides in turn", () => {
+    const deck = addToLibrary(story(), [upload(2), upload(3), upload(2)]);
+    expect(deck.library).toHaveLength(3);
+    const dealt = distributePhotos(deck);
+    expect(dealt.slides.map((slide) => (slidePhoto(dealt, slide) as Extract<Photo, { kind: "upload" }>).path.slice(-6))).toEqual(["01.jpg", "02.jpg", "03.jpg", "01.jpg", "02.jpg"]);
+    const some = distributePhotos(deck, [deck.slides[3].id, deck.slides[4].id]);
+    expect((slidePhoto(some, some.slides[3]) as Extract<Photo, { kind: "upload" }>).path.slice(-6)).toBe("01.jpg");
+    expect((slidePhoto(some, some.slides[4]) as Extract<Photo, { kind: "upload" }>).path.slice(-6)).toBe("02.jpg");
+    expect(some.slides[0].photo).toBeUndefined();
+  });
+
+  it("keeps the library at its limit", () => {
+    const many = Array.from({ length: MAX_LIBRARY + 5 }, (_, index) => upload(index + 10));
+    expect(addToLibrary(story(), many).library).toHaveLength(MAX_LIBRARY);
+  });
+
+  it("adjusts a photo on one slide or everywhere it is shown", () => {
+    const deck = story();
+    const one = adjustPhoto(deck, deck.slides[1].id, { zoom: 1.5, darken: 0.3 }, "slide");
+    expect(slidePhoto(one, one.slides[1])).toMatchObject({ zoom: 1.5, darken: 0.3 });
+    expect(slidePhoto(one, one.slides[2])?.zoom).toBeUndefined();
+    const all = adjustPhoto(one, one.slides[2].id, { gray: true, blur: 6 }, "everywhere");
+    expect(all.photo).toMatchObject({ gray: true, blur: 6 });
+    expect(slidePhoto(all, all.slides[1])).toMatchObject({ zoom: 1.5, gray: true, blur: 6 });
+    expect(all.library[0]).toMatchObject({ gray: true, blur: 6 });
+    expect(DeckSchema.parse(all)).toEqual(all);
+  });
+});
+
+describe("formatting slides", () => {
+  it("styles chosen text slides and returns a field to the carousel default", () => {
+    const deck = story();
+    const [, a, b] = ids(deck);
+    const styled = styleSlides(deck, [a, b], { align: "center", textColor: "#ff0000" });
+    expect(textStyle(styled, styled.slides[1]).align).toBe("center");
+    expect(textStyle(styled, styled.slides[3]).align).toBe("justify");
+    const reset = styleSlides(styled, [a], { align: undefined });
+    expect(textStyle(reset, reset.slides[1]).align).toBe("justify");
+    expect(textStyle(reset, reset.slides[1]).textColor).toBe("#ff0000");
+    expect(DeckSchema.parse(reset)).toEqual(reset);
+  });
+
+  it("copies a slide's look to other slides of its kind", () => {
+    const deck = story();
+    const [cover, a, b, c] = ids(deck);
+    const styled = { ...styleSlides(deck, [a], { bandColor: "#003366", lineHeight: 1.8 }), slides: styleSlides(deck, [a], { bandColor: "#003366", lineHeight: 1.8 }).slides.map((slide) => (slide.id === a ? { ...slide, size: 40, band: "top" as const } : slide)) };
+    const copied = copyFormat(styled, a, [cover, b, c]);
+    for (const slide of texts(copied).slice(1, 3)) {
+      expect(slide.style).toEqual({ bandColor: "#003366", lineHeight: 1.8 });
+      expect(slide.size).toBe(40);
+      expect(slide.band).toBe("top");
+    }
+    expect(copied.slides[0]).toEqual(styled.slides[0]);
+  });
+
+  it("makes a slide's look the carousel default", () => {
+    const deck = styleSlides(story(), [story().slides[1].id], {});
+    const [, a, b] = ids(deck);
+    const styled = styleSlides(styleSlides(deck, [a], { bodyFont: "inter", align: "left" }), [b], { align: "right", uppercase: true });
+    const made = makeDefaultStyle(styled, a);
+    expect(made.style.bodyFont).toBe("inter");
+    expect(made.style.align).toBe("left");
+    expect(texts(made)[0].style).toBeUndefined();
+    expect(texts(made)[1].style).toEqual({ uppercase: true });
+    expect(textStyle(made, made.slides[2]).align).toBe("left");
+  });
+});
+
+describe("slides", () => {
+  it("moves a slide to a position and removes several, keeping at least one", () => {
+    const deck = story();
+    const [cover, a, b] = ids(deck);
+    expect(ids(moveSlideTo(deck, b, 0)).slice(0, 3)).toEqual([b, cover, a]);
+    expect(ids(moveSlideTo(deck, cover, 99)).at(-1)).toBe(cover);
+    expect(ids(removeSlides(deck, new Set([a, b])))).toHaveLength(3);
+    expect(removeSlides(deck, new Set(ids(deck))).slides).toHaveLength(1);
+  });
+
+  it("splits a slide at the caret, carrying open marks and the slide's look", () => {
+    const base = story();
+    const id = base.slides[1].id;
+    const deck: Deck = { ...base, slides: base.slides.map((slide) => (slide.id === id && slide.kind === "text" ? { ...slide, body: "Začátek **tučného textu, který pokračuje** dál.", style: { align: "left" as const } } : slide)) };
+    const body = (deck.slides[1] as TextSlide).body;
+    const { deck: split, id: newId } = splitSlideAt(deck, id, body.indexOf("který"));
+    expect(newId).not.toBeNull();
+    const [first, second] = texts(split);
+    expect(first.body).toBe("Začátek **tučného textu,**");
+    expect(second.body).toBe("**který pokračuje** dál.");
+    expect(second.style).toEqual({ align: "left" });
+    expect(split.slides[2].id).toBe(newId);
+    expect(splitSlideAt(deck, id, 0).id).toBeNull();
+  });
+
+  it("merges a slide with the next one", () => {
+    const deck = story();
+    const merged = mergeWithNext(deck, deck.slides[1].id);
+    expect(merged.slides).toHaveLength(4);
+    expect(texts(merged)[0].body).toBe("První odstavec o vlaku.\nDruhý odstavec o lese.");
+    expect(mergeWithNext(deck, deck.slides[0].id)).toBe(deck);
+  });
+
+  it("finds and replaces text across the slides", () => {
+    const deck = story();
+    expect(findInDeck(deck, "odstavec").map((match) => match.count)).toEqual([1, 1, 1, 1]);
+    expect(findInDeck(deck, "VLAK", true)).toEqual([]);
+    expect(findInDeck(deck, "vlak").map((match) => match.field)).toEqual(["title", "body"]);
+    const replaced = replaceInDeck(deck, "odstavec", "kus $& textu");
+    expect(texts(replaced)[0].body).toBe("První kus $& textu o vlaku.");
+    const some = replaceInDeck(deck, "o", "0", false, [deck.slides[1].id]);
+    expect(plainText(texts(some)[0].body)).toBe("První 0dstavec 0 vlaku.");
+    expect(texts(some)[1].body).toBe("Druhý odstavec o lese.");
+  });
+});
