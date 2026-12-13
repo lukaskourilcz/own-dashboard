@@ -205,6 +205,21 @@ describe("loading the whole text again", () => {
     expect(long.deck.bodySize).toBe(long.size);
   });
 
+  it("asks for the size the owner asked for before, not the smaller one a low number of slides set", () => {
+    // The carousel as a split into few slides leaves it: text at 30 px, 36 px remembered as the size asked for.
+    const shrunk: Deck = { ...workedOn(EVEN_STORY), bodySize: 30, askedSize: 36 };
+    const back = replaceStory(shrunk, { text: EVEN_STORY, title: "", subtitle: "" }, measureFor);
+    expect([back.asked, back.size, back.deck.bodySize, back.deck.askedSize]).toEqual([36, 36, 36, undefined]);
+    valid(back.deck);
+    // A text that still needs smaller text keeps 36 px remembered for the next split.
+    const long = replaceStory(shrunk, { text: LONG_STORY, title: "", subtitle: "" }, measureFor);
+    expect(long.size).toBeLessThan(36);
+    expect([long.asked, long.deck.askedSize]).toEqual([36, 36]);
+    valid(long.deck);
+    // A carousel whose text was never set smaller than asked gains no field.
+    expect(replaceStory(workedOn(EVEN_STORY), { text: EVEN_STORY, title: "", subtitle: "" }, measureFor).deck).not.toHaveProperty("askedSize");
+  });
+
   it("leaves the carousel as it is when the text is empty", () => {
     const deck = workedOn(EVEN_STORY);
     expect(replaceStory(deck, { text: " \n\n ", title: "", subtitle: "" }, measureFor).deck).toBe(deck);

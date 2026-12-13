@@ -46,6 +46,7 @@ import {
   clearPhoto,
   copyFormat,
   duplicateSlide,
+  hasTextToSplit,
   insertTextSlide,
   makeDefaultStyle,
   mergeUp,
@@ -55,6 +56,7 @@ import {
   removeSlide,
   removeSlides,
   pasteIntoSlide,
+  resizeText,
   resplitDeck,
   shiftSentence,
   splitSlideAt,
@@ -551,13 +553,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     const caret = body.current?.caret();
     if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret));
   };
-  /** Joins a text slide into the one before it and says so when the two are too long for one slide. Returns the slide that holds both. */
+  /** Joins a text slide into the one before it and says why when the two cannot be joined. Returns the slide that holds both. */
   const joinUp = (id: string): { id: string; offset: number } | null => {
     const at = deck.slides.findIndex((item) => item.id === id);
     if (deck.slides[at]?.kind !== "text" || deck.slides[at - 1]?.kind !== "text") return null;
     const result = mergeUp(deck, id);
     if (!result.id) {
-      setSaid({ text: e.mergeTooLong, slides: deck.slides.length });
+      setSaid({ text: result.reason === "quotes" ? e.mergeBothQuotes : e.mergeTooLong, slides: deck.slides.length });
       return null;
     }
     change(() => result.deck);
@@ -577,14 +579,22 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     return true;
   };
   /**
-   * A long paste, or one with line breaks, is cleaned the way a new story is and flows on to new slides when this
-   * one cannot hold it. A short paste on one line is left to the browser.
+   * A paste into the text of slide `id`. A long paste, or one with line breaks, is cleaned the way a new story is
+   * and flows on to new slides when the slide cannot hold it. False: the paste is left to the browser, as a short
+   * one on one line is. True: it was taken and nothing changed. Otherwise the place right after the pasted text.
    */
-  const pasteText = (text: string, start: number, end: number): boolean => {
-    if (!textSlide || !canMeasure) return false;
-    const fitsField = textSlide.body.length - Math.abs(end - start) + text.length <= MAX_BODY_CHARS;
+  const pasteInto = (id: string, text: string, start: number, end: number): boolean | { slideId: string; offset: number } => {
+    const target = deck.slides.find((item) => item.id === id);
+    if (target?.kind !== "text") return false;
+    const fitsField = target.body.length - Math.abs(end - start) + text.length <= MAX_BODY_CHARS;
+    if (!canMeasure) {
+      // Nothing can be split before the font is there. The browser would cut a text longer than the field at the
+      // field's limit and say nothing, so that paste is not made and a line says why.
+      if (!fitsField) setSaid({ text: e.pasteNoFont, slides: deck.slides.length });
+      return !fitsField;
+    }
     if (fitsField && text.length < PASTE_FLOW_CHARS && !LINE_BREAK.test(text.trim())) return false;
-    const result = pasteIntoSlide(deck, slide.id, start, end, text, canMeasure);
+    const result = pasteIntoSlide(deck, id, start, end, text, canMeasure);
     if (result.deck === deck) {
       // Nothing of it fits because the carousel is full; a paste of white space only is the browser's.
       if (result.truncated) setSaid({ text: e.pasteNoRoom, slides: deck.slides.length });
@@ -592,10 +602,15 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     }
     change(() => result.deck);
     setActiveId(result.caret.slideId);
-    setFocusRequest({ where: "text", caret: result.caret.offset });
     if (result.truncated) say(e.pasteCut, result.deck);
     else if (result.added) say(e.pasteAdded(result.added), result.deck);
-    return true;
+    return result.caret;
+  };
+  /** A paste into the open slide's text field; the caret goes right after the pasted text. True when the paste was taken. */
+  const pasteText = (text: string, start: number, end: number): boolean => {
+    const taken = pasteInto(slide.id, text, start, end);
+    if (typeof taken === "object") setFocusRequest({ where: "text", caret: taken.offset });
+    return taken !== false;
   };
   const moveSentence = (direction: "push" | "pull") => {
     const result = shiftSentence(deck, slide.id, direction);
@@ -648,16 +663,17 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
 
   /** The dialog that splits the text again, open on a number of text slides or on automatic (null). */
   const [resplitting, setResplitting] = useState<{ slides: number | null } | null>(null);
-  /** The size the last split made the text smaller from. The next split asks for it again, unless the owner has set another size since. */
-  const [shrunkFrom, setShrunkFrom] = useState<{ asked: number; used: number } | null>(null);
-  const splitSize = shrunkFrom?.used === deck.bodySize ? shrunkFrom.asked : deck.bodySize;
-  /** The deck as a split takes it: at the size the text had before a split made it smaller. */
-  const toSplit = useMemo(() => (splitSize === deck.bodySize ? deck : { ...deck, bodySize: splitSize }), [deck, splitSize]);
+  /** Nothing to split: the slide font is still loading or no text slide has text a split would keep. Both buttons that open the dialog are off then. */
+  const nothingToSplit = !canMeasure || !deck.slides.some(hasTextToSplit);
+  /**
+   * Splits the text again. A split that made the text smaller leaves the size the owner asked for in the deck
+   * (`askedSize`) and the next split asks for it again. It travels with the deck, so that also works in a carousel
+   * opened again and after Undo.
+   */
   const resplit = (slides: number | null) => {
     setResplitting(null);
     if (!canMeasure) return;
-    const { deck: next, truncated, rest, count: held } = resplitDeck(toSplit, canMeasure, { slides: slides ?? undefined });
-    setShrunkFrom(next.bodySize < splitSize ? { asked: splitSize, used: next.bodySize } : null);
+    const { deck: next, truncated, rest, count: held } = resplitDeck(deck, canMeasure, { slides: slides ?? undefined });
     change(() => next);
     setActiveId(next.slides[0]?.id ?? "");
     setChecked(new Set());
@@ -906,7 +922,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
         onAdd={() => { withNew(insertTextSlide(deck, deck.slides[deck.slides.length - 1].id)); setView("strip"); }}
         onMove={(id, to) => change((current) => moveSlideTo(current, id, to))}
         onChangeCount={() => setResplitting({ slides: Math.max(1, deck.slides.filter((item) => item.kind === "text").length) })}
-        changeCountDisabled={!canMeasure || !deck.slides.some((item) => item.kind === "text" && item.body.trim())}
+        changeCountDisabled={nothingToSplit}
         t={t}
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
@@ -1012,6 +1028,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                   onChangeBody={(id, text) => change((current) => updateSlide(current, id, { body: text }), `${id}:body`)}
                   onSplit={(id, caret) => withNew(splitSlideAt(deck, id, caret))}
                   onMergeUp={(id) => void joinUp(id)}
+                  onPasteText={pasteInto}
                   onRemove={(id) => void removeOne(id)}
                   t={t}
                 />
@@ -1133,14 +1150,14 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                       <SwitchField label={t.deck.swipe} checked={deck.style.swipe} onChange={(swipe) => changeDeckStyle({ swipe }, "swipe")} />
                     </div>
                     <AccentPicker value={deck.accent} onChange={(accent) => change((current) => ({ ...current, accent }))} t={t} />
-                    <SizeStepper legend={e.bodySize} value={deck.bodySize} onChange={(bodySize) => change((current) => ({ ...current, bodySize }), "deck:bodySize")} t={t} />
+                    <SizeStepper legend={e.bodySize} value={deck.bodySize} onChange={(bodySize) => change((current) => resizeText(current, bodySize), "deck:bodySize")} t={t} />
                   </div>
                   <div className="space-y-3 border-t border-border pt-4">
                     <h3 className="text-sm font-semibold text-foreground">{t.style.deckLook}</h3>
                     <TextStyleControls value={deck.style} onChange={changeDeckStyle} markFallback={ACCENT_LAYERS[deck.accent][0]} t={t} />
                   </div>
                   <div className="flex flex-wrap gap-1.5 border-t border-border pt-4">
-                    <Button variant="outline" size="sm" disabled={!canMeasure} onClick={() => setResplitting({ slides: null })}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
+                    <Button variant="outline" size="sm" disabled={nothingToSplit} onClick={() => setResplitting({ slides: null })}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
                     <Button variant="outline" size="sm" onClick={() => setReplacing(true)}><ClipboardPaste aria-hidden="true" />{t.replaceText.open}</Button>
                   </div>
                 </div>
@@ -1223,7 +1240,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
       {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
       <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { editText(id, true); setFinding(false); }} t={t} />
-      <ResplitDialog open={resplitting !== null} onOpenChange={(next) => { if (!next) setResplitting(null); }} deck={toSplit} measureFor={canMeasure} initial={resplitting?.slides ?? null} onConfirm={resplit} t={t} />
+      <ResplitDialog open={resplitting !== null} onOpenChange={(next) => { if (!next) setResplitting(null); }} deck={deck} measureFor={canMeasure} initial={resplitting?.slides ?? null} onConfirm={resplit} t={t} />
     </div>
   );
 }

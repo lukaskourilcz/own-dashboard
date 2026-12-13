@@ -12,7 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { createDeck } from "@/lib/text-carousels/deck";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import type { Carousel, Deck } from "@/lib/text-carousels/model";
+import { parseDeck, type Carousel, type Deck } from "@/lib/text-carousels/model";
 
 /**
  * "Split the text again" in the editor: its dialog with the number of slides, opened from the Carousel tab and
@@ -103,9 +103,11 @@ async function openEditor(carousel: Carousel) {
   await wait(20);
 }
 
+const carouselTab = () => [...editor().querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === e.tabs.carousel)!;
+
 /** The dialog as the button on the Carousel tab opens it. */
 async function openFromTab() {
-  await press([...editor().querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === e.tabs.carousel)!);
+  await press(carouselTab());
   await press(button(e.resplit, editor()));
 }
 
@@ -143,6 +145,8 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     // The words of the question are the ones it always had.
     expect(dialog()!.textContent).toContain(e.resplitTitle);
     expect(dialog()!.textContent).toContain(e.resplitBody);
+    // The text has the size the owner asked for, so the question names no size.
+    expect(dialog()!.textContent).not.toContain("px");
     expect(button(t.cancel, dialog()!)).toBeDefined();
     expect(button(e.resplitConfirm, dialog()!)).toBeDefined();
     expect(button(c.auto, dialog()!).getAttribute("aria-pressed")).toBe("true");
@@ -287,7 +291,7 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(count().value).toBe("4");
   });
 
-  it("does not offer another number when the carousel has no text to split", async () => {
+  it("does not offer a new split when the carousel has no text to split", async () => {
     const carousel = carouselOf(EVEN_STORY);
     // Only the cover is left.
     await openEditor({ ...carousel, deck: { ...carousel.deck, slides: carousel.deck.slides.slice(0, 1) } });
@@ -295,14 +299,65 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(button(e.changeCount, editor()).disabled).toBe(true);
     await press(button(e.changeCount, editor()));
     expect(dialog()).toBeNull();
+    // The button on the Carousel tab is off as well.
+    await press(carouselTab());
+    expect(button(e.resplit, editor()).disabled).toBe(true);
+    await press(button(e.resplit, editor()));
+    expect(dialog()).toBeNull();
   });
 
-  it("does not offer another number when every text slide is empty", async () => {
+  it("does not offer a new split when every text slide is empty", async () => {
     const carousel = carouselOf(EVEN_STORY);
-    const slides = carousel.deck.slides.slice(0, 2).map((slide) => (slide.kind === "text" ? { ...slide, body: " " } : slide));
+    const slides = carousel.deck.slides.slice(0, 3).map((slide, index) => (slide.kind === "text" ? { ...slide, body: index === 1 ? " " : "" } : slide));
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
+    expect(thumbs()).toBe(3);
+    expect(button(e.changeCount, editor()).disabled).toBe(true);
+    // The Carousel tab used to offer the split here and answered "Text split again into 0 slides."
+    await press(carouselTab());
+    expect(button(e.resplit, editor()).disabled).toBe(true);
+    await press(button(e.resplit, editor()));
+    expect(dialog()).toBeNull();
+    expect(notice().textContent).toBe("");
+  });
+
+  it("does not offer a new split when the text slides hold only break lines or a pull quote", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    // Three text slides a split would drop: break lines only, and a pull quote with no text.
+    const dropped = [{ body: "---" }, { body: " --- \n\n---" }, { body: "", quote: "Ticho před bouřkou." }];
+    const slides = carousel.deck.slides.slice(0, 4).map((slide, index) => (slide.kind === "text" ? { ...slide, ...dropped[index - 1] } : slide));
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
+    expect(thumbs()).toBe(4);
+    expect(button(e.changeCount, editor()).disabled).toBe(true);
+    await press(button(e.changeCount, editor()));
+    expect(dialog()).toBeNull();
+    // The split used to run here too and answered "Text split again into 0 slides."
+    await press(carouselTab());
+    expect(button(e.resplit, editor()).disabled).toBe(true);
+    await press(button(e.resplit, editor()));
+    expect(dialog()).toBeNull();
+    expect(notice().textContent).toBe("");
+  });
+
+  it("offers a new split when a slide holds text beside a break line", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    const slides = carousel.deck.slides.slice(0, 2).map((slide) => (slide.kind === "text" ? { ...slide, body: "První část cesty vlakem.\n---\nDruhá část cesty vlakem." } : slide));
     await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
     expect(thumbs()).toBe(2);
-    expect(button(e.changeCount, editor()).disabled).toBe(true);
+    expect(button(e.changeCount, editor()).disabled).toBe(false);
+    await openFromTab();
+    await press(button(e.resplitConfirm, dialog()!));
+    // The break line still divides the text: the cover and two text slides.
+    expect(thumbs()).toBe(3);
+    expect(notice().textContent).toContain(e.resplitDone(2));
+  });
+
+  it("offers a new split from both places as soon as one text slide has text", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    const slides = carousel.deck.slides.slice(0, 3).map((slide, index) => (slide.kind === "text" && index === 1 ? { ...slide, body: "" } : slide));
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
+    expect(button(e.changeCount, editor()).disabled).toBe(false);
+    await press(carouselTab());
+    expect(button(e.resplit, editor()).disabled).toBe(false);
   });
 
   it("names a changed text size and goes back to the size before when a higher number follows", async () => {
@@ -319,6 +374,8 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     // Four slides again: the text is back at the 36 px it had before the number made it smaller.
     await press(opener);
     expect(count().value).toBe("2");
+    // The question says which size this split asks for.
+    expect(dialog()!.textContent).toContain(`${e.resplitBody} ${e.resplitAsked(34, 36)}`);
     await type("4");
     await press(button(e.resplitConfirm, dialog()!));
     expect(notice().textContent).toContain(`${e.resplitDone(4)} ${e.resplitSize(36, 34)}`);
@@ -356,15 +413,77 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(bodies(back)).toEqual(bodies(carousel.deck));
   });
 
+  it("goes back to the asked size in a carousel made with a low number and opened later", async () => {
+    // As the new-carousel dialog makes it with the number 2 and as it is read from storage: two slides at 30 px.
+    const made = createDeck({ text: HIKE_STORY, title: "Noční vlak", subtitle: "", slides: 2 }, metricsMeasureFor).deck;
+    const stored = parseDeck(JSON.parse(JSON.stringify(made))) as Deck;
+    expect(stored).toMatchObject({ bodySize: 30, askedSize: 36 });
+    await openEditor({ ...carouselOf(HIKE_STORY), deck: stored });
+    expect(thumbs()).toBe(3);
+
+    await openFromTab();
+    // The question names the size the split asks for, and the number in the field is the one a split at 36 px gives.
+    expect(dialog()!.textContent).toContain(e.resplitAsked(30, 36));
+    expect(count().placeholder).toBe("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(6);
+    expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
+    const back = await lastSaved();
+    expect(back.bodySize).toBe(36);
+    expect("askedSize" in back).toBe(false);
+    expect(bodies(back)).toEqual(bodies(carouselOf(HIKE_STORY).deck));
+  });
+
+  it("goes back to the asked size after Undo and a further split", async () => {
+    const carousel = carouselOf(HIKE_STORY);
+    await openEditor(carousel);
+    const opener = button(e.changeCount, editor());
+    await press(opener);
+    await type("2");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(notice().textContent).toContain(`${e.resplitDone(2)} ${e.resplitSize(30, 36)}`);
+    await press(opener);
+    await type("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(6);
+    expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
+    // Five slides at 36 px again, with the text they had at the start.
+    const first = await lastSaved();
+    expect(first.bodySize).toBe(36);
+    expect(bodies(first)).toEqual(bodies(carousel.deck));
+
+    // Undo brings back the two slides at 30 px, and with them the size the owner asked for. The button in the
+    // header is used: the one beside the message goes away with it after a few seconds.
+    await press(button(`${e.undo} (Cmd/Ctrl + Z)`, editor()));
+    expect(thumbs()).toBe(3);
+    expect(await lastSaved()).toMatchObject({ bodySize: 30, askedSize: 36 });
+    await press(opener);
+    expect(count().value).toBe("2");
+    await type("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(6);
+    expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
+    const back = await lastSaved();
+    expect(back.bodySize).toBe(36);
+    expect("askedSize" in back).toBe(false);
+    expect(bodies(back)).toEqual(bodies(carousel.deck));
+  });
+
   it("keeps a text size the owner set after a number made the text smaller", async () => {
     await openEditor(carouselOf(EVEN_STORY));
     await openFromTab();
     await type("2");
     await press(button(e.resplitConfirm, dialog()!));
     expect(notice().textContent).toContain(e.resplitSize(34, 36));
-    // The owner sets 33 px himself: the next split is at 33 px, not back at 36 px.
+    // The saved carousel holds the size the owner asked for beside the size the text has.
+    expect(await lastSaved()).toMatchObject({ bodySize: 34, askedSize: 36 });
+    // The owner sets 33 px himself: that is the size he asks for now, and the next split is at 33 px, not at 36 px.
     await press(button(e.smaller, editor()));
+    const set = await lastSaved();
+    expect(set.bodySize).toBe(33);
+    expect("askedSize" in set).toBe(false);
     await press(button(e.resplit, editor()));
+    expect(dialog()!.textContent).not.toContain("px");
     await type("4");
     await press(button(e.resplitConfirm, dialog()!));
     expect(thumbs()).toBe(5);

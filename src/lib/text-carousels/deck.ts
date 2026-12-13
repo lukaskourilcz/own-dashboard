@@ -21,10 +21,10 @@ import {
   type TextStyle,
 } from "./model";
 import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
-import { marksOpenAt, wrapOpenMarks } from "./inline";
+import { marksOpenAt, outsideMarks, wrapOpenMarks } from "./inline";
 import { normalizeStoryText, SLIDE_BREAK, storyShape, type LineBreaks } from "./normalize";
 import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow, type SlideCount } from "./paginate";
-import { leadingTitle } from "./tidy";
+import { cleanLines, leadingTitle } from "./tidy";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
 
@@ -55,6 +55,19 @@ function sameParagraph(before: string, after: string): boolean {
   let end = 0;
   while (end < short - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
   return short > 0 && (start + end) * 2 >= short;
+}
+
+/**
+ * Whether the line at an edge of a hand-edited body is still the paragraph that stood there (see `sameParagraph`).
+ * A line of one or two characters shares its only letter with any paragraph that starts or ends with it, so it is
+ * the old paragraph only when the rest of that paragraph stands on the line beside it: the paragraph was divided
+ * there. Alone it is the first key of a new text typed over the old one.
+ */
+function stillParagraph(before: string, line: string, beside: string, edge: "first" | "last"): boolean {
+  if (!sameParagraph(before, line)) return false;
+  if (line.length >= 3 || line.length >= before.length) return true;
+  const rest = (edge === "first" ? before.slice(line.length) : before.slice(0, before.length - line.length)).trim();
+  return beside !== "" && sameParagraph(rest, beside);
 }
 
 /**
@@ -97,11 +110,31 @@ export type NewDeckResult = {
 };
 
 /**
+ * The line under a detected title as it was pasted, with its end mark and its formatting: the last filled line
+ * before `rest`. The subtitle `leadingTitle` reports is that line made plain for the cover.
+ */
+function pastedSubtitle(text: string, rest: string): string | undefined {
+  const pasted = cleanLines(text).join("\n");
+  return pasted.slice(0, pasted.length - rest.length).split("\n").filter(Boolean).pop();
+}
+
+/**
+ * The deck with the text size the owner asked for. `askedSize` stays only while the text is set smaller than that;
+ * a deck whose text has the asked size holds none, as the decks saved before the field.
+ */
+export function withAsked(deck: Deck, asked: number): Deck {
+  const { askedSize: _was, ...rest } = deck;
+  void _was;
+  return rest.bodySize < asked ? { ...rest, askedSize: asked } : rest;
+}
+
+/**
  * A new carousel from a pasted story. With no title given, a short first line set apart from the text (or written
  * as a heading) becomes the cover title and is reported as `detectedTitle`; `deck.bodySize` is below the asked
- * size when the story needed smaller text to fit the slide limit. A story too long even for the smallest text
- * fills the slides further before any of it is cut off; what is cut off comes back in `rest`, as paragraphs.
- * With `slides` the story is spread over that many text slides and `count` says whether it could be.
+ * size when the story needed smaller text to fit the slide limit or the number of slides, and `deck.askedSize`
+ * then keeps the asked size for the next split. A story too long even for the smallest text fills the slides
+ * further before any of it is cut off; what is cut off comes back in `rest`, as paragraphs. With `slides` the
+ * story is spread over that many text slides and `count` says whether it could be.
  */
 export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResult {
   const size = input.size ?? BODY_SIZE_DEFAULT;
@@ -110,16 +143,18 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResul
   const typed = input.title.trim();
   const typedSubtitle = input.subtitle.trim();
   const lead = typed ? null : leadingTitle(input.text);
-  // A second short line under the title goes to the cover; with a subtitle typed by hand it stays in the story.
+  // A second short line under the title goes to the cover; with a subtitle typed by hand it stays in the story,
+  // as it was pasted and not as the plain text the cover would show.
   const detectedSubtitle = lead?.subtitle && !typedSubtitle ? lead.subtitle : null;
-  const story = !lead ? input.text : lead.subtitle && typedSubtitle ? `${lead.subtitle}\n\n${lead.rest}` : lead.rest;
+  const kept = lead?.subtitle && typedSubtitle ? (pastedSubtitle(input.text, lead.rest) ?? lead.subtitle) : null;
+  const story = !lead ? input.text : kept ? `${kept}\n\n${lead.rest}` : lead.rest;
   const shape = storyShape(story, { lineBreaks: input.lineBreaks });
   const height = slideHeight({ format });
   const { bodies, size: used, truncated, continues, rest, count } = paginateStory(shape.paragraphs, { size, measureFor, height: splitHeight(height), maxHeight: contentMax(height), style, slides: input.slides });
   const slides: Slide[] = [coverSlide(lead ? lead.title : typed, typedSubtitle || detectedSubtitle || ""), ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))];
   const photo = input.photo ?? null;
   return {
-    deck: { version: 1, format, photo, library: photo ? [photo] : [], accent: input.accent ?? "amber", style, bodySize: used, source: input.text.slice(0, 20_000), caption: "", slides },
+    deck: withAsked({ version: 1, format, photo, library: photo ? [photo] : [], accent: input.accent ?? "amber", style, bodySize: used, source: input.text.slice(0, 20_000), caption: "", slides }, size),
     truncated,
     detectedTitle: lead ? lead.title : null,
     detectedSubtitle,
@@ -130,14 +165,43 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResul
   };
 }
 
+/**
+ * The text size a new split asks for: the one an earlier split made the text smaller from, else the size the text
+ * has. A field at or below the size the text has was left behind by a size change and is not asked for.
+ */
+export function askedSizeOf(deck: Deck): number {
+  return Math.max(deck.bodySize, deck.askedSize ?? 0);
+}
+
+/** Sets the carousel's text size by hand. That size is then the one the owner asked for, so `askedSize` goes. */
+export function resizeText(deck: Deck, bodySize: number): Deck {
+  return withAsked({ ...deck, bodySize }, bodySize);
+}
+
 /** A heading as a pasted story holds it: one line that is bold from its first character to its last. */
 const HEADING_LINE = /^\*\*(?:[^*]|\*(?!\*))+\*\*$/u;
 
 /**
- * Joins the text of every text slide and splits it again at the deck's size and style. A paragraph that runs over
- * several slides is one paragraph again before the split. Forced breaks (`---`) survive as slide boundaries; pull
- * quotes and the slides' own photos, sizes and styles are dropped. Text that no longer fits comes back in `rest`.
- * With `slides` the text is spread over that many text slides and `count` says whether it could be.
+ * Whether a slide holds text a new split keeps: a line that is neither blank nor a forced break (`---`). A text
+ * slide without one (empty, only break lines, only a pull quote) is gone after the split.
+ */
+export function hasTextToSplit(slide: Slide): boolean {
+  return slide.kind === "text" && slide.body.split("\n").some((line) => line.trim() !== "" && line.trim() !== SLIDE_BREAK);
+}
+
+/**
+ * Joins the text of every text slide and splits it again at the deck's style and at the size the owner asked for:
+ * `askedSize` when an earlier split made the text smaller, else the size the text has. The field is set again
+ * when this split comes out smaller too and goes away when the text is at the asked size, so a carousel that was
+ * saved, opened again or brought back by Undo still returns to that size.
+ *
+ * A paragraph that runs over several slides is one paragraph again before the split. Forced breaks (`---`)
+ * survive as slide boundaries; pull quotes and the slides' own photos, sizes and styles are dropped. Text that no
+ * longer fits comes back in `rest`. With `slides` the text is spread over that many text slides and `count` says
+ * whether it could be.
+ *
+ * Covers are kept as they are and stay on their side of the text: a cover that closes the carousel still closes
+ * it. A cover that stood between two text slides goes after the text, since the text is split as one story.
  */
 export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slides?: number } = {}): { deck: Deck; truncated: boolean; rest: string[]; count?: SlideCount } {
   const textSlides = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
@@ -149,8 +213,15 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
   const paragraphs = story.split("\n").map((line) => line.trim()).filter(Boolean);
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
   const height = slideHeight(deck);
-  const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
-  return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))] }, truncated, rest, ...(count ? { count } : {}) };
+  const asked = askedSizeOf(deck);
+  const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: asked, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
+  // The covers in front of the first slide with text to split open the carousel as before; any other cover closes
+  // it. A text slide the split drops is no border: a cover behind it still opens the carousel.
+  const firstText = deck.slides.findIndex(hasTextToSplit);
+  const opening = firstText < 0 ? covers : deck.slides.slice(0, firstText).filter((slide) => slide.kind === "cover");
+  const slides: Slide[] = [...opening, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index])), ...covers.slice(opening.length)];
+  // A carousel with no cover and no text would be left with no slide at all, which no deck may be: it keeps one.
+  return { deck: withAsked({ ...deck, bodySize: size, slides: slides.length ? slides : [emptyTextSlide()] }, asked), truncated, rest, ...(count ? { count } : {}) };
 }
 
 /**
@@ -158,7 +229,7 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
  *
  * `continues` says that a text slide's first paragraph is the rest of the last paragraph of the text slide before
  * it. A hand edit of a body keeps the flag while that can still be true and drops it for good when it cannot:
- * - the edited slide keeps its own flag while its first paragraph is still the old one (see `sameParagraph`); a
+ * - the edited slide keeps its own flag while its first paragraph is still the old one (see `stillParagraph`); a
  *   new first paragraph or an empty body drops it;
  * - the text slide after it keeps its flag while the edited slide's last paragraph is still the old one.
  * A change that sets `continues` itself is taken as given. Moving, adding and removing slides follow
@@ -170,9 +241,10 @@ export function updateSlide(deck: Deck, id: string, change: Partial<Slide>): Dec
   const slides = deck.slides.map((slide) => (slide.id === id ? ({ ...slide, ...change } as Slide) : slide));
   const edited = slides[index];
   if (old?.kind === "text" && edited?.kind === "text" && edited.body !== old.body) {
-    if (edited.continues && !("continues" in change) && !sameParagraph(firstLine(old.body), firstLine(edited.body))) slides[index] = continuing(edited, false);
+    const lines = edited.body.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (edited.continues && !("continues" in change) && !stillParagraph(firstLine(old.body), lines[0] ?? "", lines[1] ?? "", "first")) slides[index] = continuing(edited, false);
     const next = slides[index + 1];
-    if (next?.kind === "text" && next.continues && !sameParagraph(lastLine(old.body), lastLine(edited.body))) slides[index + 1] = continuing(next, false);
+    if (next?.kind === "text" && next.continues && !stillParagraph(lastLine(old.body), lines[lines.length - 1] ?? "", lines[lines.length - 2] ?? "", "last")) slides[index + 1] = continuing(next, false);
   }
   return { ...deck, slides };
 }
@@ -407,25 +479,30 @@ export function makeDefaultStyle(deck: Deck, slideId: string): Deck {
 
 /**
  * Whether a text slide can be split at a caret. "full": the carousel already holds as many slides as it may.
- * "edge": there is no text before the caret or none after it, so there is nothing to split.
+ * "edge": there is no text before the caret or none after it, so there is nothing to split. A caret inside a mark
+ * counts as standing in front of it, where the split is made (see `splitSlideAt`).
  */
 export function canSplitAt(deck: Deck, id: string, offset: number): "ok" | "full" | "edge" {
   const slide = deck.slides.find((item) => item.id === id);
   if (!slide || slide.kind !== "text") return "edge";
   if (deck.slides.length >= MAX_SLIDES) return "full";
-  return slide.body.slice(0, offset).trim() && slide.body.slice(offset).trim() ? "ok" : "edge";
+  const at = outsideMarks(slide.body, offset);
+  return slide.body.slice(0, at).trim() && slide.body.slice(at).trim() ? "ok" : "edge";
 }
 
 /**
  * Splits a text slide at a character offset of its body: the text after the caret moves to a new slide right
- * after it. Formatting open at the caret is closed on this slide and opened again on the new one. When the slide
- * cannot be split, `id` is null and `reason` says why (see `canSplitAt`).
+ * after it. Formatting open at the caret is closed on this slide and opened again on the new one. A caret between
+ * the two characters of a mark, or between a backslash and the mark it escapes, splits in front of them, so no
+ * half of a mark is left on either slide. When the slide cannot be split, `id` is null and `reason` says why (see
+ * `canSplitAt`).
  */
-export function splitSlideAt(deck: Deck, id: string, offset: number): { deck: Deck; id: string | null; reason?: "full" | "edge" } {
-  const check = canSplitAt(deck, id, offset);
+export function splitSlideAt(deck: Deck, id: string, caret: number): { deck: Deck; id: string | null; reason?: "full" | "edge" } {
+  const check = canSplitAt(deck, id, caret);
   if (check !== "ok") return { deck, id: null, reason: check };
   const index = deck.slides.findIndex((slide) => slide.id === id);
   const slide = deck.slides[index] as TextSlide;
+  const offset = outsideMarks(slide.body, caret);
   const head = slide.body.slice(0, offset).trimEnd();
   const tail = slide.body.slice(offset).trimStart();
   // Marks are paired within a paragraph, so the open ones are those of the paragraph the caret is in.
@@ -442,38 +519,52 @@ export function splitSlideAt(deck: Deck, id: string, offset: number): { deck: De
   return { deck: { ...deck, slides }, id: next.id };
 }
 
-/** Joins the text slide at `index` with the text slide after it. `at` is where the second one's text starts. */
-function mergeAt(deck: Deck, index: number): { deck: Deck; at: number } | null {
+/**
+ * Why two text slides are not joined. "long": together they are longer than a body may be (2,000 characters).
+ * "quotes": both have a pull quote and a slide shows one, so the second would be lost.
+ */
+export type JoinRefusal = "long" | "quotes";
+
+/**
+ * Joins the text slide at `index` with the text slide after it. `at` is where the second one's text starts.
+ * Null when the two are not text slides side by side; `refused` when they are and cannot be joined.
+ */
+function mergeAt(deck: Deck, index: number): { deck: Deck; at: number; refused?: undefined } | { refused: JoinRefusal } | null {
   const slide = deck.slides[index];
   const next = deck.slides[index + 1];
   if (!slide || slide.kind !== "text" || next?.kind !== "text") return null;
+  if (slide.quote.trim() && next.quote.trim()) return { refused: "quotes" };
   const { body, at } = joinAt(slide.body, next.body, next.continues === true);
-  if (body.length > MAX_BODY_CHARS) return null;
+  if (body.length > MAX_BODY_CHARS) return { refused: "long" };
   const slides = [...deck.slides];
-  slides[index] = { ...slide, body, quote: slide.quote || next.quote };
+  // The one quote between the two stays; a quote of spaces alone is none.
+  slides[index] = { ...slide, body, quote: slide.quote.trim() ? slide.quote : next.quote };
   slides.splice(index + 1, 1);
   return { deck: { ...deck, slides }, at };
 }
 
 /**
  * Joins a text slide with the next text slide; the joined text keeps both slides' paragraphs. A paragraph that was
- * cut across the two is one paragraph again. Returns the deck unchanged when the joined text would be longer than a
- * body may be (2,000 characters).
+ * cut across the two is one paragraph again. Returns the deck unchanged when the two cannot be joined (see
+ * `JoinRefusal`).
  */
 export function mergeWithNext(deck: Deck, id: string): Deck {
-  return mergeAt(deck, deck.slides.findIndex((slide) => slide.id === id))?.deck ?? deck;
+  const merged = mergeAt(deck, deck.slides.findIndex((slide) => slide.id === id));
+  return merged && !merged.refused ? merged.deck : deck;
 }
 
 /**
  * Joins a text slide into the text slide before it, as Backspace at the start of its text does. `id` is the slide
  * that now holds both texts and `offset` is where the joined text starts in its body: the place for the caret.
- * `id` is null and the deck unchanged when there is no text slide right before it, or when the two are too long
- * for one body.
+ * `id` is null and the deck unchanged when there is no text slide right before it, or when the two cannot be
+ * joined; `reason` then says why (see `JoinRefusal`).
  */
-export function mergeUp(deck: Deck, id: string): { deck: Deck; id: string | null; offset: number } {
+export function mergeUp(deck: Deck, id: string): { deck: Deck; id: string | null; offset: number; reason?: JoinRefusal } {
   const index = deck.slides.findIndex((slide) => slide.id === id);
   const merged = index > 0 ? mergeAt(deck, index - 1) : null;
-  return merged ? { deck: merged.deck, id: deck.slides[index - 1].id, offset: merged.at } : { deck, id: null, offset: 0 };
+  if (!merged) return { deck, id: null, offset: 0 };
+  if (merged.refused) return { deck, id: null, offset: 0, reason: merged.refused };
+  return { deck: merged.deck, id: deck.slides[index - 1].id, offset: merged.at };
 }
 
 /** A new text slide with the look of another one, as a split makes it. */
@@ -492,7 +583,8 @@ function holds(deck: Deck, slide: Slide, measureFor: MeasureFor): boolean {
  * sentence to the end of this one, and takes the next slide away when that was all it held. Formatting open at
  * the cut is closed on one slide and opened again on the other, and a paragraph cut by the move stays one
  * paragraph. `moved` is false and the deck unchanged when there is nothing to move: this slide holds a single
- * sentence (push), no text slide follows (pull), the carousel is full, or a body would pass 2,000 characters.
+ * sentence (push), no text slide follows (pull), the carousel is full, a body would pass 2,000 characters, or the
+ * pull would take the next slide away with a pull quote this slide has no place for.
  * With `measureFor`, `fits` tells whether the slide that took the sentence still holds its text at its size.
  */
 export function shiftSentence(deck: Deck, id: string, direction: "push" | "pull", measureFor?: MeasureFor): { deck: Deck; moved: boolean; fits: boolean } {
@@ -520,7 +612,7 @@ export function shiftSentence(deck: Deck, id: string, direction: "push" | "pull"
   if (!head) return none;
   if (!tail) {
     const merged = mergeAt(deck, index);
-    return merged ? done(merged.deck, index) : none;
+    return merged && !merged.refused ? done(merged.deck, index) : none;
   }
   const body = joinBodies(slide.body, head, next.continues === true);
   if (body.length > MAX_BODY_CHARS) return none;
@@ -538,20 +630,38 @@ function counted(text: string): number {
   return count;
 }
 
-/** The place right after the `count`-th counted character of the bodies read in order. */
-function placeAfter(bodies: string[], count: number): { index: number; offset: number } {
+/**
+ * The place right after the `count`-th counted character of the bodies read in order, and after the marks that
+ * close there. `closing` is the marks the text before the place ended with: they are not counted, and the place is
+ * behind them, not inside the formatted run or between a backslash and the mark it escapes.
+ */
+function placeAfter(bodies: string[], count: number, closing = ""): { index: number; offset: number } {
   let left = count;
   for (let index = 0; index < bodies.length; index += 1) {
     const here = counted(bodies[index]);
     if (left <= here || index === bodies.length - 1) {
+      const body = bodies[index];
       let offset = 0;
-      for (let seen = 0; offset < bodies[index].length && seen < left; offset += 1) if (!NOT_COUNTED.test(bodies[index][offset])) seen += 1;
+      let seen = 0;
+      // By whole characters, as `counted` does: an emoji is two units of the string and one character.
+      for (const char of body) {
+        if (seen >= left) break;
+        offset += char.length;
+        if (!NOT_COUNTED.test(char)) seen += 1;
+      }
+      for (const char of closing) {
+        if (body[offset] !== char) break;
+        offset += 1;
+      }
       return { index, offset };
     }
     left -= here;
   }
   return { index: 0, offset: 0 };
 }
+
+/** A break line at the very end of a text. */
+const TRAILING_BREAK = new RegExp(`(?:^|\\n)${SLIDE_BREAK}\\s*$`, "u");
 
 export type PasteResult = { deck: Deck; added: number; truncated: boolean; caret: { slideId: string; offset: number } };
 
@@ -589,19 +699,25 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
   const style = textStyle(deck, slide);
   const room = bodyRoom(slide, deck, measureFor);
   const total = cutBody(pasted, 0).sentences;
-  const attempt = (count: number): { bodies: string[]; continues: boolean[]; caret: { index: number; offset: number } } | null => {
-    const insert = `${lead}${count === total ? pasted : cutBody(pasted, count).head}${trail}`;
+  const attempt = (count: number): { bodies: string[]; continues: boolean[]; caret: { index: number; offset: number }; first: string; last: string } | null => {
+    // A paste cut off right at a break line ends without it: the break has no slide left to start, and the text
+    // after the caret would follow the dashes on their line.
+    const insert = `${lead}${count === total ? pasted : cutBody(pasted, count).head.replace(TRAILING_BREAK, "")}${trail}`;
     const joined = `${before}${insert}`;
     const firstBreak = joined.indexOf("\n", before.length);
     const lastBreak = joined.lastIndexOf("\n");
     const head = open.length && firstBreak >= 0 ? `${wrapOpenMarks(joined.slice(0, firstBreak), [], open)}${joined.slice(firstBreak, lastBreak + 1)}${wrapOpenMarks(joined.slice(lastBreak + 1), open, [])}` : joined;
     const body = `${head}${after}`;
     const lines = body.split("\n").map((line) => line.trim()).filter(Boolean);
+    // The first and the last paragraph of the whole text, before the split deals their parts out over the slides.
+    const edges = { first: lines[0] ?? "", last: lines[lines.length - 1] ?? "" };
     if (!lines.includes(SLIDE_BREAK) && body.length <= MAX_BODY_CHARS && !splitOverflow(body, size, measureFor, room, style).tail) {
-      return { bodies: [body], continues: [false], caret: { index: 0, offset: head.length } };
+      return { bodies: [body], continues: [false], caret: { index: 0, offset: head.length }, ...edges };
     }
     const plan = paginateStory(lines, { size, minSize: size, measureFor, height: Math.min(splitHeight(slideHeight(deck)), room), maxHeight: room, maxSlides: MAX_SLIDES - deck.slides.length + 1, style });
-    return plan.truncated ? null : { bodies: plan.bodies, continues: plan.continues, caret: placeAfter(plan.bodies, counted(head)) };
+    // A break line is a slide boundary after the split and no text, so the caret is counted without it.
+    const kept = head.split("\n").filter((line) => line.trim() !== SLIDE_BREAK).join("\n");
+    return plan.truncated ? null : { bodies: plan.bodies, continues: plan.continues, caret: placeAfter(plan.bodies, counted(kept), /([*_~=]*)\s*$/u.exec(kept)?.[1] ?? ""), ...edges };
   };
   let count = total;
   let fitted = attempt(total);
@@ -618,13 +734,17 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
     fitted = count > 0 ? attempt(count) : null;
   }
   if (!fitted) return nothing(true);
-  const last = fitted.bodies[fitted.bodies.length - 1];
-  const first = continuing({ ...slide, body: fitted.bodies[0] }, slide.continues === true && sameParagraph(firstLine(slide.body), firstLine(fitted.bodies[0])));
+  // The flags follow from where the paste went. Text kept in front of it means the slide still starts with its old
+  // paragraph, and text kept after it means the next slide still continues this one, however many paragraphs were
+  // pasted between. Only a paste at the very start or the very end of the text is compared with the old paragraph:
+  // words added to it keep the flag, a paragraph put in its place drops it. Marks alone are no text kept: a paste
+  // right inside the marks a body opens or ends with is a paste at that edge.
+  const first = continuing({ ...slide, body: fitted.bodies[0] }, slide.continues === true && (counted(before) > 0 || sameParagraph(firstLine(slide.body), fitted.first)));
   const added = fitted.bodies.slice(1).map((body, at) => slideLike(slide, body, fitted.continues[at + 1]));
   const slides = [...deck.slides];
   slides.splice(index, 1, first, ...added);
   const follower = slides[index + fitted.bodies.length];
-  if (follower?.kind === "text" && follower.continues && !sameParagraph(lastLine(slide.body), lastLine(last))) slides[index + fitted.bodies.length] = continuing(follower, false);
+  if (follower?.kind === "text" && follower.continues && counted(after) === 0 && !sameParagraph(lastLine(slide.body), fitted.last)) slides[index + fitted.bodies.length] = continuing(follower, false);
   return {
     deck: { ...deck, slides },
     added: added.length,
@@ -658,11 +778,25 @@ export function findInDeck(deck: Deck, query: string, matchCase = false): Match[
   return matches;
 }
 
-/** Replaces a text everywhere in the carousel's slides (or only in the listed slides). */
+/** A cover's title and subtitle and a text slide's pull quote hold this many characters; a body holds `MAX_BODY_CHARS`. */
+const MAX_TITLE_CHARS = 80;
+const MAX_QUOTE_CHARS = 200;
+
+/** Replaces a text everywhere in the carousel's slides (or only in the listed slides); see `replaceInDeckCounted`. */
 export function replaceInDeck(deck: Deck, query: string, replacement: string, matchCase = false, ids?: ReadonlyArray<string>): Deck {
+  return replaceInDeckCounted(deck, query, replacement, matchCase, ids).deck;
+}
+
+/**
+ * Replaces a text everywhere in the carousel's slides (or only in the listed slides) and counts the matches.
+ * A field the replacement would make longer than it may be is left as it was, so no text is cut off at its end:
+ * `skipped` counts the matches in such fields and `replaced` the ones that were replaced.
+ */
+export function replaceInDeckCounted(deck: Deck, query: string, replacement: string, matchCase = false, ids?: ReadonlyArray<string>): { deck: Deck; replaced: number; skipped: number } {
   const pattern = finder(query, matchCase);
-  if (!pattern) return deck;
+  if (!pattern) return { deck, replaced: 0, skipped: 0 };
   const set = ids ? new Set(ids) : null;
+  const counts = { replaced: 0, skipped: 0 };
   // Without "match case" the replacement follows the found word's case: "vlak" for "Vlak" becomes "Rychlík", for
   // "VLAK" it becomes "RYCHLÍK".
   const cased = (found: string) => {
@@ -673,13 +807,20 @@ export function replaceInDeck(deck: Deck, query: string, replacement: string, ma
     if (first !== first.toLocaleLowerCase("cs")) return replacement.charAt(0).toLocaleUpperCase("cs") + replacement.slice(1);
     return replacement;
   };
-  const swap = (value: string, max: number) => value.replace(pattern, (found) => cased(found)).slice(0, max);
-  return {
-    ...deck,
-    slides: deck.slides.map((slide) => {
-      if (set && !set.has(slide.id)) return slide;
-      if (slide.kind === "cover") return { ...slide, title: swap(slide.title, 80), subtitle: swap(slide.subtitle, 80) } satisfies CoverSlide;
-      return { ...slide, body: swap(slide.body, 2_000), quote: swap(slide.quote, 200) } satisfies TextSlide;
-    }),
+  const swap = (value: string, max: number) => {
+    let matches = 0;
+    const next = value.replace(pattern, (found) => {
+      matches += 1;
+      return cased(found);
+    });
+    const fits = next.length <= max;
+    counts[fits ? "replaced" : "skipped"] += matches;
+    return fits ? next : value;
   };
+  const slides = deck.slides.map((slide) => {
+    if (set && !set.has(slide.id)) return slide;
+    if (slide.kind === "cover") return { ...slide, title: swap(slide.title, MAX_TITLE_CHARS), subtitle: swap(slide.subtitle, MAX_TITLE_CHARS) } satisfies CoverSlide;
+    return { ...slide, body: swap(slide.body, MAX_BODY_CHARS), quote: swap(slide.quote, MAX_QUOTE_CHARS) } satisfies TextSlide;
+  });
+  return { deck: { ...deck, slides }, ...counts };
 }

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { resplitDeck } from "@/lib/text-carousels/deck";
+import { askedSizeOf, resplitDeck } from "@/lib/text-carousels/deck";
 import type { MeasureFor } from "@/lib/text-carousels/layout";
 import { MAX_SLIDES, type Deck } from "@/lib/text-carousels/model";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -36,6 +36,8 @@ export function ResplitDialog({ open, onOpenChange, deck, measureFor, initial, o
     if (open) setSlides(initial);
   }
   const covers = deck.slides.filter((slide) => slide.kind === "cover").length;
+  // An earlier split made the text smaller: this one asks for the larger size again, and the question says so.
+  const asked = askedSizeOf(deck);
   // The number the automatic split gives, for the field while the choice is automatic.
   const automatic = slides === null;
   const auto = useMemo(() => {
@@ -51,7 +53,7 @@ export function ResplitDialog({ open, onOpenChange, deck, measureFor, initial, o
       <DialogContent className="max-w-md" data-testid="carousel-resplit-dialog" onCloseAutoFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle>{e.resplitTitle}</DialogTitle>
-          <DialogDescription>{e.resplitBody}</DialogDescription>
+          <DialogDescription>{e.resplitBody}{asked > deck.bodySize ? ` ${e.resplitAsked(deck.bodySize, asked)}` : ""}</DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(event) => {

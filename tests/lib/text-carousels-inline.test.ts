@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearMarks, hasFormatting, marksOpenAt, parseInline, plainText, toggleMark, wrapOpenMarks } from "@/lib/text-carousels/inline";
+import { clearMarks, hasFormatting, marksOpenAt, outsideMarks, parseInline, plainText, toggleMark, wrapOpenMarks } from "@/lib/text-carousels/inline";
 
 const styles = (text: string) => parseInline(text).map((run) => [run.text, Object.entries(run.style).filter(([, on]) => on).map(([mark]) => mark).join("+")]);
 
@@ -79,5 +79,15 @@ describe("inline formatting", () => {
     expect(after).toEqual([]);
     expect(wrapOpenMarks("Další věta", ["bold", "mark"], [])).toBe("**==Další věta");
     expect(wrapOpenMarks("Začátek **tučné věty.", [], ["bold"])).toBe("Začátek **tučné věty.**");
+  });
+
+  it("moves a place inside a mark or an escape to the front of it", () => {
+    // Marks at 2, 5, 13 (bold) and 15 (italic), 17 and 19; an escaped star at 8.
+    const text = "a **b** \\* c ***d***";
+    expect(Array.from({ length: text.length + 1 }, (_, offset) => outsideMarks(text, offset))).toEqual([0, 1, 2, 2, 4, 5, 5, 7, 8, 8, 10, 11, 12, 13, 13, 15, 16, 17, 17, 19, 20]);
+    expect(["x__y", "x~~y", "x==y"].map((value) => outsideMarks(value, 2))).toEqual([1, 1, 1]);
+    // A single underscore, tilde or equals sign is no mark, and a place past the end stays.
+    expect(["a_b", "a~b", "a=b"].map((value) => outsideMarks(value, 2))).toEqual([2, 2, 2]);
+    expect(outsideMarks("a**", 9)).toBe(9);
   });
 });

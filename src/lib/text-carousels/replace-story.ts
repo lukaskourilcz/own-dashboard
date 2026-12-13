@@ -1,4 +1,4 @@
-import { createDeck } from "./deck";
+import { askedSizeOf, createDeck, withAsked } from "./deck";
 import { plainText } from "./inline";
 import { contentMax, splitHeight, type MeasureFor } from "./layout";
 import { MAX_SLIDES, MAX_SOURCE_CHARS, emptyTextSlide, slideHeight, type CoverSlide, type Deck, type Slide, type TextSlide } from "./model";
@@ -101,8 +101,9 @@ function storyOf(text: string, title: string, subtitle: string): string {
 
 /**
  * Splits a whole new text into the carousel's text slides, the way a new carousel with this carousel's format,
- * style and text size would be split (`createDeck`). `size` is the text size asked for; it defaults to the
- * carousel's own.
+ * style and text size would be split (`createDeck`). `size` is the text size asked for; it defaults to the size
+ * the owner last asked for (`askedSizeOf`), so text an earlier split made smaller goes back to that size when the
+ * new text fits. The new deck keeps `askedSize` while its text is smaller than the size asked for.
  *
  * The carousel keeps its format, accent, style, photo library, carousel photo and caption. Every slide that is not
  * a text slide (the cover) keeps its look and its side of the text: one before the text stays first, one after it
@@ -118,7 +119,7 @@ function storyOf(text: string, title: string, subtitle: string): string {
  * first line becomes the title as in a new carousel. A text that gives no slide text returns the same deck.
  */
 export function replaceStory(deck: Deck, input: StoryInput, measureFor: MeasureFor, options: { size?: number } = {}): ReplaceStoryResult {
-  const asked = options.size ?? deck.bodySize;
+  const asked = options.size ?? askedSizeOf(deck);
   const oldText = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
   const cover = deck.slides.find((slide): slide is CoverSlide => slide.kind === "cover") ?? null;
   const room = textRoom(deck);
@@ -178,7 +179,7 @@ export function replaceStory(deck: Deck, input: StoryInput, measureFor: MeasureF
   }
 
   return {
-    deck: { ...deck, bodySize: split.size, source: input.text.slice(0, MAX_SOURCE_CHARS), slides: ordered },
+    deck: withAsked({ ...deck, bodySize: split.size, source: input.text.slice(0, MAX_SOURCE_CHARS), slides: ordered }, asked),
     truncated: split.truncated,
     rest: split.rest,
     ...(split.count ? { count: split.count } : {}),

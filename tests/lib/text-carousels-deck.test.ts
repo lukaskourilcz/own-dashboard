@@ -422,6 +422,46 @@ describe("a paragraph that runs over several slides", () => {
     expect(counts).toEqual({ pairs: 18, sameParagraph: 3015, kept: 3015, otherParagraph: 1458, dropped: 1458 });
   });
 
+  it("drops the flag when a new paragraph is typed over the old one, whatever letter it starts with", () => {
+    const counts = { pairs: 0, typedOver: 0, dropped: 0 };
+    /** The flag of `watched` after `typed` was typed over the whole text of slide `id`, one key at a time. */
+    const flagAfterTyping = (deck: Deck, id: string, watched: string, typed: string) => {
+      let current = deck;
+      for (let length = 1; length <= typed.length; length += 1) current = updateSlide(current, id, { body: typed.slice(0, length) });
+      return textSlides(current).find((item) => item.id === watched)?.continues === true;
+    };
+    for (const format of FORMATS) {
+      const deck = make(BOTH, format);
+      const slides = textSlides(deck);
+      slides.forEach((slide, index) => {
+        if (!slide.continues) return;
+        counts.pairs += 1;
+        const before = slides[index - 1];
+        const last = before.body.split("\n").pop() ?? "";
+        // A new text that starts with the letter the old paragraph started with, and one that starts with another.
+        // Before, the first key left one character that passed for the old paragraph, so the flag stayed.
+        const other = (letter: string) => (letter === "O" ? "U" : "O");
+        for (const [id, letter] of [[slide.id, slide.body[0]], [slide.id, other(slide.body[0])], [before.id, last[0]], [before.id, other(last[0])]]) {
+          counts.typedOver += 1;
+          if (!flagAfterTyping(deck, id, slide.id, `${letter}podál stál starý kufr.`)) counts.dropped += 1;
+        }
+      });
+    }
+    // 18 cut paragraphs, each typed over four times. Before, the 36 texts that started with the old letter kept the flag.
+    expect(counts).toEqual({ pairs: 18, typedOver: 72, dropped: 72 });
+    // The new text is then a paragraph of its own: a join puts it on its own line, not after a space.
+    const deck = make(SHORT);
+    const [first, second] = textSlides(deck);
+    expect(second.continues).toBe(true);
+    const typed = `${second.body[0]}edle stál starý kufr.`;
+    let current = deck;
+    for (let length = 1; length <= typed.length; length += 1) current = updateSlide(current, second.id, { body: typed.slice(0, length) });
+    expect(bodies(mergeWithNext(current, first.id))[0]).toBe(`${first.body}\n${typed}`);
+    // One or two letters cut off the paragraph by a line break are still that paragraph.
+    const cut = (at: number) => updateSlide(deck, second.id, { body: `${second.body.slice(0, at)}\n${second.body.slice(at)}` });
+    expect([1, 2, 3].map((at) => textSlides(cut(at))[1].continues === true)).toEqual([true, true, true]);
+  });
+
   it("drops the flag when the slide before is no longer the one that holds the start of the paragraph", () => {
     const deck = make(BAKERY);
     const [a, b, , d] = textSlides(deck);

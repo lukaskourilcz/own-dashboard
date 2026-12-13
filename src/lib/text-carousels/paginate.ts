@@ -1,8 +1,9 @@
 import { bondAfter } from "./czech";
-import { INLINE_MARKS, marksOpenAt, parseInline, wrapOpenMarks, type InlineMark } from "./inline";
+import { INLINE_MARKS, marksOpenAt, parseInline, wrapOpenMarks, type InlineMark, type InlineStyle } from "./inline";
 import { BODY_SIZE_MIN, DEFAULT_TEXT_STYLE, MAX_BODY_CHARS, MAX_SLIDES, type TextStyle } from "./model";
-import { BODY, bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, type MeasureFor } from "./layout";
-import { SLIDE_BREAK } from "./normalize";
+import { BODY, bodyFont, bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, TEXT_WIDTH, type MeasureFor } from "./layout";
+import { bodyParagraphs, SLIDE_BREAK } from "./normalize";
+import { lineCounters } from "./typeset";
 
 /**
  * Splits a story into slide bodies. Breaks fall between sentences and, where possible, at a paragraph end; a
@@ -20,7 +21,8 @@ const BEFORE_A_CURRENCY = /(?:^|[\s(„"])(?:tis|mil|mld)\.$/u;
 const CURRENCY = /^(?:Kč|Kčs|CZK|EUR|USD|[€$£])/u;
 /** Where a sentence may end: after its closing mark and before a capital, a digit or an opening quote. */
 const SENTENCE_GAP = /(?<=[^\s„«(\[.!?…][.!?…]+["'“”»)\]*_~=]*)\s+(?=(?:["'„“«(–—-]|\*\*?|__|~~|==)?\s?[\p{Lu}\d])/u;
-const MARKS_AT_EDGES = /^(?:\*\*?|__|~~|==)+|(?:\*\*?|__|~~|==)+$/gu;
+/** Every formatting mark, and a backslash with the character it guards. */
+const MARKS = /\\([*_~=\\])|\*\*?|__|~~|==/gu;
 /** A number of a list standing alone: "1." before "První krok". */
 const LIST_NUMBER = /^\d{1,3}\.$/u;
 /** The end of a composite abbreviation: a. s., s. r. o., n. m., př. n. l. */
@@ -28,9 +30,12 @@ const COMPOSITE_ABBREVIATION = /(?:^|[\s(„"])\p{Ll}\. \p{Ll}\.$/u;
 /** A name with its ordinal: Karel IV., Rudolf II. Only I, V and X count, so "CD." and "MIX." still end a sentence. */
 const NAME_WITH_ORDINAL = /(?:^|[\s(„"])\p{Lu}\p{Ll}+ (?=[IVX])X{0,3}(?:IX|IV|V?I{0,3})\.$/u;
 
-/** The word without the formatting marks around it, as `bondAfter` wants it. */
+/**
+ * The word without formatting marks, wherever in it they stand ("**13**." is "13."), as `bondAfter` wants it and as
+ * the line breaker reads it. A character behind a backslash stays.
+ */
 function bareWord(word: string): string {
-  return word.replace(MARKS_AT_EDGES, "");
+  return word.replace(MARKS, "$1");
 }
 
 /**
@@ -38,14 +43,17 @@ function bareWord(word: string): string {
  * word to the next one (13. | 12., J. | Novák, odst. | 2, s. | 15) or when it ends in a list number, an
  * abbreviation, a composite abbreviation or a name's ordinal. Two sentences that might be one ("Bydlí v bloku C.
  * Petr …") stay together: a unit of two sentences is harmless, a slide break inside a name is not.
+ *
+ * The rules read the text as it is drawn: without its formatting marks, and with one space wherever a space of any
+ * kind stands. So "**Karel IV.** Lucemburský" and a date with a no-break space in it stay whole too.
  */
 function endsSentence(text: string, next: string): boolean {
-  const plain = text.replace(/(?:\*\*?|__|~~|==)+$/u, "");
+  const plain = bareWord(text).replace(/\s+/gu, " ").trim();
   if (ABBREVIATIONS.test(plain) || COMPOSITE_ABBREVIATION.test(plain) || NAME_WITH_ORDINAL.test(plain)) return false;
-  const words = plain.split(" ").map(bareWord).filter(Boolean);
+  const words = plain.split(" ").filter(Boolean);
   const last = words[words.length - 1] ?? "";
   if (words.length === 1 && LIST_NUMBER.test(last)) return false;
-  const first = bareWord(next.split(" ", 1)[0]);
+  const first = bareWord(next).trim().split(/\s+/u, 1)[0];
   if (BEFORE_A_NUMBER.test(plain) && /^\d/u.test(first)) return false;
   if (BEFORE_A_CURRENCY.test(plain) && CURRENCY.test(first)) return false;
   return bondAfter(last, first, { previous: words[words.length - 2] }) !== "tie";
@@ -113,13 +121,23 @@ function unitsOf(paragraphs: string[]): Unit[] {
 }
 
 /**
+ * A unit that continues a paragraph at the top of a slide, with the marks open before it opened again. A unit that
+ * starts with the star that closes italics has them closed already, at the end of the slide before: that star goes
+ * and the italics are not opened, because the two stars together would read as a bold mark with no partner.
+ */
+function reopened(unit: Unit): string {
+  if (unit.open.includes("italic") && /^\*(?!\*)/u.test(unit.text)) return wrapOpenMarks(unit.text.slice(1), unit.open.filter((mark) => mark !== "italic"), []);
+  return wrapOpenMarks(unit.text, unit.open, []);
+}
+
+/**
  * The body made of these units. A paragraph cut by the slide boundary closes its open marks at the end of this
  * slide (`next` is the unit that follows) and its first unit here opens again the marks open before it.
  */
 function bodyOf(units: Unit[], next?: Unit): string {
   let body = "";
   units.forEach((unit, index) => {
-    const text = index === 0 && !unit.startsParagraph ? wrapOpenMarks(unit.text, unit.open, []) : unit.text;
+    const text = index === 0 && !unit.startsParagraph ? reopened(unit) : unit.text;
     body += index === 0 ? text : unit.startsParagraph ? `\n${text}` : ` ${text}`;
   });
   return next && !next.startsParagraph && next.open.length ? wrapOpenMarks(body, [], next.open) : body;
@@ -212,6 +230,10 @@ const PARAGRAPH_BREAK_COST = 4;
 const QUOTE_BREAK_COST = 8;
 /** One line of a cut paragraph alone at the bottom or the top of a slide. */
 const LONE_LINE_COST = 6;
+/** A heading on a slide with none of the text under it: dearer than any other choice of breaks. */
+const LONE_HEADING_COST = 1_000;
+/** A heading as a pasted story holds it: a paragraph that is bold from its first character to its last. */
+const HEADING = /^\*\*(?:[^*]|\*(?!\*))+\*\*$/u;
 
 type Options = {
   size: number;
@@ -232,8 +254,12 @@ type Options = {
    * shrinks only after that. Left out, the story takes as many slides as it needs at `height`.
    */
   slides?: number;
-  /** False sets every candidate slide whole and tries every size. Slow; for the test that proves both ways agree. */
-  cache?: boolean;
+  /**
+   * How candidate slides are measured. False sets every candidate slide whole and tries every size. "texts" sets
+   * each text a slide cuts out of a paragraph by itself, as the split did before the lines of a cut paragraph were
+   * counted in one pass. Both are slow and kept for the tests that prove the three ways agree.
+   */
+  cache?: boolean | "texts";
 };
 
 /** How many times the allowed height grows on the way from `height` to `maxHeight`. */
@@ -266,13 +292,62 @@ const CLAUSE_END = /(?:[,;:.!?…]["'“”’»)\]]*|^[–—])$/u;
 const CLAUSE_REACH = 0.12;
 const WEAK_BOND_REACH = 0.3;
 
+/**
+ * A group never outgrows what a body holds, so every piece of a cut unit can be a body. A word longer than that (a
+ * link, a row of letters) is cut where it must be, and words tied to each other stop holding at that length.
+ */
+const GROUP_MAX = MAX_BODY_CHARS - MARKS_ROOM;
+
+/**
+ * How far a cut steps back to stand before the marks at it. Five styles closed and five opened side by side take
+ * 18 characters.
+ */
+const MARKS_BACK = 18;
+
+/**
+ * Where a part of a long word ends when it starts at `from` and may reach `end`: at `end` or a little before it,
+ * never between the two halves of an emoji, inside a formatting mark or between a backslash and the character it
+ * guards. The cut steps back to stand before the marks at it. A row of marks and backslashes longer than
+ * `MARKS_BACK` is cut inside, between two marks. Stepping back without a limit cut a pasted row of 1,000 equals
+ * signs into parts of one character: the split took seconds and a slide could end between a backslash and its sign.
+ */
+function partEnd(word: string, from: number, end: number): number {
+  const marked = (at: number) => /[\uDC00-\uDFFF]/.test(word[at]) || /[*_~=\\]/.test(word[at - 1]);
+  let at = end;
+  while (at > end - MARKS_BACK && marked(at)) at -= 1;
+  if (!marked(at)) return at;
+  // The row is read as the editor reads it: a backslash takes the character after it, and two equal marks are one
+  // mark. The reading starts where the row starts, or where the part does, which is between two marks as well.
+  const top = /[\uDC00-\uDFFF]/.test(word[end]) ? end - 1 : end;
+  let start = top;
+  while (start > from && /[*_~=\\]/.test(word[start - 1])) start -= 1;
+  for (at = start; at < top; ) {
+    const pair = word[at] === "\\" ? /[*_~=\\]/.test(word[at + 1]) : word[at + 1] === word[at];
+    if (pair && at + 2 > top) break;
+    at += pair ? 2 : 1;
+  }
+  return at;
+}
+
+/** The parts of a word that is longer than a group may be, and the word itself when it is not. */
+function wordParts(word: string): Array<{ from: number; to: number }> {
+  const parts: Array<{ from: number; to: number }> = [];
+  for (let from = 0; from < word.length; ) {
+    const end = from + GROUP_MAX;
+    const to = end < word.length ? partEnd(word, from, end) : word.length;
+    parts.push({ from, to });
+    from = to;
+  }
+  return parts;
+}
+
 function wordGroups(text: string): WordGroup[] {
-  const words = [...text.matchAll(/\S+/gu)].map((match) => ({ text: bareWord(match[0]), start: match.index, end: match.index + match[0].length }));
+  const words = [...text.matchAll(/\S+/gu)].flatMap((match) => wordParts(match[0]).map(({ from, to }) => ({ text: bareWord(match[0].slice(from, to)), start: match.index + from, end: match.index + to })));
   const groups: WordGroup[] = [];
   words.forEach((word, index) => {
     const bond = index > 0 ? bondAfter(words[index - 1].text, word.text, { previous: words[index - 2]?.text }) : "free";
     const last = groups[groups.length - 1];
-    if (last && (bond === "tie" || bond === "strong")) {
+    if (last && (bond === "tie" || bond === "strong") && word.end - last.start <= GROUP_MAX) {
       last.end = word.end;
       last.clauseEnd = CLAUSE_END.test(word.text);
     } else groups.push({ start: word.start, end: word.end, clauseEnd: CLAUSE_END.test(word.text), weak: bond === "weak" });
@@ -280,10 +355,14 @@ function wordGroups(text: string): WordGroup[] {
   return groups;
 }
 
-/** The unit cut after the groups listed in `cuts`. Marks opened inside the unit stay open into the next piece. */
-function piecesOf(unit: Unit, groups: WordGroup[], cuts: number[]): Unit[] {
-  const whole = wrapOpenMarks(unit.text, unit.open, []);
-  const lead = whole.length - unit.text.length;
+/**
+ * The unit cut after the groups listed in `cuts`. Marks opened inside the unit stay open into the next piece. The
+ * marks open before the unit and after it (`next` is the unit that follows) are written around it first, so that a
+ * run that goes on into the next sentence finds its partner, as it does in the paragraph.
+ */
+function piecesOf(unit: Unit, groups: WordGroup[], cuts: number[], next?: Unit): Unit[] {
+  const whole = wrapOpenMarks(unit.text, unit.open, next && !next.startsParagraph ? next.open : []);
+  const lead = wrapOpenMarks("", unit.open, []).length;
   const starts = [0, ...cuts.map((cut) => groups[cut + 1].start)];
   const ends = [...cuts.map((cut) => groups[cut].end), unit.text.length];
   const open = marksOpenAt(whole, starts.map((start) => lead + start));
@@ -329,7 +408,7 @@ function splitTallUnit(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
   const fits = (pieces: Unit[]) => pieces.every((piece, index) => fitsIn(room, [piece], pieces[index + 1] ?? next));
   const fewest = Math.max(2, Math.ceil(room.heightOf([unit], next) / room.limit), Math.ceil(unit.text.length / (MAX_BODY_CHARS - MARKS_ROOM)));
   for (let count = fewest; count <= Math.min(groups.length, fewest + 3); count += 1) {
-    const pieces = piecesOf(unit, groups, evenCuts(groups, count, unit.text.length));
+    const pieces = piecesOf(unit, groups, evenCuts(groups, count, unit.text.length), next);
     if (fits(pieces)) return pieces;
   }
   // Groups of very uneven width (one very long word): fill each piece as far as it goes.
@@ -337,10 +416,10 @@ function splitTallUnit(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
   for (let index = 1; index < groups.length; index += 1) {
     // A piece of one group goes as it is, even when that group alone is too tall.
     if (index === (cuts[cuts.length - 1] ?? -1) + 1) continue;
-    const pieces = piecesOf(unit, groups, index < groups.length - 1 ? [...cuts, index] : cuts);
+    const pieces = piecesOf(unit, groups, index < groups.length - 1 ? [...cuts, index] : cuts, next);
     if (!fitsIn(room, [pieces[cuts.length]], pieces[cuts.length + 1] ?? next)) cuts.push(index - 1);
   }
-  return piecesOf(unit, groups, cuts);
+  return piecesOf(unit, groups, cuts, next);
 }
 
 /**
@@ -351,7 +430,7 @@ function fillFirst(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
   const groups = wordGroups(unit.text);
   if (groups.length < 2) return [unit];
   const headFits = (count: number) => {
-    const pieces = piecesOf(unit, groups, [count - 1]);
+    const pieces = piecesOf(unit, groups, [count - 1], next);
     return room.heightOf([pieces[0]], pieces[1]) <= room.limit;
   };
   // The longest head that fits, found by halving. One group always goes, so the head is never empty.
@@ -364,9 +443,9 @@ function fillFirst(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
   }
   const end = groups[low - 1].end;
   for (let count = low; count >= 1 && end - groups[count - 1].end <= CLAUSE_REACH * end; count -= 1) {
-    if (groups[count - 1].clauseEnd) return piecesOf(unit, groups, [count - 1]);
+    if (groups[count - 1].clauseEnd) return piecesOf(unit, groups, [count - 1], next);
   }
-  return piecesOf(unit, groups, [low - 1]);
+  return piecesOf(unit, groups, [low - 1], next);
 }
 
 /** Paragraph groups between forced slide breaks (`---`). */
@@ -382,12 +461,15 @@ function groups(paragraphs: string[]): string[][] {
 /** Counts the lines of one set paragraph, remembering every text it has seen. */
 type LineCount = (text: string) => number;
 
+/** Starts a count of the lines of a paragraph that grows a part at a time (see `lineCounters`). */
+type StartCount = () => (part: string) => number;
+
 /**
  * How a story is being set: the size, the look and the height a slide may take. With `linesOf`, paragraphs are set
  * one at a time and remembered; without it every candidate slide is set whole, which is slow and kept for the test
- * that compares the two.
+ * that compares the two. With `startCount`, a paragraph that a slide cuts short is not set at all (see `cutLines`).
  */
-type Setting = { size: number; measureFor: MeasureFor; height: number; style: TextStyle; linesOf: LineCount | null };
+type Setting = { size: number; measureFor: MeasureFor; height: number; style: TextStyle; linesOf: LineCount | null; startCount: StartCount | null };
 
 /** What the split needs to know about a candidate slide: its height and the lines of its first and last paragraph. */
 type Measured = { height: number; top: number; bottom: number };
@@ -398,7 +480,7 @@ type Measured = { height: number; top: number; bottom: number };
  * are set one by one: adding a sentence to a slide sets only the paragraph it lands in, and a whole paragraph is
  * set once however many candidate slides hold it.
  */
-function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measured {
+function measure(list: Unit[], next: Unit | undefined, setting: Setting, cut?: (from: number, to: number) => number | null): Measured {
   const { size, style, linesOf } = setting;
   if (!linesOf) {
     const set = setBody(bodyOf(list, next), size, setting.measureFor, style);
@@ -412,7 +494,7 @@ function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measur
   for (let from = 0; from < list.length; ) {
     let to = from + 1;
     while (to < list.length && !list[to].startsParagraph) to += 1;
-    const count = linesOf(bodyOf(list.slice(from, to), to < list.length ? list[to] : next));
+    const count = cut?.(from, to) ?? linesOf(bodyOf(list.slice(from, to), to < list.length ? list[to] : next));
     if (count) {
       paragraphs += 1;
       if (!lines) top = count;
@@ -423,6 +505,43 @@ function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measur
   }
   // The same sum as `bodyHeight`, so both ways of measuring give the same number to the last bit.
   return { height: lines * size * style.lineHeight + Math.max(0, paragraphs - 1) * size * BODY.paragraphGap, top, bottom };
+}
+
+/**
+ * Whether a unit reads the same by itself as inside its paragraph: it is one clean line, so what is set is the
+ * text as it stands, and every formatting mark in it has its partner in it.
+ */
+function standsAlone(text: string): boolean {
+  const lines = bodyParagraphs(text);
+  if (lines.length !== 1 || lines[0] !== text) return false;
+  if (!/[*_~=]/u.test(text)) return true;
+  const counts = new Map<string, number>();
+  for (const [mark] of text.matchAll(/\\[*_~=\\]|\*\*|__|~~|==|\*/gu)) if (!mark.startsWith("\\")) counts.set(mark, (counts.get(mark) ?? 0) + 1);
+  return [...counts.values()].every((count) => count % 2 === 0);
+}
+
+/**
+ * Counts the lines of the paragraphs that candidate slides cut short. Candidates that start at the same sentence of
+ * a paragraph hold longer and longer beginnings of one text, so one pass over that text counts the lines of them
+ * all, as far as they are asked for (see `lineCounters`). Setting each of them by itself took over a second for one
+ * paragraph of 20,000 characters.
+ *
+ * The answer for units `from` to `to` of one paragraph is the number `linesOf` gives for their body, or null where a
+ * pass cannot give it: a mark is open where the slide starts or ends, or a unit does not stand alone. One unit and
+ * a whole paragraph are left to `linesOf`, which has them remembered.
+ */
+function cutLines(units: Unit[], startCount: StartCount): (from: number, to: number) => number | null {
+  const noneOpen = (unit: Unit | undefined) => !unit || unit.startsParagraph || !unit.open.length;
+  const alone: boolean[] = [];
+  const counts: Array<{ add: (part: string) => number; lines: number[] }> = [];
+  return (from, to) => {
+    const whole = units[from].startsParagraph && (!units[to] || units[to].startsParagraph);
+    if (to - from < 2 || whole || !noneOpen(units[from]) || !noneOpen(units[to])) return null;
+    const count = (counts[from] ??= { add: startCount(), lines: [] });
+    // A unit that does not stand alone ends the pass: no beginning that holds it is counted here.
+    for (let at = from + count.lines.length; at < to && (alone[at] ??= standsAlone(units[at].text)); at += 1) count.lines.push(count.add(units[at].text));
+    return count.lines[to - from - 1] ?? null;
+  };
 }
 
 /** The parts of a story, split one by one, as one plan. A part that follows another starts at a forced break. */
@@ -443,17 +562,29 @@ function paginateAt(paragraphs: string[], setting: Setting): Plan {
 /**
  * A group of paragraphs ready to be split at one setting: its units, a sentence taller than a slide already cut
  * into pieces. `measured` measures a candidate slide (units start to end) once. `reach[start]` is where a slide
- * that starts at `start` must end at the latest for its body to stay within 2,000 characters.
+ * that starts at `start` must end at the latest for its body to stay within 2,000 characters. `lead` is 1 when the
+ * group opens with a heading that text follows: that unit should not get a slide to itself.
  */
-type Prepared = { units: Unit[]; measured: (start: number, end: number) => Measured; reach: number[] };
+type Prepared = { units: Unit[]; measured: (start: number, end: number) => Measured; reach: number[]; lead: number };
 
 function prepareGroup(paragraphs: string[], setting: Setting): Prepared {
   const room: Room = { heightOf: (list, next) => measure(list, next, setting).height, limit: setting.height };
-  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (fitsIn(room, [unit], all[index + 1]) ? [unit] : splitTallUnit(unit, all[index + 1], room)));
+  const all = unitsOf(paragraphs);
+  // A heading counts when text follows it and it leaves at least half of the slide for that text.
+  const headed = paragraphs.length > 1 && HEADING.test(paragraphs[0]) && all[1].startsParagraph && room.heightOf([all[0]]) * 2 <= room.limit;
+  const lead = headed ? 1 : 0;
+  // The sentence after a heading has the room the heading leaves. One that fits a slide but not that room is cut,
+  // so that its start stays under the heading; only its first piece is measured there.
+  const under: Room = { heightOf: (list, next) => room.heightOf(list[0].startsParagraph ? [all[0], ...list] : list, next), limit: room.limit };
+  const units = all.flatMap((unit, index) => {
+    const space = headed && index === 1 ? under : room;
+    return fitsIn(space, [unit], all[index + 1]) ? [unit] : splitTallUnit(unit, all[index + 1], space);
+  });
   const n = units.length;
+  const cut = setting.startCount ? cutLines(units, setting.startCount) : null;
   // Each candidate slide (units start to end) is measured once.
   const rows: Measured[][] = [];
-  const measured = (start: number, end: number) => ((rows[start] ??= [])[end - start - 1] ??= measure(units.slice(start, end), units[end], setting));
+  const measured = (start: number, end: number) => ((rows[start] ??= [])[end - start - 1] ??= measure(units.slice(start, end), units[end], setting, cut ? (from, to) => cut(start + from, start + to) : undefined));
   const lengths = units.map((unit) => unit.text.length + 1);
   const reach: number[] = [];
   for (let start = 0, end = 0, sum = MARKS_ROOM - 1; start < n; sum -= lengths[start], start += 1) {
@@ -464,7 +595,7 @@ function prepareGroup(paragraphs: string[], setting: Setting): Prepared {
     }
     reach.push(end);
   }
-  return { units, measured, reach };
+  return { units, measured, reach, lead };
 }
 
 /** The bodies of a group whose slides end at `ends`. */
@@ -478,7 +609,7 @@ function slidesOf(units: Unit[], ends: number[]): Pick<Plan, "bodies" | "continu
 
 function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodies" | "continues"> {
   const { height } = setting;
-  const { units, measured, reach } = prepareGroup(paragraphs, setting);
+  const { units, measured, reach, lead } = prepareGroup(paragraphs, setting);
   const n = units.length;
   if (!n) return { bodies: [], continues: [] };
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
@@ -494,6 +625,7 @@ function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodi
       let cost = 10;
       if (!last) cost += 100 * (1 - fill) ** 2 + (units[end].startsParagraph ? 0 : PARAGRAPH_BREAK_COST) + (units[end].quoted ? QUOTE_BREAK_COST : 0);
       else if (fill < 0.3 && start > 0) cost += 40;
+      if (lead && start === 0 && end === lead) cost += LONE_HEADING_COST;
       if (best[start] + cost < best[end]) {
         best[end] = best[start] + cost;
         from[end] = start;
@@ -502,7 +634,7 @@ function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodi
   }
   const ends: number[] = [];
   for (let end = n; end > 0; end = from[end]) ends.unshift(end);
-  const even = ends.length > 1 ? evenEnds(units, ends.length, measured, height, reach) : null;
+  const even = ends.length > 1 ? evenEnds(units, ends.length, measured, height, reach, lead) : null;
   return slidesOf(units, even ?? ends);
 }
 
@@ -511,9 +643,10 @@ function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodi
  * height is from an even share of the text. The first pass fills every slide as far as it goes and leaves the
  * remainder on the last one; this pass spreads the same text over the same number of slides. Breaks inside a
  * paragraph and inside speech cost what they cost in the first pass, and a cut paragraph should not leave one line
- * alone at the bottom of a slide or carry one line alone to the top of the next. Returns where each slide ends.
+ * alone at the bottom of a slide or carry one line alone to the top of the next. A heading (`lead`) should not be
+ * left on a slide with none of the text under it. Returns where each slide ends.
  */
-function evenEnds(units: Unit[], count: number, measured: (start: number, end: number) => Measured, height: number, reach: number[]): number[] | null {
+function evenEnds(units: Unit[], count: number, measured: (start: number, end: number) => Measured, height: number, reach: number[], lead: number): number[] | null {
   const n = units.length;
   const share = measured(0, n).height / count;
   // Where the paragraph of each unit starts and ends.
@@ -540,6 +673,7 @@ function evenEnds(units: Unit[], count: number, measured: (start: number, end: n
           if (!units[end].startsParagraph && paragraphStart[end - 1] >= start && bottom === 1) cost += LONE_LINE_COST;
         }
         if (start > 0 && !units[start].startsParagraph && paragraphEnd[start] <= end && top === 1) cost += LONE_LINE_COST;
+        if (lead && start === 0 && end === lead) cost += LONE_HEADING_COST;
         if (costs[start] + cost < next[end]) {
           next[end] = costs[start] + cost;
           from[end] = start;
@@ -580,7 +714,7 @@ type Fit = { count: number; ends: number[] };
 function evenSplit(group: Prepared, count: number, height: number): Fit {
   const n = group.units.length;
   for (let slides = Math.max(1, count); slides < n; slides += 1) {
-    const ends = evenEnds(group.units, slides, group.measured, height, group.reach);
+    const ends = evenEnds(group.units, slides, group.measured, height, group.reach, group.lead);
     if (ends) return { count: slides, ends };
   }
   return { count: n, ends: group.units.map((_, index) => index + 1) };
@@ -639,15 +773,43 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
     const lines = story.reduce((sum, paragraph) => sum + linesAt(size)(paragraph), 0);
     return (lines * size * style.lineHeight) / tall > most;
   };
-  const settingAt = (size: number, tall: number): Setting => ({ size, measureFor, height: tall, style, linesOf: cached ? linesAt(size) : null });
+  // One maker of line counts per size, with the measures `setBody` sets a body with.
+  const makers = new Map<number, StartCount>();
+  const startAt = (size: number): StartCount => {
+    let maker = makers.get(size);
+    if (!maker) {
+      const measureStyle = (run: InlineStyle) => measureFor(bodyFont(size, style.bodyFont, run));
+      maker = lineCounters(measureFor(bodyFont(size, style.bodyFont)), TEXT_WIDTH, { align: style.align, uppercase: style.uppercase, measureStyle });
+      makers.set(size, maker);
+    }
+    return maker;
+  };
+  const settingAt = (size: number, tall: number): Setting => ({ size, measureFor, height: tall, style, linesOf: cached ? linesAt(size) : null, startCount: cached === true ? startAt(size) : null });
   const split = (size: number, tall: number) => paginateAt(paragraphs, settingAt(size, tall));
   const whole = (plan: Plan, size: number): Pagination => ({ bodies: plan.bodies, size, truncated: false, continues: plan.continues, rest: [] });
   const smallest = Math.min(options.size, Math.max(BODY_SIZE_MIN, options.minSize ?? BODY_SIZE_MIN));
   /** How tall a slide may get at a step of the way from `height` to `maxHeight`. */
   const tallAt = (step: number) => Math.round(height + ((maxHeight - height) * step) / GROW_STEPS);
 
+  /** A plan that needs more slides than a carousel holds, with its end cut off and handed back. */
+  const cutOff = (plan: Plan, size: number): Pagination => ({ bodies: plan.bodies.slice(0, maxSlides), size, truncated: true, continues: plan.continues.slice(0, maxSlides), rest: restOf(plan, maxSlides) });
+
   /** The story on as many slides as it needs. */
   const automatic = (): Pagination => {
+    // More parts between forced breaks than slides: no size brings the story under the limit, and its end is cut
+    // off at every one. So the text is not shrunk for the limit's sake. It keeps the largest size, and the slides
+    // the least height, at which as much of the story stays as at the smallest size on the fullest slides.
+    if (groups(paragraphs).length > maxSlides) {
+      const least = cutOff(split(smallest, maxHeight > height ? tallAt(GROW_STEPS) : height), smallest);
+      const tries: Array<{ size: number; tall: number }> = [];
+      for (let size = options.size; size > smallest; size = Math.max(smallest, size - 2)) tries.push({ size, tall: height });
+      for (let step = 0; step < GROW_STEPS && maxHeight > height; step += 1) tries.push({ size: smallest, tall: step ? tallAt(step) : height });
+      for (const { size, tall } of tries) {
+        const tried = cutOff(split(size, tall), size);
+        if (tried.rest.join("\n") === least.rest.join("\n")) return tried;
+      }
+      return least;
+    }
     let plan: Plan | null = null;
     // Two px at a time, and the smallest size always, also when the steps from an odd size would pass it by.
     for (let size = options.size; ; size = Math.max(smallest, size - 2)) {
@@ -666,7 +828,7 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
       if (plan.bodies.length <= maxSlides) return whole(plan, smallest);
     }
     plan ??= split(smallest, height);
-    return { bodies: plan.bodies.slice(0, maxSlides), size: smallest, truncated: true, continues: plan.continues.slice(0, maxSlides), rest: restOf(plan, maxSlides) };
+    return cutOff(plan, smallest);
   };
 
   // The sizes and slide heights a story held to a number of slides is tried at, in order: the asked size at
@@ -685,8 +847,8 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
    *
    * The story fits a candidate when its parts (the text between forced breaks), each on the fewest slides it can
    * have there, take no more than `wanted` slides together. The slides left over go, one at a time, to the part
-   * whose slides are then the fullest; a part never gets more slides than it has sentences. Every part is then
-   * spread evenly over its slides.
+   * whose slides are then the fullest; a part never gets more slides than it has sentences, its heading not
+   * counted. Every part is then spread evenly over its slides.
    *
    * A story that fits no candidate gets the fewest slides it can have at the last one, at the first candidate that
    * still gives that number. Null when even that is more than a carousel holds: the automatic split cuts it.
@@ -715,7 +877,7 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
       for (let left = wanted - needed; left > 0; left -= 1) {
         let fullest = -1;
         parts.forEach((part, at) => {
-          if (counts[at] < part.units.length && (fullest < 0 || heights[at] / counts[at] > heights[fullest] / counts[fullest])) fullest = at;
+          if (counts[at] < part.units.length - part.lead && (fullest < 0 || heights[at] / counts[at] > heights[fullest] / counts[fullest])) fullest = at;
         });
         // Every part has a slide for each of its sentences: the story has fewer places to break than slides asked.
         if (fullest < 0) break;

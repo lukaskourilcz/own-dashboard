@@ -82,6 +82,22 @@ export function marksOpenAt(text: string, offsets: number[]): InlineMark[][] {
   });
 }
 
+/**
+ * The offset moved out of a mark: a place between the two characters of a mark, or between a backslash and the
+ * mark it escapes, becomes the place in front of them. Text cut there keeps every mark whole. The text is read as
+ * the parser reads it, so `***` is bold followed by italic.
+ */
+export function outsideMarks(text: string, offset: number): number {
+  for (let index = 0; index < offset; ) {
+    const escaped = text[index] === "\\" && ESCAPABLE.has(text[index + 1] ?? "");
+    const mark = escaped ? undefined : ORDER.find((name) => text.startsWith(MARK_TOKENS[name], index));
+    const step = escaped ? 2 : mark ? MARK_TOKENS[mark].length : 1;
+    if (index + step > offset) return index;
+    index += step;
+  }
+  return offset;
+}
+
 /** Text with the marks open before it opened again at its start and the marks open after it closed at its end. */
 export function wrapOpenMarks(text: string, before: InlineMark[], after: InlineMark[]): string {
   return before.map((mark) => MARK_TOKENS[mark]).join("") + text + [...after].reverse().map((mark) => MARK_TOKENS[mark]).join("");
