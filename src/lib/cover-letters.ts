@@ -311,7 +311,7 @@ export type LetterSource = {
 /** A letter stored with an application or an offer, not yet in the library. */
 export type StoredLetter = LetterSource & { kind: "application" | "offer"; applicationId?: string; offerId?: string; sentOn: string | null };
 
-/** The 18 application snapshots and the offers' own texts, read only, newest first. */
+/** The letter texts stored with applications and with saved offers, read only, newest first. */
 export function storedLetters(
   applications: readonly Pick<JobApplication, "id" | "title" | "company" | "cover_letter" | "applied_on">[],
   offers: readonly Pick<SavedJobPosition, "id" | "title" | "company" | "cover_letter" | "saved_at">[],
