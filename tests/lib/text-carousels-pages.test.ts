@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { isOneLetterWord, isPreposition } from "@/lib/text-carousels/czech";
-import { createDeck, updateSlide } from "@/lib/text-carousels/deck";
+import { createDeck, pasteIntoSlide, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { INLINE_MARKS, parseInline, plainText } from "@/lib/text-carousels/inline";
 import { bodyFont, bodyHeight, bodyRoom, contentMax, layoutText, setBody, splitHeight, TEXT_WIDTH, type MeasureFor } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
@@ -267,6 +267,75 @@ describe("a sentence taller than a slide", () => {
   it("gives a word that cannot be cut a slide of its own", () => {
     const { bodies } = paginateStory(["Nejneobhospodařovávatelnějšími"], { size: 36, measureFor, height: 20 });
     expect(bodies).toEqual(["Nejneobhospodařovávatelnějšími"]);
+  });
+});
+
+describe("text with no place to break within what a slide holds", () => {
+  // A body holds 2,000 characters. A link, a row of letters and numbers that the Czech rules tie to each other
+  // have no place to break in more than that, and went to a slide whole: a carousel that could not be saved.
+  const LINK = `https://example.com/cesta?${Array.from({ length: 150 }, (_, index) => `parametr${index}=hodnota${index}`).join("&")}`;
+  const TEXTS = {
+    link: `Odkaz najdeš tady: ${LINK} a to je vše.`,
+    letters: `Slovo ${"a".repeat(2_001)} je dlouhé.`,
+    path: `Odkaz https://example.com/${"cesta/".repeat(340)} konec.`,
+    numbers: `Naměřené hodnoty: ${"12 15 18 21 24 27 30 ".repeat(100).trim()}.`,
+    "bold numbers": `Tučná čísla: **${"12 15 18 21 24 27 30 ".repeat(120).trim()}** konec.`,
+    "bold letters": `Tučně: **${"b".repeat(2_600)}** a dál.`,
+    // The stars behind backslashes sit where the row would be cut: a cut between a backslash and its star would
+    // turn both into something else.
+    "escaped stars": `Hvězdičky ${"a".repeat(1_975)}${"\\*".repeat(8)}${"b".repeat(300)} konec.`,
+    emoji: `Smajlíci ${"\u{1F600}".repeat(1_200)} konec.`,
+  };
+  const letters = (texts: string[]) => texts.map((text) => plainText(text)).join("").replace(/\s/g, "");
+
+  it.each(Object.entries(TEXTS))("splits a story with such %s into a carousel that can be saved", (_, text) => {
+    for (const format of FORMATS) {
+      const made = createDeck({ text, title: "Noční vlak", subtitle: "", format }, measureFor);
+      const bodies = textSlides(made.deck).map((slide) => slide.body);
+      expect(Math.max(...bodies.map((body) => body.length))).toBeLessThanOrEqual(MAX_BODY_CHARS);
+      expect(DeckSchema.safeParse(made.deck).success).toBe(true);
+      // Every character is on a slide or handed back, and no formatting mark or backslash came out as text.
+      expect(letters([...bodies, ...made.rest])).toBe(letters([text]));
+      // No emoji is cut in half and no slide starts or ends with a space.
+      expect(bodies.every((body) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(body) && body === body.trim())).toBe(true);
+    }
+  });
+
+  it("cuts tied numbers between two of them, never inside one", () => {
+    // Cutting every 1,982 characters instead, wherever that falls, cut a number in two here and left a slide that
+    // starts with a space. Over 60 seeded stories it parted 15 more words than this does.
+    for (const text of [TEXTS.numbers, TEXTS["bold numbers"]]) {
+      const made = createDeck({ text, title: "Noční vlak", subtitle: "" }, measureFor);
+      const bodies = textSlides(made.deck).map((slide) => slide.body);
+      expect(bodies.length).toBeGreaterThan(1);
+      expect(bodies.map((body) => plainText(body)).join(" ").split(/\s+/)).toEqual(plainText(text).split(" "));
+    }
+  });
+
+  it("cuts a single long word once for every body it fills, and nothing else", () => {
+    const made = createDeck({ text: TEXTS.letters, title: "Noční vlak", subtitle: "" }, measureFor);
+    expect(textSlides(made.deck).map((slide) => slide.body)).toEqual(["Slovo", "a".repeat(1_982), `${"a".repeat(19)} je dlouhé.`]);
+  });
+
+  it("keeps the carousel valid when such text is pasted into a slide and when the carousel is split again", () => {
+    const small = createDeck({ text: "Krátký text o vlaku.", title: "Noční vlak", subtitle: "" }, measureFor).deck;
+    for (const text of Object.values(TEXTS)) {
+      const pasted = pasteIntoSlide(small, small.slides[1].id, 20, 20, `\n${text}\nDalší věta.`, measureFor);
+      expect(DeckSchema.safeParse(pasted.deck).success).toBe(true);
+      expect(letters(textSlides(pasted.deck).map((slide) => slide.body))).toBe(letters(["Krátký text o vlaku.", text, "Další věta."]));
+      const again = resplitDeck(pasted.deck, measureFor);
+      expect(DeckSchema.safeParse(again.deck).success).toBe(true);
+      expect(letters([...textSlides(again.deck).map((slide) => slide.body), ...again.rest])).toBe(letters(["Krátký text o vlaku.", text, "Další věta."]));
+    }
+  });
+
+  it("splits a story that is one row of 20,000 letters without delay", () => {
+    const started = performance.now();
+    const made = createDeck({ text: "x".repeat(20_000), title: "Noční vlak", subtitle: "" }, measureFor);
+    // Measured: 33 ms on a busy machine.
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(DeckSchema.safeParse(made.deck).success).toBe(true);
+    expect(textSlides(made.deck).map((slide) => slide.body.length)).toEqual([...Array.from({ length: 10 }, () => 1_982), 180]);
   });
 });
 

@@ -275,13 +275,32 @@ const CLAUSE_END = /(?:[,;:.!?…]["'“”’»)\]]*|^[–—])$/u;
 const CLAUSE_REACH = 0.12;
 const WEAK_BOND_REACH = 0.3;
 
+/**
+ * A group never outgrows what a body holds, so every piece of a cut unit can be a body. A word longer than that (a
+ * link, a row of letters) is cut where it must be, and words tied to each other stop holding at that length.
+ */
+const GROUP_MAX = MAX_BODY_CHARS - MARKS_ROOM;
+
+/** The parts of a word that is longer than a group may be, and the word itself when it is not. */
+function wordParts(word: string): Array<{ from: number; to: number }> {
+  const parts: Array<{ from: number; to: number }> = [];
+  for (let from = 0; from < word.length; ) {
+    let to = Math.min(word.length, from + GROUP_MAX);
+    // Not between the two halves of an emoji, inside a formatting mark or after a backslash.
+    while (to < word.length && to > from + 1 && (/[\uDC00-\uDFFF]/.test(word[to]) || /[*_~=\\]/.test(word[to - 1]))) to -= 1;
+    parts.push({ from, to });
+    from = to;
+  }
+  return parts;
+}
+
 function wordGroups(text: string): WordGroup[] {
-  const words = [...text.matchAll(/\S+/gu)].map((match) => ({ text: bareWord(match[0]), start: match.index, end: match.index + match[0].length }));
+  const words = [...text.matchAll(/\S+/gu)].flatMap((match) => wordParts(match[0]).map(({ from, to }) => ({ text: bareWord(match[0].slice(from, to)), start: match.index + from, end: match.index + to })));
   const groups: WordGroup[] = [];
   words.forEach((word, index) => {
     const bond = index > 0 ? bondAfter(words[index - 1].text, word.text, { previous: words[index - 2]?.text }) : "free";
     const last = groups[groups.length - 1];
-    if (last && (bond === "tie" || bond === "strong")) {
+    if (last && (bond === "tie" || bond === "strong") && word.end - last.start <= GROUP_MAX) {
       last.end = word.end;
       last.clauseEnd = CLAUSE_END.test(word.text);
     } else groups.push({ start: word.start, end: word.end, clauseEnd: CLAUSE_END.test(word.text), weak: bond === "weak" });
