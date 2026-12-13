@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { createDeck, resplitDeck } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
 import { bodyHeight, contentMax, memoMeasureFor, setBody, splitHeight } from "@/lib/text-carousels/layout";
@@ -354,5 +355,40 @@ describe("a deck with a chosen number of slides", () => {
     expect(bodies(one.deck).map((body) => body.split("\n")[0])).toEqual(["**Jak upéct chleba doma**", "**Postup**"]);
     // The second part fits one slide only at 30 px, the largest text that still gives two slides.
     expect(one.deck.bodySize).toBe(30);
+  });
+});
+
+describe("what the studio says about a chosen number of slides", () => {
+  const { en, cs } = textCarousels;
+
+  it("says how many slides the text needs when it does not fit the number", () => {
+    expect(en.create.countMore(1, 2)).toBe("The text does not fit 1 slide even at the smallest text size. It needs 2.");
+    expect(en.create.countMore(3, 5)).toBe("The text does not fit 3 slides even at the smallest text size. It needs 5.");
+    expect(cs.create.countMore(1, 2)).toBe("Text se do 1 slidu nevejde ani nejmenším písmem. Potřebuje 2.");
+    expect(cs.create.countMore(3, 5)).toBe("Text se do 3 slidů nevejde ani nejmenším písmem. Potřebuje 5.");
+    expect(en.editor.resplitMore(5, 3)).toBe("Text split again into 5 slides. It does not fit 3 slides even at the smallest text size.");
+    expect(cs.editor.resplitMore(2, 1)).toBe("Text je znovu rozdělený do 2 slidů. Do 1 slidu se nevejde ani nejmenším písmem.");
+  });
+
+  it("says how many slides the text breaks into when it has too few sentences", () => {
+    expect(en.create.countFewer(6, 2)).toBe("The text has too few sentences for 6 slides. It breaks into 2 at most.");
+    expect([2, 4, 5].map((asked) => cs.create.countFewer(asked, 1))).toEqual([
+      "Text má na 2 slidy málo vět. Dá se rozdělit nejvýš do 1.",
+      "Text má na 4 slidy málo vět. Dá se rozdělit nejvýš do 1.",
+      "Text má na 5 slidů málo vět. Dá se rozdělit nejvýš do 1.",
+    ]);
+    expect(en.editor.resplitFewer(1, 6)).toBe("Text split again into 1 slide. It has too few sentences for 6.");
+    expect(en.editor.resplitFewer(2, 6)).toBe("Text split again into 2 slides. It has too few sentences for 6.");
+    expect(cs.editor.resplitFewer(1, 3)).toBe("Text je znovu rozdělený do 1 slidu. Na 3 slidy má málo vět.");
+    expect(cs.editor.resplitFewer(2, 6)).toBe("Text je znovu rozdělený do 2 slidů. Na 6 slidů má málo vět.");
+  });
+
+  it("has every string of the control in both languages", () => {
+    expect(Object.keys(cs.count)).toEqual(Object.keys(en.count));
+    for (const text of [...Object.values(en.count), ...Object.values(cs.count), en.editor.changeCount, cs.editor.changeCount]) {
+      expect(text).not.toBe("");
+      // No dashes in what the owner reads.
+      expect(text).not.toMatch(/[\u2013\u2014]/);
+    }
   });
 });
