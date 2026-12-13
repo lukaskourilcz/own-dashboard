@@ -349,6 +349,8 @@ const en = {
   },
 
   outline: {
+    view: "Text view",
+    views: { slide: "One slide", outline: "Outline" },
     list: "Outline",
     help: "The text of every slide in one column. Cmd/Ctrl + Enter splits a slide at the cursor.",
     field: (index: number) => `Text of slide ${index}`,
@@ -751,6 +753,8 @@ const cs: typeof en = {
   },
 
   outline: {
+    view: "Zobrazení textu",
+    views: { slide: "Jeden slide", outline: "Osnova" },
     list: "Osnova",
     help: "Text všech slidů pod sebou. Cmd/Ctrl + Enter rozdělí slide u kurzoru.",
     field: (index: number) => `Text na slidu ${index}`,
