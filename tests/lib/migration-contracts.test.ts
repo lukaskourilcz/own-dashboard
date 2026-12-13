@@ -285,3 +285,18 @@ describe("2026-12-13 Design studio carousels", () => {
     expect(guide).toMatch(/Design studio: text carousels \(13 December 2026\)/);
   });
 });
+
+describe("2026-12-13 Dev jobs offer fields", () => {
+  it("only adds nullable columns and checks, and backfills null scores from the exact notes prefix", () => {
+    const sql = code("20261213184229_saved_job_positions_offer_fields.sql");
+    for (const column of ["match_score integer", "company_website text", "logo_url text", "dismissed_at timestamptz"]) expect(sql).toContain(`add column ${column}`);
+    expect(sql).not.toMatch(/not null/);
+    expect(sql).toMatch(/check \(match_score is null or match_score between 0 and 100\)/);
+    expect(sql).toMatch(/company_website ~ '\^https\?:\/\//);
+    expect(sql).toMatch(/logo_url ~ '\^\(https:\/\/\|data:image\//);
+    expect(sql).toMatch(/where match_score is null\s+and notes ~ '\^\[0-9\]\{1,3\}% match\\\.'/);
+    expect(sql).not.toMatch(/updated_at/);
+    expect(sql).not.toMatch(/drop table|delete from|drop column|disable row level security|create policy|grant /i);
+    expect(guide).toMatch(/Dev jobs: score, logo and dismissal on saved offers, 13 December 2026 \(unapplied\)/);
+  });
+});
