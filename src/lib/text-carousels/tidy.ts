@@ -45,6 +45,18 @@ export function cleanLines(raw: string): string[] {
     });
 }
 
+/**
+ * How far each line stands from the left edge, for the lines `cleanLines` gives: it trims them, and the depth of a
+ * list item is then gone. The marks of a quotation before the text do not count.
+ */
+export function lineIndents(raw: string): number[] {
+  return raw
+    .normalize("NFC")
+    .replace(LINE_END, "\n")
+    .split("\n")
+    .map((line) => /^\s*/u.exec(line.replace(/^(?:\s*>(?!\d))+/u, ""))?.[0].length ?? 0);
+}
+
 const URL_LIKE = /^(?:https?:\/\/|www\.)|@\S+\.\S/iu;
 
 /**
@@ -68,11 +80,14 @@ export function markdownInline(text: string): string {
 
 function inlineOnce(text: string): string {
   return text
-    .replace(/!\[[^\]]*\]\([^)\s]*\)/gu, "")
-    .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:|\/|#)[^)\s]*\)/gu, "$1")
+    // The address may hold pairs of brackets, as the links of an encyclopedia do: ".../Chata_(stavba)".
+    .replace(/!\[[^\]]*\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)/gu, "")
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:|\/|#)[^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)/gu, "$1")
     .replace(/`+([^`]+)`+/gu, "$1")
-    // An underscore behind a backslash is text: it neither opens nor closes the italics.
-    .replace(/(?<![\p{L}\p{N}_\\])_(?=\S)((?:[^_\\]|\\[\s\S])+?)(?<=\S)_(?![\p{L}\p{N}_])/gu, "*$1*")
+    // An underscore behind a backslash is text: it neither opens nor closes the italics. It opens at the start of a
+    // word and closes at the end of one, whatever the text between them starts and ends with: a hash, an emoji, a
+    // per cent sign. The mouth of an emoticon has an eye on both sides and stays: "-_-", "^_^".
+    .replace(/(?<=^|[\s(\[„“"«]|\*\*)_(?=[^\s_)\]])((?:[^_\\]|\\[\s\S])+?)(?<=[^\s\\(\[])_(?=$|[\s.,;:!?…)\]“”"»]|\*\*)/gu, "*$1*")
     .replace(/(?<!\\)\\$/u, "");
 }
 
@@ -246,7 +261,10 @@ function czechQuotes(text: string): string {
     if (char !== "„" && char !== "“" && char !== '"') continue;
     const before = source[index - 1] ?? "";
     const after = source[index + 1] ?? "";
-    const opens = char === "„" || (char === '"' && (before === "" || /[\s(\[–—„-]/u.test(before)) && after !== "" && !/\s/u.test(after));
+    // A straight mark opens after a space, a bracket or a dash when text follows it directly. After a colon it opens
+    // only before a letter or a digit ('řekl:"Pojď"'): before a full stop, a comma or a bracket it closes ('"Pozor:".').
+    const start = before === "" || /[\s(\[–—„-]/u.test(before) || (before === ":" && /[\p{L}\p{N}]/u.test(after));
+    const opens = char === "„" || (char === '"' && start && after !== "" && !/\s/u.test(after));
     // With no quotation open, a straight mark after a digit is the sign for inches or seconds and stays.
     if (char === '"' && !opens && open === 0 && /\d/u.test(before)) continue;
     marks.push({ at: index, opens });
@@ -289,8 +307,11 @@ function tidyWord(word: string): string {
     // would be a form the language institute calls wrong.
     .replace(/(?<![\d.])([1-9]\d?)\.([1-9]\d?)\.(\d{4})(?!\d|\.\d)/gu, "$1. $2. $3")
     // Dimensions take the multiplication sign between spaces (1920 × 1080), "three times" takes it attached (3×).
-    .replace(/(?<!\b0)(?<=\d)[x×](?=\d)/gu, " × ")
-    .replace(/(?<=\d)x(?=[.,;!?)]*$)/gu, "×")
+    // A file name or an address keeps its "x": foto_1920x1080.jpg, example.com/1920x1080.jpg. The word is read
+    // without the marks around it, and a slash makes an address only next to a letter: "10x15/13x18" is two formats.
+    .replace(/(?<!\b0)(?<=\d)[x×](?=\d)/gu, /[_\\]|\p{L}\/|\/\p{L}|\.\p{Ll}[\p{Ll}\d]{1,3}$/u.test(word.replace(/^[_*~=(„]+|[_*~=.,;:!?)“]+$/gu, "")) ? "$&" : " × ")
+    // "Times" stands at the end of the word, before the marks that close it, or before the second half of "2x-3x".
+    .replace(/(?<=\d)x(?=[.,;:!?)“\u2018]*$|[-–]\d+x)/gu, "×")
     .replace(SPACED_ABBREVIATION, (match) => match.replace(/\.(?=\p{L})/gu, ". "))
     // A number and its unit are two words. Only these units: anything else after a digit may be a name or a code.
     .replace(/(?<=\d)(km|kg|cm|mm|ml|Kč)(?![\p{L}\p{N}])/gu, " $1")
@@ -335,12 +356,17 @@ export type LineKind =
 
 /** A line that only parts two pieces of text: "---", "***", "* * *", "• • •", a lone em dash. */
 const RULE = /^(?:-{3,}|\*{3,}|_{3,}|={3,}|~{3,}|—+|–{2,}|[•·]{3,}|(?:[-*_•·] ){2,}[-*_•·])$/u;
-const FENCE = /^(?:```|~~~)/u;
-/** "Slide 3: text", "Snímek č. 4 –", "SLIDE 2". A separator or the end of the line follows the number, so "Snímek 5 byl rozmazaný" is text. */
-const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}(?:\s*[:.)–—-]\s*(.*)|\s*)$/iu;
+/** A code fence: a row of ticks with no tick after it, or of tildes with no tilde after it. "```kód``` a text" is a line of text. */
+const FENCE = /^(?:`{3,}[^`]*|~{3,}[^~]*)$/u;
+/**
+ * "Slide 3: text", "Snímek č. 4 –", "SLIDE 2". A separator or the end of the line follows the number, so "Snímek 5
+ * byl rozmazaný" is text. The separator, the space after it and the text come back as groups 1 to 3.
+ */
+const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}(?:\s*([:.)–—-])(\s*)(.*)|\s*)$/iu;
 /** A page counter alone on its line: "3/7". */
 const PAGE_COUNT = /^(\d{1,2})\s?\/\s?(\d{1,2})$/u;
-const HEADING = /^#{1,6}\s+(.+?)\s*#*$/u;
+/** A Markdown heading. Hashes that close it stand behind a space; a "#" on the last word ("C#") is text. */
+const HEADING = /^#{1,6}\s+(.+?)(?:\s+#+)?\s*$/u;
 const BOLD_LINE = /^\*\*([^*]+)\*\*:?$/u;
 /** A hyphen, a star, a plus or a bullet before a list item. An en or em dash is left out: it opens direct speech. */
 const BULLET = /^([-*+•·\u25aa\u25e6\u2023])\s+(?:\[[ xX]\]\s+)?(.+)$/u;
@@ -349,7 +375,8 @@ const DEGREES = /^[-+]\s\d+(?:[.,]\d+)?\s?°/u;
 const MONTHS = "ledna|února|března|dubna|května|června|července|srpna|září|října|listopadu|prosince";
 /** "1. text", "2) text". A date is no list number: "13. 12. 2026 jsme odjeli", "5. května jsme se vrátili". */
 const NUMBERED = new RegExp(String.raw`^(\d{1,2})[.)]\s+(?!\d{1,2}\.(?:\s|$))(?!(?:${MONTHS})(?!\p{L}))(.+)$`, "u");
-const BLOCKQUOTE = /^(?:>\s?)+(.*)$/u;
+/** The marks of a quotation. A ">" right before a digit is "more than": ">90 %". */
+const BLOCKQUOTE = /^(?:>(?!\d)\s?)+(.*)$/u;
 const TABLE_ROW = /^\|(.+)\|$/u;
 const TABLE_RULE = /^:?-+:?$/u;
 
@@ -366,7 +393,11 @@ export function classifyLine(raw: string): LineKind {
   const count = PAGE_COUNT.exec(line);
   if (RULE.test(line) || (count && Number(count[1]) >= 1 && Number(count[1]) <= Number(count[2]))) return { kind: "break", text: "" };
   const label = SLIDE_LABEL.exec(line);
-  if (label) return { kind: "break", text: (label[1] ?? "").trim() };
+  // "Slide 12-15 ukazuje" holds a range and "Snímek 5. byl nejlepší." an ordinal: both are sentences. The ordinal
+  // one ends like a sentence. "Slide 1. úvod do tématu" has no mark at its end and is a label with its title.
+  const ordinal = label?.[1] === "." && /^\p{Ll}/u.test(label[3]) && /[.!?…]$/u.test(label[3]);
+  const sentence = label && ((/[–—-]/u.test(label[1] ?? "") && label[2] === "" && /^\d/u.test(label[3])) || ordinal);
+  if (label && !sentence) return { kind: "break", text: (label[3] ?? "").trim() };
   const heading = HEADING.exec(line);
   if (heading) return { kind: "heading", text: heading[1].replace(/^\*\*(.+)\*\*$/u, "$1").trim() };
   const row = TABLE_ROW.exec(line);
@@ -386,6 +417,15 @@ export function classifyLine(raw: string): LineKind {
 export function boldLineHeading(line: string): string | null {
   const match = BOLD_LINE.exec(line.trim());
   return match && match[1].trim().length <= 80 ? match[1].trim() : null;
+}
+
+/**
+ * A line with a row of "=" or of four or more hyphens under it is a heading, Markdown's second way to write one.
+ * The row is at least as long as the line and the line is short and no sentence; otherwise the row is a rule the
+ * writer drew. Three hyphens are always the slide break.
+ */
+export function underlinedHeading(line: string, below: string): boolean {
+  return /^(?:={3,}|-{4,})$/u.test(below) && below.length >= line.length && line !== "" && line.length <= 60 && !/[.!?…,;:]$/u.test(line) && classifyLine(line).kind === "text";
 }
 
 /** "1/ text", "2/8 text": the numbered parts of a pasted thread. Returns the part number and the text after it. */
@@ -427,10 +467,13 @@ function titleText(line: string): { text: string; marked: boolean } | null {
 
 /**
  * The cover shows plain text. The title gets the same cleanup as a paragraph, loses the marks that would format
- * it and keeps the ones that are text ("5 * 3"). A full stop or an exclamation mark at its end goes.
+ * it and keeps the ones that are text ("5 * 3"). A full stop or an exclamation mark at its end goes, unless the
+ * stop belongs to an abbreviation.
  */
 function coverText(text: string): string {
-  return plainText(escapeStrayMarks(tidyParagraph(markdownInline(text)))).replace(/[.!]+$/u, "").trim();
+  const plain = plainText(escapeStrayMarks(tidyParagraph(markdownInline(text)))).trim();
+  // The full stop of an abbreviation belongs to it: "s. r. o.", "atd.".
+  return /(?:^|\s)(?:\p{Ll}\. \p{Ll}|atd|apod|atp|aj)\.$/u.test(plain) ? plain : plain.replace(/[.!]+$/u, "").trim();
 }
 
 /**
@@ -444,6 +487,8 @@ export function leadingTitle(raw: string): { title: string; rest: string; subtit
   const lines = cleanLines(raw);
   const at = lines.findIndex(Boolean);
   if (at < 0) return null;
+  // An underlined first line reads as the heading it is.
+  if (underlinedHeading(lines[at], lines[at + 1] ?? "")) lines.splice(at, 2, `# ${lines[at]}`);
   const title = titleText(lines[at]);
   if (!title) return null;
   const second = lines[at + 1] ?? "";

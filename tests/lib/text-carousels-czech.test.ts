@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bondAfter, isOneLetterWord } from "@/lib/text-carousels/czech";
-import { boldLineHeading, classifyLine, isThread, leadingTitle, markdownInline, plainSpaces, threadPart, tidyParagraph } from "@/lib/text-carousels/tidy";
+import { boldLineHeading, classifyLine, isThread, leadingTitle, markdownInline, plainSpaces, threadPart, tidyParagraph, underlinedHeading } from "@/lib/text-carousels/tidy";
 
 describe("Czech bonds between words", () => {
   it("ties one-letter prepositions and conjunctions to the next word", () => {
@@ -188,6 +188,15 @@ describe("tidying pasted text", () => {
     expect(tidyParagraph("Řekl: “Pojď domů.” A šel.")).toBe("Řekl: „Pojď domů.“ A šel.");
     expect(tidyParagraph("Řekl: „Pojď domů.“ A šel.")).toBe("Řekl: „Pojď domů.“ A šel.");
     expect(tidyParagraph('("Ano," řekla.)')).toBe("(„Ano,“ řekla.)");
+    // A quotation typed right after a colon opens there. A mark after a colon closes when a space follows it.
+    expect(tidyParagraph('Otočil se a řekl:"Tak pojď." A šli.')).toBe("Otočil se a řekl:„Tak pojď.“ A šli.");
+    expect(tidyParagraph('Řekl:"Ahoj" a "Čau".')).toBe("Řekl:„Ahoj“ a „Čau“.");
+    expect(tidyParagraph('"Pozor:" stálo na ceduli a pod tím "Zákaz:" a nic víc.')).toBe("„Pozor:“ stálo na ceduli a pod tím „Zákaz:“ a nic víc.");
+    // So it does before a full stop, a comma or a bracket: it opens after a colon only before a letter or a digit.
+    expect(tidyParagraph('Na ceduli stálo "Pozor:". A nic víc.')).toBe("Na ceduli stálo „Pozor:“. A nic víc.");
+    expect(tidyParagraph('Klikni na "Uložit jako:", pak na "OK".')).toBe("Klikni na „Uložit jako:“, pak na „OK“.");
+    expect(tidyParagraph('(Na ceduli stálo "Pozor:")')).toBe("(Na ceduli stálo „Pozor:“)");
+    expect(tidyParagraph('Napsal:"5 minut" a odešel.')).toBe("Napsal:„5 minut“ a odešel.");
   });
 
   it("writes an ellipsis and an en dash between spaces", () => {
@@ -211,6 +220,21 @@ describe("tidying pasted text", () => {
     expect(tidyParagraph("Dne 13.12.2026 to bylo 3x lepší, rozlišení 1920x1080.")).toBe("Dne 13. 12. 2026 to bylo 3× lepší, rozlišení 1920 × 1080.");
     expect(tidyParagraph("Pokoj 3x4 m, fotka 10×15 a už 1920 × 1080.")).toBe("Pokoj 3 × 4 m, fotka 10 × 15 a už 1920 × 1080.");
     expect(tidyParagraph("verze 1.2.3 a 0x10")).toBe("verze 1.2.3 a 0x10");
+    expect(tidyParagraph("Formát 10x15 cm, (10x15) a 50x70, krychle 3x3x3 a 0x1F.")).toBe("Formát 10 × 15 cm, (10 × 15) a 50 × 70, krychle 3 × 3 × 3 a 0x1F.");
+    // A file name and an address keep their "x".
+    const names = "Fotka foto_1920x1080.jpg je na example.com/1920x1080.jpg, mapa-10x15.png a plakat.50x70.pdf.";
+    expect(tidyParagraph(names)).toBe(names);
+    // Two formats joined by a slash and a dimension inside underlining or bold are no file names.
+    expect(tidyParagraph("Fotky 10x15/13x18 cm a __1920x1080__.")).toBe("Fotky 10 × 15/13 × 18 cm a __1920 × 1080__.");
+    expect(tidyParagraph("Rozlišení **1920x1080**, ==800x600== a 1920x1080/60 Hz.")).toBe("Rozlišení **1920 × 1080**, ==800 × 600== a 1920 × 1080/60 Hz.");
+    // A slash next to a letter, a backslash and an underscore inside the word still mark a name or an address.
+    const paths = "Složka obrazky/10x15, adresa example.com/1920x1080, disk C:\\foto\\10x15, (foto_10x15.jpg) a „mapa_10x15.png“.";
+    expect(tidyParagraph(paths)).toBe(paths);
+    // "Times" also before a closing quotation mark and a colon, and on both ends of a range.
+    expect(tidyParagraph("Cvičím 2x-3x týdně.")).toBe("Cvičím 2×-3× týdně.");
+    expect(tidyParagraph("„Byl jsem tam 3x“ řekl.")).toBe("„Byl jsem tam 3×“ řekl.");
+    expect(tidyParagraph("Řekl \u201a3x\u2018 a dost.")).toBe("Řekl \u201a3×\u2018 a dost.");
+    expect(tidyParagraph("Bylo to 3x: ráno, v poledne a večer.")).toBe("Bylo to 3×: ráno, v poledne a večer.");
     expect(tidyParagraph("Od 1.2.2007 do 5.11.2008.")).toBe("Od 1. 2. 2007 do 5. 11. 2008.");
     // A date with leading zeros is the form of official letters. It never gets spaces: "01. 02. 2007" is wrong.
     expect(tidyParagraph("Splatnost 01.02.2007 a 09.11.2026.")).toBe("Splatnost 01.02.2007 a 09.11.2026.");
@@ -308,8 +332,12 @@ describe("tidying pasted text", () => {
   it("turns Markdown the slides cannot show into text", () => {
     expect(markdownInline("Viz [návod](https://example.com/a) a `kód`.")).toBe("Viz návod a kód.");
     expect(markdownInline("Obrázek ![alt](https://example.com/a.png) zmizí.")).toBe("Obrázek  zmizí.");
+    // An address may hold a pair of brackets.
+    expect(markdownInline("Viz [heslo](https://example.com/wiki/Chata_(stavba)) a ![alt](https://example.com/a_(b).png).")).toBe("Viz heslo a .");
     expect(markdownInline("To je _důležité_ slovo, snake_case zůstává.")).toBe("To je *důležité* slovo, snake_case zůstává.");
     expect(markdownInline("__podtržení__ zůstává")).toBe("__podtržení__ zůstává");
+    // An underscore between two signs is the mouth of an emoticon, also when a second one follows.
+    expect(markdownInline("Nic -_- a zase nic -_- no, ale _tohle_ ano.")).toBe("Nic -_- a zase nic -_- no, ale *tohle* ano.");
   });
 });
 
@@ -321,6 +349,10 @@ describe("reading pasted lines", () => {
     expect(classifyLine("Snímek č. 4 –")).toEqual({ kind: "break", text: "" });
     expect(classifyLine("## Druhá část")).toEqual({ kind: "heading", text: "Druhá část" });
     expect(classifyLine("# **Tučný nadpis**")).toEqual({ kind: "heading", text: "Tučný nadpis" });
+    // Closing hashes go; a hash on the last word stays.
+    expect(classifyLine("## Druhá část ##")).toEqual({ kind: "heading", text: "Druhá část" });
+    expect(classifyLine("# Kurz C#")).toEqual({ kind: "heading", text: "Kurz C#" });
+    expect(classifyLine("#hashtag na začátku")).toEqual({ kind: "text", text: "#hashtag na začátku" });
     // Every bullet is written the same way and every list number with a full stop.
     expect(classifyLine("- první bod")).toEqual({ kind: "item", text: "• první bod" });
     expect(classifyLine("* druhý bod")).toEqual({ kind: "item", text: "• druhý bod" });
@@ -330,6 +362,7 @@ describe("reading pasted lines", () => {
     expect(classifyLine("2. třetí bod")).toEqual({ kind: "item", text: "2. třetí bod" });
     expect(classifyLine("> citovaný řádek")).toEqual({ kind: "text", text: "citovaný řádek" });
     expect(classifyLine("> > - bod v citaci")).toEqual({ kind: "item", text: "• bod v citaci" });
+    expect(classifyLine(">90 % účastníků")).toEqual({ kind: "text", text: ">90 % účastníků" });
     expect(classifyLine("```ts")).toEqual({ kind: "skip" });
     expect(classifyLine("Obyčejná věta.")).toEqual({ kind: "text", text: "Obyčejná věta." });
     // A slide of the story that only starts with the word is text.
@@ -346,6 +379,8 @@ describe("reading pasted lines", () => {
     const sentences = [
       "Snímek 5 byl rozmazaný a šestý taky.",
       "Slide 10 ukazuje graf prodejů.",
+      "Slide 12-15 ukazuje grafy prodejů.",
+      "Snímek 5. byl nejlepší ze všech.",
       "13. 12. 2026 jsme odjeli na hory.",
       "5. května jsme se vrátili.",
       "1. 1. začíná nový rok.",
@@ -359,6 +394,15 @@ describe("reading pasted lines", () => {
     expect(classifyLine("5. květnatá louka")).toEqual({ kind: "item", text: "5. květnatá louka" });
     expect(classifyLine("- 500 g hladké mouky")).toEqual({ kind: "item", text: "• 500 g hladké mouky" });
     expect(classifyLine("Snímek 5: Rozmazaný")).toEqual({ kind: "break", text: "Rozmazaný" });
+    // A dash with a space after it and a full stop before a capital or at the end still close a label.
+    expect(classifyLine("Slide 3 - úvod do tématu")).toEqual({ kind: "break", text: "úvod do tématu" });
+    expect(classifyLine("Slide 3 – 5 tipů na výlet")).toEqual({ kind: "break", text: "5 tipů na výlet" });
+    expect(classifyLine("Snímek 5. Úvod")).toEqual({ kind: "break", text: "Úvod" });
+    // So does a full stop before a title in lower case: it has no mark at its end, as a sentence has.
+    expect(classifyLine("Slide 1. úvod do tématu")).toEqual({ kind: "break", text: "úvod do tématu" });
+    expect(classifyLine("Snímek 5. byl rozmazaný!")).toEqual({ kind: "text", text: "Snímek 5. byl rozmazaný!" });
+    expect(classifyLine("Slide 4) Závěr")).toEqual({ kind: "break", text: "Závěr" });
+    expect(classifyLine("Slide 7.")).toEqual({ kind: "break", text: "" });
   });
 
   it("turns the rows of a table into lines and drops the rule under its head", () => {
@@ -375,6 +419,16 @@ describe("reading pasted lines", () => {
     expect(isThread(["1/ a", "text", "2/ b", "3/8 c"])).toBe(true);
     expect(isThread(["1/2 kg mouky", "text"])).toBe(false);
     expect(isThread(["2/ b", "3/ c"])).toBe(false);
+  });
+
+  it("reads a row of = or of hyphens under a short line as its underline", () => {
+    expect(underlinedHeading("Co bylo potom", "=============")).toBe(true);
+    expect(underlinedHeading("Co bylo potom", "-------------")).toBe(true);
+    // Three hyphens are the slide break, and a row shorter than its line is a rule.
+    expect(underlinedHeading("Ano", "---")).toBe(false);
+    expect(underlinedHeading("Co bylo potom", "=====")).toBe(false);
+    // A sentence, a question, a list item, a heading and a blank line have no underline.
+    for (const line of ["Pátá část.", "Kam teď?", "- první bod", "# Nadpis", ""]) expect(underlinedHeading(line, "=".repeat(20)), line).toBe(false);
   });
 
   it("finds a title on the first line", () => {
@@ -427,6 +481,19 @@ describe("reading pasted lines", () => {
     expect(leadingTitle(`Proč 5 * 3 není 3x víc\n\n${body}`)?.title).toBe("Proč 5 * 3 není 3× víc");
     expect(leadingTitle(`# Vlak "Jizera" - noční spoj\n\n${body}`)?.title).toBe("Vlak „Jizera“ – noční spoj");
     expect(leadingTitle(`Noční vlak\n_Příběh jedné cesty_\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
+    // A title drops the full stop of a sentence and keeps the one that belongs to an abbreviation.
+    for (const [heading, title] of [
+      ["# Co je s. r. o.", "Co je s. r. o."],
+      ["# Co je s.r.o.", "Co je s. r. o."],
+      ["# Firma a. s.", "Firma a. s."],
+      ["# Hory, lesy atd.", "Hory, lesy atd."],
+      ["# Konec.", "Konec"],
+      ["# Pozor!", "Pozor"],
+      ["# Plán B.", "Plán B"],
+      ["# Rok 1989.", "Rok 1989"],
+    ]) {
+      expect(leadingTitle(`${heading}\n\n${body}`)?.title, heading).toBe(title);
+    }
     // A line without a letter or a digit names nothing, heading or not.
     for (const marks of ["# !!!", "?", "?!", "→ → →", "(…)"]) expect(leadingTitle(`${marks}\n\n${body}`), marks).toBeNull();
     expect(leadingTitle(`2024\n\n${body}`)?.title).toBe("2024");

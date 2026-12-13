@@ -10,7 +10,7 @@
  * changes nothing.
  */
 
-import { boldLineHeading, classifyLine, cleanLines, escapeStrayMarks, isThread, markdownInline, threadPart, tidyParagraph } from "./tidy";
+import { boldLineHeading, classifyLine, cleanLines, escapeStrayMarks, isThread, lineIndents, markdownInline, threadPart, tidyParagraph, underlinedHeading } from "./tidy";
 
 /** A line of three or more dashes forces a new slide when a story is split. */
 export const SLIDE_BREAK = "---";
@@ -28,8 +28,10 @@ const SENTENCE_END = /[.!?…]["'“”»)\]*_~=]*$/u;
 /** An emoji closes a line of a caption the way a full stop does. */
 const EMOJI_END = /\p{Extended_Pictographic}\ufe0f?$/u;
 const BREAK_LINE = /^-{3,}$/;
-const QUOTE_MARKS = /^(?:>\s?)+/u;
-const FENCE = /^(?:```|~~~)/u;
+/** The marks of a quotation, as tidy.ts reads them: not a ">" right before a digit. */
+const QUOTE_MARKS = /^(?:>(?!\d)\s?)+/u;
+/** A code fence, the same pattern as in tidy.ts. It tells a fence from the rule under the head of a table. */
+const FENCE = /^(?:`{3,}[^`]*|~{3,}[^~]*)$/u;
 const STAR_BULLET = /^\*\s/u;
 const WORD_HYPHEN_END = /\p{L}-$/u;
 const LOWER_START = /^\p{Ll}/u;
@@ -37,6 +39,8 @@ const LOWER_START = /^\p{Ll}/u;
 const RUNS_ON_START = /^["'„“‚(«\[-]*[\p{Ll}\d]/u;
 /** A sentence ends inside the line and another one starts on it. */
 const MID_SENTENCE = /[.!?…]["'“”»)\]]*\s+\S/u;
+/** The same, and the new sentence starts with a capital. "popř. polohrubé" and a chat typed in lower case hold none. */
+const NEW_SENTENCE = /[.!?…]["'“”»)\]]*\s+["'„“‚(«\[–—-]*\p{Lu}/u;
 /** A word no writer ends a line of his own with: a one-letter word, a common preposition, conjunction or relative pronoun. */
 const FUNCTION_WORD_END =
   /(?:^| )(?:a|i|k|s|v|z|o|u|do|na|od|po|ve|ze|ke|za|pro|při|nad|pod|bez|před|přes|mezi|se|si|že|aby|když|nebo|ale|ani|než|či|protože|pokud|jestli|kter(?:ý|á|é|ou|ého|ému|ým|ých|ými|í)|jehož|jejíž|jejichž)$/u;
@@ -53,6 +57,11 @@ const MIN_EXACT_COLUMN = 28;
 const MAX_COLUMN = 150;
 /** The share of mid-sentence line breaks a column must explain before the paste counts as wrapped. */
 const WRAPPED_SHARE = 0.7;
+/**
+ * The share of those breaks that must sit right at the column before the paste counts as an e-mail. A fixed column
+ * explains every one of them. A page in a proportional face explains most, and its short lines are no paragraph ends.
+ */
+const FIXED_SHARE = 0.9;
 /** In a wrapped paste at least this share of lines stops in the middle of a sentence. */
 const OPEN_SHARE = 0.3;
 /** When this share of the lines after an unfinished line starts with a capital, somebody typed sentences without full stops. */
@@ -126,15 +135,28 @@ function wrapOf(lines: ReadonlyArray<string | null>, others: readonly string[] =
   const running = open.filter(([, next]) => RUNS_ON_START.test(next));
   const reach = (line: string, next: string) => line.length + 1 + firstWord(next).length;
   const share = (limit: number) => (running.length ? running.filter(([line, next]) => reach(line, next) > limit).length / running.length : 0);
-  const fixed = share(column) >= WRAPPED_SHARE;
+  // A short line was ended by its writer (a greeting, a sign-off), not by the column: it says nothing about the kind of wrap.
+  const cut = running.filter(([line]) => line.length >= SHORT_LINE * column);
+  const fixed = cut.length > 0 && cut.filter(([line, next]) => reach(line, next) > column).length >= FIXED_SHARE * cut.length;
   const limit = fixed ? column : PAGE_FULL * column;
   const cues = open.filter(([line, next]) => proseCue(line, next)).length;
   const openLines = filled.slice(0, -1).filter((line) => !ended(line)).length;
   // Two or three unfinished lines cannot show whether they are prose; from four on they have to.
   const enough = running.length >= 4 ? cues >= CUE_SHARE * open.length : running.length === 3 || (running.length === 2 && fixed && cues > 0);
   const believable = column <= MAX_COLUMN && (column >= MIN_COLUMN || (column >= MIN_EXACT_COLUMN && fixed && running.length >= 4 && cues >= NARROW_CUE_SHARE * open.length));
+  // Lines in lower case are verse, a chat or a list as often as a wrap. A wrap shows a sentence that ends ahead of
+  // the last line (at a line end with no line in lower case right after it, or inside a line before a capital) or a
+  // line cut after a word no writer ends a line with. The mark after the last line shows nothing: a poem or a list
+  // may close with one too.
+  const last = lines.reduce((at: number, line, index) => (line === null ? at : index), 0);
+  const closed = lines.slice(0, last).some((line, index) => line !== null && ended(line) && !LOWER_START.test(lines[index + 1] ?? ""));
+  const shown =
+    closed ||
+    others.some(ended) ||
+    [...filled, ...others].some((line) => NEW_SENTENCE.test(line)) ||
+    open.some(([line, next]) => FUNCTION_WORD_END.test(line) || (WORD_HYPHEN_END.test(line) && /^[\p{Ll}-]/u.test(next)));
   const wrapped =
-    believable && enough && share(limit) >= WRAPPED_SHARE && openLines / Math.max(1, filled.length - 1) >= OPEN_SHARE && running.length > (1 - CAPITAL_SHARE) * open.length;
+    believable && enough && shown && share(limit) >= WRAPPED_SHARE && openLines / Math.max(1, filled.length - 1) >= OPEN_SHARE && running.length > (1 - CAPITAL_SHARE) * open.length;
   return { wrapped, fixed, full: (line, next) => reach(line, next) > limit, short: (line) => line.length < SHORT_LINE * column };
 }
 
@@ -150,11 +172,14 @@ export function looksHardWrapped(lines: string[]): boolean {
  * Joins the next printed line to the text before it, undoing line-end hyphenation. A typeset page hyphenates words,
  * so the hyphen goes unless a capital follows ("Praha-\nBrno") or the next line is the conditional "li" after a verb
  * ("bude-\nli"). An e-mail never hyphenates and breaks only after a real hyphen: `keepHyphen` keeps every one.
+ * A hyphen before "a", "i", "nebo", "až" or "ani" stays with a space after it in both.
  */
 export function joinWrapped(before: string, next: string, options: { keepHyphen?: boolean } = {}): string {
   if (WORD_HYPHEN_END.test(before)) {
     // A compound broken at its own hyphen repeats it on the next line: one of the two goes.
     if (next.startsWith("-")) return before + next.slice(1);
+    // "dvou- a třípokojové": the hyphen stands for the rest of the word. No divided word leaves one of these as its rest.
+    if (/^(?:a|i|nebo|až|ani)\s/u.test(next)) return `${before} ${next}`;
     if (options.keepHyphen || !LOWER_START.test(next) || (LI_START.test(next) && BEFORE_LI.test(before))) return before + next;
     return before.slice(0, -1) + next;
   }
@@ -166,8 +191,8 @@ type Line =
   | { kind: "blank" }
   | { kind: "break" }
   | { kind: "heading"; text: string }
-  /** `line` is the line as pasted, `star` says that a star was its bullet. */
-  | { kind: "item"; text: string; line: string; star: boolean }
+  /** `line` is the line as pasted, `star` says that a star was its bullet, `indent` how far the line was indented. */
+  | { kind: "item"; text: string; line: string; star: boolean; indent: number }
   /** `alone` marks a line of a code block: it never joins another line. */
   | { kind: "text"; text: string; alone: boolean };
 
@@ -187,15 +212,34 @@ function boldHeading(text: string): string | null {
 /**
  * Reads every line by itself: blank lines, rules and slide labels, headings, list items, text. The counters of a
  * numbered thread ("1/", "2/7") go and each part starts a slide. The marks around a code block go and its lines
- * stay, each a paragraph.
+ * stay, each a paragraph. `indents` holds how far each line was indented before it was trimmed.
  */
-function readLines(lines: string[]): Line[] {
+function readLines(lines: string[], indents: readonly number[] = []): Line[] {
+  // Inside a quoted block every ">" is a quotation mark, also right before a digit. The block is a run of lines
+  // that start with ">", at least one of them not before a digit.
+  const quoted = lines.map(() => false);
+  for (let from = 0, to = 0; from < lines.length; from = to + 1) {
+    to = from;
+    while (lines[to]?.startsWith(">")) to += 1;
+    if (lines.slice(from, to).some((line) => QUOTE_MARKS.test(line))) quoted.fill(true, from, to);
+  }
   // A backslash at the end of a line is Markdown for a line break.
-  const stripped = lines.map((line) => line.replace(QUOTE_MARKS, "").replace(/(?<!\\)\\$/u, "").trim());
+  const stripped = lines.map((line, index) => line.replace(quoted[index] ? /^(?:>\s?)+/u : QUOTE_MARKS, "").replace(/(?<!\\)\\$/u, "").trim());
   const thread = isThread(stripped.filter(Boolean));
   const out: Line[] = [];
   let fenced = false;
-  for (const line of stripped) {
+  // A line that is a paragraph by itself: no running text stands right above it.
+  const lone = (index: number) => !stripped[index - 1] || classifyLine(stripped[index - 1]).kind !== "text";
+  for (const [index, line] of stripped.entries()) {
+    // A lone line with a row under it is a heading, and the row goes.
+    if (!fenced && lone(index) && underlinedHeading(line, stripped[index + 1] ?? "")) {
+      out.push({ kind: "heading", text: line });
+      continue;
+    }
+    if (!fenced && index > 0 && lone(index - 1) && underlinedHeading(stripped[index - 1], line)) {
+      out.push({ kind: "blank" });
+      continue;
+    }
     const part = thread ? threadPart(line) : null;
     const read = part ? ({ kind: "break", text: part.text } as const) : classifyLine(line);
     if (read.kind === "skip") {
@@ -207,7 +251,7 @@ function readLines(lines: string[]): Line[] {
     } else if (read.kind === "heading") {
       out.push({ kind: "heading", text: read.text });
     } else if (read.kind === "item") {
-      out.push({ kind: "item", text: read.text, line, star: STAR_BULLET.test(line) });
+      out.push({ kind: "item", text: read.text, line, star: STAR_BULLET.test(line), indent: indents[index] ?? 0 });
     } else {
       out.push(read.text ? { kind: "text", text: read.text, alone: fenced } : { kind: "blank" });
     }
@@ -232,7 +276,22 @@ function settleLines(lines: Line[]): Line[] {
     if (lines[index].kind !== "blank") seen = lines[index];
   }
   const starred = (line: Line | undefined) => line?.kind === "item" && line.star;
+  // "+ levné" next to "- daleko": the marks are a plus and a minus sign, and one bullet for both would hide which
+  // is which. A run of items that holds both keeps them. Blank lines do not end the run. The items stand at one
+  // depth: a nested list that changes its marker with the level gets its bullets.
+  const sign = (line: Line) => (line.kind === "item" ? (/^[+-](?=\s)/u.exec(line.line)?.[0] ?? "") : "");
+  const filled = lines.map((_, index) => index).filter((index) => lines[index].kind !== "blank");
+  const signed = new Set<number>();
+  for (let from = 0; from < filled.length; from += 1) {
+    let to = from;
+    while (to < filled.length && sign(lines[filled[to]])) to += 1;
+    const run = filled.slice(from, to).map((index) => lines[index]);
+    const level = new Set(run.map((line) => (line.kind === "item" ? line.indent : 0))).size === 1;
+    if (level && new Set(run.map(sign)).size === 2) for (const index of filled.slice(from, to)) signed.add(index);
+    from = Math.max(from, to - 1);
+  }
   return lines.map((line, index) => {
+    if (line.kind === "item" && signed.has(index)) return { ...line, text: sign(line) + line.text.slice(1) };
     const next = after[index];
     if (line.kind === "item" && line.star && !starred(next) && !starred(before[index])) return { kind: "text", text: line.line, alone: false };
     if (line.kind !== "text" || line.alone || !next || next.kind === "break") return line;
@@ -288,7 +347,7 @@ export function storyShape(raw: string, options: StoryOptions = {}): StoryShape 
 }
 
 function readStory(raw: string, mode: LineBreaks): StoryShape {
-  const lines = settleLines(readLines(cleanLines(raw)));
+  const lines = settleLines(readLines(cleanLines(raw), lineIndents(raw)));
   // Only running text shows a wrap column. A list item is a line its writer ended.
   const running = lines.map((line) => (line.kind === "text" && !line.alone ? line.text : null));
   const wrap = wrapOf(
@@ -296,8 +355,13 @@ function readStory(raw: string, mode: LineBreaks): StoryShape {
     lines.flatMap((line) => (line.kind === "item" ? [line.line] : [])),
   );
   const joining = mode === "join" || (mode === "auto" && wrap.wrapped);
-  // A page repeats the hyphen of a broken compound; an e-mail never does.
-  const keepHyphen = wrap.fixed && !running.some((line, index) => line?.startsWith("-") && WORD_HYPHEN_END.test(running[index - 1] ?? ""));
+  // A page divides words at its line ends more often than it holds a hyphenated word. An e-mail breaks only the
+  // compounds it holds, so two divided words that outnumber the hyphens inside the lines show a page.
+  const divided = running.filter((line, index) => line && WORD_HYPHEN_END.test(line) && LOWER_START.test(running[index + 1] ?? "")).length;
+  const hyphenated = running.reduce((sum: number, line) => sum + (line?.match(/\p{L}-\p{L}/gu)?.length ?? 0), 0);
+  // A page also repeats the hyphen of a broken compound; an e-mail never does.
+  const repeated = running.some((line, index) => line?.startsWith("-") && WORD_HYPHEN_END.test(running[index - 1] ?? ""));
+  const keepHyphen = wrap.fixed && !(divided >= 2 && divided > hyphenated) && !repeated;
   const parts: Array<Paragraph | null> = [];
   let current: Paragraph | null = null;
   let previous = "";
