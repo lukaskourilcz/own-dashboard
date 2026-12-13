@@ -107,6 +107,16 @@ describe("deckLogoBox", () => {
     expect(wide.h).toBe(22);
     expect(box(100, 100, LOGO_SIZE_MAX, "closing", "under-shops").h).toBe(LOGO_BOX.cap.under);
   });
+
+  it("never gives a box 0 px wide, even for a very tall, thin picture", () => {
+    for (const [width, height] of [[1, 4096], [12, 1000], [100, 800]]) {
+      for (const [kind, place] of [["cover"], ["text", "top-center"], ["text", "bottom-center"], ["closing", "top-center"], ["closing", "under-shops"]] as Array<[LogoKind, string?]>) {
+        const value = box(width, height, 0.07, kind, place);
+        expect(value.w, `${width}:${height} ${kind} ${place ?? ""}`).toBeGreaterThanOrEqual(1);
+        expect(value.h, `${width}:${height} ${kind} ${place ?? ""}`).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
 });
 
 describe("newestLogo", () => {

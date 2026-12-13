@@ -72,7 +72,8 @@ export function deckLogoBox(logo: DeckLogo, kind: LogoKind): DeckLogoBox {
     w = LOGO_BOX.widthMax;
     h = Math.round(w / ratio);
   }
-  const box = { w: Math.round(w), h: Math.max(1, Math.round(h)) };
+  // A very thin picture would round one side to 0 px, so each side keeps at least 1 px.
+  const box = { w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(h)) };
   const minH = Math.ceil((SLIDE_WIDTH * LOGO_SIZE_MIN) / root);
   return { ...box, place: spot.place, ratio, minH: Math.max(1, Math.min(box.h, minH)) };
 }
