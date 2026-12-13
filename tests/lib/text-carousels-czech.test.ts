@@ -39,16 +39,48 @@ describe("Czech bonds between words", () => {
     expect(bondAfter("§", "5")).toBe("tie");
     expect(bondAfter("č.", "12")).toBe("tie");
     expect(bondAfter("20", "let")).toBe("strong");
-    expect(bondAfter("500", "lidí")).toBe("weak");
+    expect(bondAfter("500", "lidí")).toBe("strong");
     expect(bondAfter("2026,", "kdy")).toBe("free");
     expect(bondAfter("2026", "Praha")).toBe("free");
+    expect(bondAfter("100", "Kč*")).toBe("tie");
+    expect(bondAfter("+420", "800")).toBe("tie");
+    expect(bondAfter("1", ":")).toBe("tie");
+    expect(bondAfter(":", "50")).toBe("tie");
+    expect(bondAfter("3", "×")).toBe("tie");
+    expect(bondAfter("×", "200")).toBe("tie");
+    expect(bondAfter("m", "n.")).toBe("tie");
+    expect(bondAfter("h", "40", { previous: "2" })).toBe("strong");
+  });
+
+  it("lets a number go when the next word is not what it counts", () => {
+    // od 8 do 16, v roce 2026 jsme, ve 20.15 a pak, do 11. na účet
+    expect(bondAfter("8", "do")).toBe("free");
+    expect(bondAfter("2026", "v")).toBe("free");
+    expect(bondAfter("2026", "jsme")).toBe("free");
+    expect(bondAfter("9:00", "do")).toBe("free");
+    expect(bondAfter("20.15", "a")).toBe("free");
+    expect(bondAfter("5", "se")).toBe("free");
+    expect(bondAfter("11.", "na")).toBe("free");
+    expect(bondAfter("2026", "lidí")).toBe("weak");
+  });
+
+  it("keeps a name with its number and a code whole", () => {
+    expect(bondAfter("Karel", "IV.")).toBe("strong");
+    expect(bondAfter("strana", "2")).toBe("strong");
+    expect(bondAfter("roce", "1953")).toBe("strong");
+    expect(bondAfter("Praha", "5", { previous: "do" })).toBe("strong");
+    // A capitalised word that opens a sentence is not a name with a number.
+    expect(bondAfter("Bylo", "5")).toBe("free");
+    expect(bondAfter("ČSN", "01")).toBe("strong");
+    expect(bondAfter("FF", "UK")).toBe("weak");
+    expect(bondAfter("prosince", "2026")).toBe("weak");
   });
 
   it("keeps a date whole", () => {
     expect(bondAfter("13.", "12.")).toBe("tie");
     expect(bondAfter("12.", "2026")).toBe("tie");
     expect(bondAfter("13.", "prosince")).toBe("tie");
-    expect(bondAfter("2.", "kapitola")).toBe("weak");
+    expect(bondAfter("2.", "kapitola")).toBe("strong");
     // The year that ends a sentence does not hold the number that starts the next one.
     expect(bondAfter("2026.", "15")).toBe("free");
   });
@@ -71,7 +103,10 @@ describe("Czech bonds between words", () => {
     expect(bondAfter("slovo", "–")).toBe("tie");
     expect(bondAfter("slovo", "—")).toBe("tie");
     expect(bondAfter("slovo", "…")).toBe("tie");
-    expect(bondAfter("–", "pak")).toBe("free");
+    // A dash inside a sentence stays up; a dash that opens speech goes with what is said.
+    expect(bondAfter("–", "pak", { previous: "slovo" })).toBe("free");
+    expect(bondAfter("–", "Ahoj", { previous: "řekl." })).toBe("tie");
+    expect(bondAfter("–", "Ahoj")).toBe("tie");
   });
 });
 
