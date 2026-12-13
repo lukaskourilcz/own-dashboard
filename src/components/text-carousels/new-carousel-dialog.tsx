@@ -32,6 +32,44 @@ type Strings = (typeof textCarousels)["en"];
 /** The split steps down two pixels at a time when a story is too long, so the asked size moves in the same steps. */
 const SIZE_STEP = 2;
 
+const CHOICES_KEY = "ods.text-carousels.new";
+export type NewCarouselChoices = { format: Format; size: number; styleFrom: string };
+const DEFAULT_CHOICES: NewCarouselChoices = { format: "4:5", size: BODY_SIZE_DEFAULT, styleFrom: "" };
+
+/** What the browser stored as the last format, size and look; anything unreadable or out of range is the default. */
+export function parseChoices(raw: string | null): NewCarouselChoices {
+  let stored: unknown;
+  try {
+    stored = raw ? JSON.parse(raw) : null;
+  } catch {
+    stored = null;
+  }
+  if (!stored || typeof stored !== "object") return DEFAULT_CHOICES;
+  const { format, size, styleFrom } = stored as Record<string, unknown>;
+  return {
+    format: FORMATS.find((item) => item === format) ?? DEFAULT_CHOICES.format,
+    size: typeof size === "number" && Number.isFinite(size) ? Math.min(BODY_SIZE_MAX, Math.max(BODY_SIZE_MIN, Math.round(size / SIZE_STEP) * SIZE_STEP)) : DEFAULT_CHOICES.size,
+    styleFrom: typeof styleFrom === "string" && styleFrom.length <= 64 ? styleFrom : "",
+  };
+}
+
+/** The dialog starts from the format, size and look used last; the choice is remembered in this browser. */
+function readChoices(): NewCarouselChoices {
+  try {
+    return parseChoices(window.localStorage.getItem(CHOICES_KEY));
+  } catch {
+    return DEFAULT_CHOICES;
+  }
+}
+
+function saveChoices(choices: NewCarouselChoices) {
+  try {
+    window.localStorage.setItem(CHOICES_KEY, JSON.stringify(choices));
+  } catch {
+    // A browser that blocks storage just forgets the choice.
+  }
+}
+
 /** The body text size the story is split at; a long story may still end up smaller. */
 function SizeStepper({ value, onChange, t }: { value: number; onChange: (size: number) => void; t: Strings["create"] }) {
   return (
@@ -63,10 +101,15 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const [subtitle, setSubtitle] = useState("");
   const [text, setText] = useState("");
   const [photoQuery, setPhotoQuery] = useState("");
-  const [format, setFormat] = useState<Format>("4:5");
-  const [size, setSize] = useState(BODY_SIZE_DEFAULT);
-  const [styleFrom, setStyleFrom] = useState("");
-  const source = store.carousels.find((carousel) => carousel.id === styleFrom) ?? null;
+  const [choices, setChoices] = useState(readChoices);
+  const { format, size } = choices;
+  const choose = (change: Partial<NewCarouselChoices>) => {
+    const next = { ...choices, ...change };
+    setChoices(next);
+    saveChoices(next);
+  };
+  // A remembered look whose carousel was deleted since counts as the default look.
+  const source = store.carousels.find((carousel) => carousel.id === choices.styleFrom) ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const story = useRef<HTMLTextAreaElement>(null);
@@ -102,7 +145,6 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       setSubtitle("");
       setText("");
       setPhotoQuery("");
-      setStyleFrom("");
       onOpenChange(false);
       onCreated(carousel, [...(truncated ? [t.truncated] : []), ...(!photo && !store.preview ? [t.noPhoto] : [])]);
     } catch {
@@ -171,8 +213,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
                 <Label htmlFor={`${id}-style`}>{t.styleFrom}</Label>
                 <SimpleSelect
                   id={`${id}-style`}
-                  value={styleFrom}
-                  onValueChange={setStyleFrom}
+                  value={source ? choices.styleFrom : ""}
+                  onValueChange={(styleFrom) => choose({ styleFrom })}
                   aria-describedby={`${id}-style-help`}
                   options={[{ value: "", label: t.styleFromNone }, ...store.carousels.map((carousel) => ({ value: carousel.id, label: carousel.title || strings.untitled }))]}
                 />
@@ -182,8 +224,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
             {!source && (
               <div className={store.carousels.length > 0 ? "space-y-1" : "space-y-1 sm:col-span-2"}>
                 <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-                  <Choice legend={t.format} options={FORMATS} value={format} labels={strings.formats} onChange={setFormat} />
-                  <SizeStepper value={size} onChange={setSize} t={t} />
+                  <Choice legend={t.format} options={FORMATS} value={format} labels={strings.formats} onChange={(next) => choose({ format: next })} />
+                  <SizeStepper value={size} onChange={(next) => choose({ size: next })} t={t} />
                 </div>
                 <p className="text-xs text-foreground-muted">{t.formatHelp}</p>
               </div>
