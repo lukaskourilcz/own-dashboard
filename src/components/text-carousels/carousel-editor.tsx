@@ -84,7 +84,7 @@ import {
 } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
-import { unusedUploads } from "./editor-helpers";
+import { slideAfterHistoryStep, unusedUploads } from "./editor-helpers";
 import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
@@ -212,7 +212,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const confirm = useConfirmation();
   const fieldId = useId();
   const [title, setTitle] = useState(carousel.title);
-  const { deck, change, undo, redo, canUndo, canRedo } = useDeckHistory(carousel.deck);
+  const history = useDeckHistory(carousel.deck);
+  const { deck, change, canUndo, canRedo } = history;
   const [activeId, setActiveId] = useState(carousel.deck.slides[0]?.id ?? "");
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [tab, setTab] = useState<Tab>("text");
@@ -379,6 +380,14 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const recordUploads = (photos: Photo[]) => {
     for (const photo of photos) if (photo.kind === "upload") uploads.current.add(photo.path);
   };
+  /** Undo and Redo show the slide the step changed, so the editor never points at a slide that is gone. */
+  const stepHistory = (target: Deck | null, step: () => void) => {
+    if (!target) return;
+    setActiveId(slideAfterHistoryStep(deck, target, slide.id));
+    step();
+  };
+  const undo = () => stepHistory(history.undoDeck, history.undo);
+  const redo = () => stepHistory(history.redoDeck, history.redo);
   const go = (step: number) => {
     const next = deck.slides[Math.min(deck.slides.length - 1, Math.max(0, index + step))];
     if (next) setActiveId(next.id);
