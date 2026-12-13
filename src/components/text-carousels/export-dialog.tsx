@@ -200,7 +200,8 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     setProgress({ done: 0, total: chosen.length });
     try {
       await renderer.ensureFonts(deck);
-      await renderer.ensure(chosen.map((slide) => slidePhoto(deck, slide)));
+      // The owner asked for the pictures, so a photo that failed a moment ago is tried again at once.
+      await (renderer.retry ?? renderer.ensure)(chosen.map((slide) => slidePhoto(deck, slide)));
       const missing = slidesMissingPhoto(deck, chosen, renderer.photos);
       if (missing.length) {
         const numbers = slideNumbers(deck);

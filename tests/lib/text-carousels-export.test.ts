@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { checkDeck } from "@/components/text-carousels/export-dialog";
+import { PHOTO_RETRY_MS, PhotoCache } from "@/components/text-carousels/use-studio-renderer";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { archiveName, photoKey } from "@/lib/text-carousels/canvas";
+import { archiveName, photoKey, type PhotoImage } from "@/lib/text-carousels/canvas";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { DEFAULT_DECK_STYLE, type Deck, type Photo, type Slide } from "@/lib/text-carousels/model";
 import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked } from "@/lib/text-carousels/photo-edits";
@@ -74,6 +75,75 @@ describe("slidesMissingPhoto", () => {
 
   it("numbers slides by their place among all slides", () => {
     expect([...slideNumbers(deck())]).toEqual([[ID(1), 1], [ID(2), 2], [ID(3), 3], [ID(4), 4], [ID(5), 5]]);
+  });
+});
+
+describe("PhotoCache", () => {
+  /** A cache whose loader counts its calls and fails while `online` is false, on a clock the test moves. */
+  function setup() {
+    const state = { online: false, time: 0, loads: 0, changes: 0 };
+    const cache = new PhotoCache(async () => {
+      state.loads += 1;
+      if (!state.online) throw new Error("offline");
+      return {} as PhotoImage;
+    }, () => state.time);
+    const download = async () => new Blob();
+    const changed = () => { state.changes += 1; };
+    return { state, cache, ensure: () => cache.ensure([UPLOAD, null, undefined], download, changed), retry: () => cache.retry([UPLOAD], download, changed) };
+  }
+  const key = photoKey(UPLOAD);
+
+  it("leaves a failed photo alone for half a minute and reports the failure once", async () => {
+    const { state, cache, ensure } = setup();
+    await ensure();
+    expect(state).toMatchObject({ loads: 1, changes: 1 });
+    expect(cache.failed.has(key)).toBe(true);
+
+    // The carousel is edited again and again: nothing is requested and nothing redraws.
+    state.time = PHOTO_RETRY_MS - 1;
+    await ensure();
+    await ensure();
+    expect(state).toMatchObject({ loads: 1, changes: 1 });
+
+    // Due again: one more request, and a failure that only repeats still redraws nothing.
+    state.time = PHOTO_RETRY_MS;
+    await ensure();
+    expect(state).toMatchObject({ loads: 2, changes: 1 });
+    expect(cache.failed.has(key)).toBe(true);
+
+    state.online = true;
+    state.time = 2 * PHOTO_RETRY_MS;
+    await ensure();
+    expect(state).toMatchObject({ loads: 3, changes: 2 });
+    expect(cache.images.has(key)).toBe(true);
+    expect(cache.failed.has(key)).toBe(false);
+  });
+
+  it("tries again at once when asked to", async () => {
+    const { state, cache, ensure, retry } = setup();
+    await ensure();
+    state.time = 1_000;
+    await retry();
+    // The failure was forgotten, so failing again is news.
+    expect(state).toMatchObject({ loads: 2, changes: 2 });
+    expect(cache.failed.has(key)).toBe(true);
+    state.online = true;
+    await retry();
+    expect(state).toMatchObject({ loads: 3, changes: 3 });
+    expect(cache.images.has(key)).toBe(true);
+    expect(cache.failed.has(key)).toBe(false);
+    // A loaded photo is never asked for again.
+    await retry();
+    await ensure();
+    expect(state.loads).toBe(3);
+  });
+
+  it("loads a photo once when it is asked for twice at the same time", async () => {
+    const { state, cache, ensure } = setup();
+    state.online = true;
+    await Promise.all([ensure(), ensure()]);
+    expect(state).toMatchObject({ loads: 1, changes: 1 });
+    expect(cache.images.size).toBe(1);
   });
 });
 
