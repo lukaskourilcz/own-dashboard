@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,20 +10,114 @@ import { SimpleSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { createDeck } from "@/lib/text-carousels/deck";
-import { FORMATS, MAX_SOURCE_CHARS, type Carousel, type Format, type Photo } from "@/lib/text-carousels/model";
+import { applyPhoto, createDeck } from "@/lib/text-carousels/deck";
+import { BODY_SIZE_DEFAULT, BODY_SIZE_MAX, BODY_SIZE_MIN, FORMATS, MAX_SOURCE_CHARS, type Carousel, type Deck, type Format, type Photo } from "@/lib/text-carousels/model";
 import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
 import type { CarouselStore } from "./use-carousel-store";
-import { Choice } from "./style-controls";
+import { previewBodies, SplitPreview, type SplitState } from "./split-preview";
+import { Choice, Legend } from "./style-controls";
 import type { StudioRenderer } from "./use-studio-renderer";
 
-/** Pasting a story: the cover's title and subtitle, the text, and an optional name for the list. */
-export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreated }: {
+/**
+ * Resolves once the browser has painted the current state, so a busy label shows before heavy work starts. A tab
+ * in the background gets no frames, so a timer stands in for the frame there.
+ */
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0));
+    setTimeout(resolve, 200);
+  });
+}
+
+type Strings = (typeof textCarousels)["en"];
+/** The split steps down two pixels at a time when a story is too long, so the asked size moves in the same steps. */
+const SIZE_STEP = 2;
+
+const CHOICES_KEY = "ods.text-carousels.new";
+export type NewCarouselChoices = { format: Format; size: number; styleFrom: string };
+const DEFAULT_CHOICES: NewCarouselChoices = { format: "4:5", size: BODY_SIZE_DEFAULT, styleFrom: "" };
+
+/** What the browser stored as the last format, size and look; anything unreadable or out of range is the default. */
+export function parseChoices(raw: string | null): NewCarouselChoices {
+  let stored: unknown;
+  try {
+    stored = raw ? JSON.parse(raw) : null;
+  } catch {
+    stored = null;
+  }
+  if (!stored || typeof stored !== "object") return DEFAULT_CHOICES;
+  const { format, size, styleFrom } = stored as Record<string, unknown>;
+  return {
+    format: FORMATS.find((item) => item === format) ?? DEFAULT_CHOICES.format,
+    size: typeof size === "number" && Number.isFinite(size) ? Math.min(BODY_SIZE_MAX, Math.max(BODY_SIZE_MIN, Math.round(size / SIZE_STEP) * SIZE_STEP)) : DEFAULT_CHOICES.size,
+    styleFrom: typeof styleFrom === "string" && styleFrom.length <= 64 ? styleFrom : "",
+  };
+}
+
+/** The dialog starts from the format, size and look used last; the choice is remembered in this browser. */
+function readChoices(): NewCarouselChoices {
+  try {
+    return parseChoices(window.localStorage.getItem(CHOICES_KEY));
+  } catch {
+    return DEFAULT_CHOICES;
+  }
+}
+
+function saveChoices(choices: NewCarouselChoices) {
+  try {
+    window.localStorage.setItem(CHOICES_KEY, JSON.stringify(choices));
+  } catch {
+    // A browser that blocks storage just forgets the choice.
+  }
+}
+
+/** The body text size the story is split at; a long story may still end up smaller. */
+function SizeStepper({ value, onChange, t }: { value: number; onChange: (size: number) => void; t: Strings["create"] }) {
+  return (
+    <fieldset>
+      <Legend>{t.size}</Legend>
+      <div className="flex items-center gap-1">
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t.sizeSmaller} disabled={value <= BODY_SIZE_MIN} onClick={() => onChange(Math.max(BODY_SIZE_MIN, value - SIZE_STEP))}><Minus aria-hidden="true" /></Button>
+        <span className="min-w-12 text-center text-xs tabular-nums">{t.sizeValue(value)}</span>
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t.sizeLarger} disabled={value >= BODY_SIZE_MAX} onClick={() => onChange(Math.min(BODY_SIZE_MAX, value + SIZE_STEP))}><Plus aria-hidden="true" /></Button>
+      </div>
+    </fieldset>
+  );
+}
+
+/** How long the story has to rest before it is split for the preview. */
+const PREVIEW_DELAY_MS = 200;
+
+/**
+ * The value once it has stopped changing for a moment. Splitting 20,000 characters can take over a second on a
+ * slow device, so the preview is not computed for every key pressed.
+ */
+function useSettled<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+/** The look a story is split at: another carousel's, or the format and size picked in the dialog. */
+function lookOf(sourceDeck: Deck | null, format: Format, size: number) {
+  return sourceDeck ? { format: sourceDeck.format, accent: sourceDeck.accent, size: sourceDeck.bodySize, style: sourceDeck.style } : { format, size };
+}
+
+/**
+ * Pasting a story: the text first, then the cover's title and subtitle, the look and an optional name for the
+ * list. Beside the form (under the story on a narrow screen) the split is shown before the carousel exists.
+ */
+export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreated, initialText }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   store: CarouselStore;
   renderer: StudioRenderer;
   onCreated: (carousel: Carousel, notices: string[]) => void;
+  /** A story pasted before the dialog opened; it fills the story field each time it changes. */
+  initialText?: string;
 }) {
   const { lang } = useLang();
   const strings = textCarousels[lang];
@@ -31,57 +126,136 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText?.slice(0, MAX_SOURCE_CHARS) ?? "");
+  const [filledFrom, setFilledFrom] = useState(initialText);
+  if (initialText !== filledFrom) {
+    setFilledFrom(initialText);
+    if (initialText) setText(initialText.slice(0, MAX_SOURCE_CHARS));
+  }
   const [photoQuery, setPhotoQuery] = useState("");
-  const [format, setFormat] = useState<Format>("4:5");
-  const [styleFrom, setStyleFrom] = useState("");
-  const source = store.carousels.find((carousel) => carousel.id === styleFrom) ?? null;
+  const [choices, setChoices] = useState(readChoices);
+  const { format, size } = choices;
+  const choose = (change: Partial<NewCarouselChoices>) => {
+    const next = { ...choices, ...change };
+    setChoices(next);
+    saveChoices(next);
+  };
+  // A remembered look whose carousel was deleted since counts as the default look.
+  const source = store.carousels.find((carousel) => carousel.id === choices.styleFrom) ?? null;
+  const sourceDeck = source?.deck ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const story = useRef<HTMLTextAreaElement>(null);
+  // State is one render late for a second Cmd/Ctrl + Enter pressed right after the first.
+  const submitting = useRef(false);
+
+  // A look taken from another carousel is measured with that carousel's faces, so they load while the dialog is open.
+  const { measureFor: measurer, fontsReady, ensureFonts } = renderer;
+  const [failedFonts, setFailedFonts] = useState<Deck | null>(null);
+  useEffect(() => {
+    if (!open || !sourceDeck) return;
+    let live = true;
+    // A failed load is tried again the next time the dialog opens, and a load that then works clears the failure.
+    ensureFonts(sourceDeck).then(
+      () => { if (live) setFailedFonts((failed) => (failed === sourceDeck ? null : failed)); },
+      () => { if (live) setFailedFonts(sourceDeck); },
+    );
+    return () => { live = false; };
+  }, [open, sourceDeck, ensureFonts]);
+
+  // The split is previewed from a settled, deferred copy of the form, so typing and pasting stay quick; the same
+  // copy is never split twice.
+  const draft = useMemo(() => ({ open, text, title, subtitle, sourceDeck, format, size }), [open, text, title, subtitle, sourceDeck, format, size]);
+  const shown = useDeferredValue(useSettled(draft, PREVIEW_DELAY_MS));
+  const shownMeasure = measurer && (!shown.sourceDeck || fontsReady(shown.sourceDeck)) ? measurer : null;
+  const split = useMemo(() => {
+    if (!shown.open || !shownMeasure || !shown.text.trim()) return null;
+    try {
+      const made = createDeck({ text: shown.text, title: shown.title, subtitle: shown.subtitle, photo: null, ...lookOf(shown.sourceDeck, shown.format, shown.size) }, shownMeasure);
+      return { bodies: previewBodies(made.deck), size: made.deck.bodySize, truncated: made.truncated, detectedTitle: made.detectedTitle };
+    } catch {
+      return "failed" as const;
+    }
+  }, [shown, shownMeasure]);
+  // With the title field empty, a short first line of the story becomes the cover title; typing a title overrides it.
+  const detectedTitle = split && split !== "failed" && text.trim() && !title.trim() ? split.detectedTitle : null;
+  const fontsFailed = renderer.status === "failed" || (sourceDeck !== null && failedFonts === sourceDeck);
+  const preview: SplitState = !text.trim()
+    ? { kind: "empty" }
+    : fontsFailed
+      ? { kind: "fontsFailed" }
+      : split === "failed"
+        ? { kind: "failed" }
+        : split
+          ? { kind: "ready", bodies: split.bodies, size: split.size, asked: shown.sourceDeck?.bodySize ?? shown.size, truncated: split.truncated, stale: shown !== draft }
+          : { kind: measurer && (!sourceDeck || fontsReady(sourceDeck)) ? "working" : "fonts" };
 
   const submit = async () => {
+    if (submitting.current) return;
     if (!text.trim()) {
       setError(t.needText);
       return;
     }
-    const measureFor = renderer.measureFor;
+    const measureFor = measurer;
     if (!measureFor) return;
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
-      // Every slide starts with a photo: the first Pexels result for the owner's words or a dark texture.
-      let photo: Photo | null = null;
-      if (!store.preview) {
-        try {
-          const first = (await store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1)).photos[0];
-          if (first) photo = pexelsPhoto(first);
-        } catch {
-          photo = null;
-        }
-      }
+      await nextPaint();
+      // Every slide starts with a photo: the first Pexels result for the owner's words or a dark texture. The
+      // search runs while the story is split and never holds the split up; a failed search leaves the slides bare.
+      const search: Promise<Photo | null> = store.preview
+        ? Promise.resolve(null)
+        : store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1).then((found) => (found.photos[0] ? pexelsPhoto(found.photos[0]) : null), () => null);
       // A look taken from another carousel needs its faces loaded before the story is split at that look.
-      const look = source ? { format: source.deck.format, accent: source.deck.accent, size: source.deck.bodySize, style: source.deck.style } : { format };
-      if (source) await renderer.ensureFonts(source.deck);
-      const { deck, truncated } = createDeck({ text, title, subtitle, photo, ...look }, measureFor);
-      const carousel = await store.create((name.trim() || title.trim() || strings.untitled).slice(0, 200), deck);
+      if (sourceDeck) await ensureFonts(sourceDeck);
+      const { deck, truncated, detectedTitle: lead } = createDeck({ text, title, subtitle, photo: null, ...lookOf(sourceDeck, format, size) }, measureFor);
+      const photo = await search;
+      const carousel = await store.create((name.trim() || title.trim() || lead || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
       setName("");
       setTitle("");
       setSubtitle("");
       setText("");
       setPhotoQuery("");
-      setStyleFrom("");
       onOpenChange(false);
-      onCreated(carousel, [...(truncated ? [t.truncated] : []), ...(!photo && !store.preview ? [t.noPhoto] : [])]);
+      // The editor repeats what the preview warned about: a cut story, or text set smaller than asked for.
+      const asked = sourceDeck?.bodySize ?? size;
+      onCreated(carousel, [
+        ...(truncated ? [t.truncated] : deck.bodySize < asked ? [t.shrunk(deck.bodySize, asked)] : []),
+        ...(!photo && !store.preview ? [t.noPhoto] : []),
+      ]);
     } catch {
       setError(t.failed);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl" data-testid="new-carousel-dialog">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // The carousel is still being created: Cancel, Esc and a click outside wait for it.
+        if (!next && busy) return;
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        className="max-w-2xl lg:max-w-5xl"
+        data-testid="new-carousel-dialog"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          story.current?.focus();
+        }}
+        onKeyDown={(event) => {
+          // Keys pressed in a menu drawn outside the dialog (the look select) are not meant for the form.
+          if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || !event.currentTarget.contains(event.target as Node)) return;
+          event.preventDefault();
+          void submit();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t.heading}</DialogTitle>
           <DialogDescription>{t.help}</DialogDescription>
@@ -93,58 +267,71 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
             void submit();
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor={`${id}-title`}>{t.titleLabel}</Label>
-              <Input id={`${id}-title`} value={title} maxLength={80} placeholder={t.titlePlaceholder} onChange={(event) => setTitle(event.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`${id}-subtitle`}>{t.subtitleLabel}</Label>
-              <Input id={`${id}-subtitle`} value={subtitle} maxLength={80} placeholder={t.subtitlePlaceholder} onChange={(event) => setSubtitle(event.target.value)} />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor={`${id}-text`}>{t.text}</Label>
-            <Textarea id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-count`} className="min-h-[16rem] resize-y" onChange={(event) => setText(event.target.value)} />
-            <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
-              <p>{t.breakHelp}</p>
-              <p id={`${id}-count`} className="tabular-nums">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
-            </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {store.carousels.length > 0 && (
-              <div className="space-y-1">
-                <Label htmlFor={`${id}-style`}>{t.styleFrom}</Label>
-                <SimpleSelect
-                  id={`${id}-style`}
-                  value={styleFrom}
-                  onValueChange={setStyleFrom}
-                  aria-describedby={`${id}-style-help`}
-                  options={[{ value: "", label: t.styleFromNone }, ...store.carousels.map((carousel) => ({ value: carousel.id, label: carousel.title || strings.untitled }))]}
-                />
-                <p id={`${id}-style-help`} className="text-xs text-foreground-muted">{t.styleFromHelp}</p>
+          {/* One column on a narrow screen: story, preview, the other fields. From lg the preview is a second column as tall as the form. */}
+          <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+            <div className="space-y-1 lg:col-start-1 lg:row-start-1">
+              <Label htmlFor={`${id}-text`}>{t.text}</Label>
+              <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y" onChange={(event) => setText(event.target.value)} />
+              <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
+                {/* The help wraps inside its own space, so the count stays on the first line. The shortcut is for keyboards. */}
+                <p id={`${id}-text-help`} className="min-w-0 flex-1 basis-60">{t.breakHelp}<span className="hidden md:inline"> {t.submitHint}</span></p>
+                <p id={`${id}-count`} className="shrink-0 tabular-nums">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
               </div>
-            )}
-            {!source && (
-              <div className="space-y-1">
-                <Choice legend={t.format} options={FORMATS} value={format} labels={strings.formats} onChange={setFormat} />
-                <p className="text-xs text-foreground-muted">{t.formatHelp}</p>
+            </div>
+            <SplitPreview className="lg:col-start-2 lg:row-span-2 lg:row-start-1" state={preview} t={t} />
+            <div className="space-y-3 lg:col-start-1 lg:row-start-2">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor={`${id}-title`}>{t.titleLabel}</Label>
+                  <Input id={`${id}-title`} value={title} maxLength={80} placeholder={t.titlePlaceholder} aria-describedby={detectedTitle ? `${id}-title-detected` : undefined} onChange={(event) => setTitle(event.target.value)} />
+                  {detectedTitle && <p id={`${id}-title-detected`} className="break-words text-xs text-foreground-muted">{t.detectedTitle(detectedTitle)}</p>}
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor={`${id}-subtitle`}>{t.subtitleLabel}</Label>
+                  <Input id={`${id}-subtitle`} value={subtitle} maxLength={80} placeholder={t.subtitlePlaceholder} onChange={(event) => setSubtitle(event.target.value)} />
+                </div>
               </div>
-            )}
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor={`${id}-photo`}>{t.photo}</Label>
-            <Input id={`${id}-photo`} value={photoQuery} maxLength={PEXELS_QUERY_MAX} placeholder={t.photoPlaceholder} aria-describedby={`${id}-photo-help`} autoComplete="off" onChange={(event) => setPhotoQuery(event.target.value)} />
-            <p id={`${id}-photo-help`} className="text-xs text-foreground-muted">{store.preview ? t.photoPreview : t.photoHelp}</p>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor={`${id}-name`}>{t.name}</Label>
-            <Input id={`${id}-name`} value={name} maxLength={200} placeholder={t.namePlaceholder} onChange={(event) => setName(event.target.value)} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                {store.carousels.length > 0 && (
+                  <div className="space-y-1">
+                    <Label htmlFor={`${id}-style`}>{t.styleFrom}</Label>
+                    <SimpleSelect
+                      id={`${id}-style`}
+                      value={source ? choices.styleFrom : ""}
+                      onValueChange={(styleFrom) => choose({ styleFrom })}
+                      aria-describedby={`${id}-style-help`}
+                      options={[{ value: "", label: t.styleFromNone }, ...store.carousels.map((carousel) => ({ value: carousel.id, label: carousel.title || strings.untitled }))]}
+                    />
+                    <p id={`${id}-style-help`} className="text-xs text-foreground-muted">{t.styleFromHelp}</p>
+                  </div>
+                )}
+                {!source && (
+                  <div className={store.carousels.length > 0 ? "space-y-1" : "space-y-1 sm:col-span-2"}>
+                    <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+                      <Choice legend={t.format} options={FORMATS} value={format} labels={strings.formats} onChange={(next) => choose({ format: next })} />
+                      <SizeStepper value={size} onChange={(next) => choose({ size: next })} t={t} />
+                    </div>
+                    <p className="text-xs text-foreground-muted">{t.formatHelp}</p>
+                  </div>
+                )}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor={`${id}-photo`}>{t.photo}</Label>
+                  <Input id={`${id}-photo`} value={photoQuery} maxLength={PEXELS_QUERY_MAX} placeholder={t.photoPlaceholder} aria-describedby={`${id}-photo-help`} autoComplete="off" onChange={(event) => setPhotoQuery(event.target.value)} />
+                  <p id={`${id}-photo-help`} className="text-xs text-foreground-muted">{store.preview ? t.photoPreview : t.photoHelp}</p>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor={`${id}-name`}>{t.name}</Label>
+                  <Input id={`${id}-name`} value={name} maxLength={200} placeholder={t.namePlaceholder} onChange={(event) => setName(event.target.value)} />
+                </div>
+              </div>
+            </div>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{strings.cancel}</Button>
-            <Button type="submit" disabled={busy || !renderer.measureFor}>{busy ? t.working : t.submit}</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{strings.cancel}</Button>
+            <Button type="submit" disabled={busy || !measurer}>{busy ? t.working : t.submit}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

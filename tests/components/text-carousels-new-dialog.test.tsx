@@ -1,0 +1,313 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NewCarouselDialog, parseChoices } from "@/components/text-carousels/new-carousel-dialog";
+import type { CarouselStore } from "@/components/text-carousels/use-carousel-store";
+import type { StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
+import { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { createDeck } from "@/lib/text-carousels/deck";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
+import type { Carousel, Deck } from "@/lib/text-carousels/model";
+
+/**
+ * The new-carousel dialog with a store that keeps carousels in memory and the measurer the unit tests use. The
+ * stories are neutral synthetic Czech text.
+ */
+const t = textCarousels.en.create;
+const SENTENCE = "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího.";
+const STORY = [`${SENTENCE} Sníh padal na **střechy vagonů** a nikdo nevystoupil.`, "---", `Ráno se mlha zvedla. ${SENTENCE}`].join("\n\n");
+/** About 14,000 characters: more than 19 slides hold at 36 px, so the split steps the size down. */
+const LONG_STORY = Array.from({ length: 12 }, () => Array.from({ length: 10 }, () => SENTENCE).join(" ")).join("\n\n");
+/** Twenty-five forced slides: more than a carousel holds at any size. */
+const CUT_STORY = Array.from({ length: 25 }, (_, index) => `Část ${index + 1}. ${SENTENCE}`).join("\n\n---\n\n");
+const CHOICES_KEY = "ods.text-carousels.new";
+
+type Created = { title: string; deck: Deck };
+
+function memoryStore(carousels: Carousel[] = []) {
+  const created: Created[] = [];
+  let release: (() => void) | null = null;
+  const store: CarouselStore = {
+    preview: true,
+    pending: false,
+    error: false,
+    refetch: () => undefined,
+    carousels,
+    unreadable: 0,
+    create: async (title, deck) => {
+      if (hold.on) await new Promise<void>((resolve) => { release = resolve; });
+      created.push({ title, deck });
+      return { id: "0b9d6c1e-52a7-4c1f-9a3e-7d5f2b8c4e10", title, deck, updatedAt: "2026-12-13T10:00:00.000Z" };
+    },
+    save: async () => undefined,
+    remove: async () => undefined,
+    upload: async () => { throw new Error("no uploads in this test"); },
+    download: async () => { throw new Error("no downloads in this test"); },
+    discardUploads: async () => undefined,
+    search: async () => { throw new Error("search-preview"); },
+  };
+  /** With `on` set, creating waits until `finish` is called, as a slow network would. */
+  const hold = { on: false, finish: () => release?.() };
+  return { store, created, hold };
+}
+
+const renderer: StudioRenderer = {
+  status: "ready",
+  measureFor: metricsMeasureFor,
+  photos: new Map(),
+  failedPhotos: new Set(),
+  version: 0,
+  ensure: async () => undefined,
+  fontsReady: () => true,
+  ensureFonts: async () => undefined,
+};
+
+let root: Root;
+let host: HTMLDivElement;
+let closed: boolean[];
+let notices: string[][];
+
+const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+const dialog = () => document.querySelector<HTMLElement>('[data-testid="new-carousel-dialog"]')!;
+const status = () => dialog().querySelector<HTMLElement>('[data-testid="new-carousel-split-status"]')!;
+const field = <T extends HTMLElement>(label: string) => {
+  const found = [...dialog().querySelectorAll("label")].find((item) => item.textContent === label)!;
+  return dialog().querySelector<T>(`#${CSS.escape(found.htmlFor)}`)!;
+};
+const button = (name: string) => [...dialog().querySelectorAll("button")].find((item) => item.textContent === name || item.getAttribute("aria-label") === name)!;
+
+async function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function open(store: CarouselStore, initialText?: string, studio: StudioRenderer = renderer) {
+  await act(async () => {
+    root.render(<NewCarouselDialog open onOpenChange={(next) => closed.push(next)} store={store} renderer={studio} initialText={initialText} onCreated={(_, list) => notices.push(list)} />);
+  });
+}
+
+async function submit() {
+  await act(async () => { button(t.submit).click(); });
+  await wait(400);
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  document.documentElement.lang = "en";
+  vi.stubGlobal("localStorage", new Storage());
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  closed = [];
+  notices = [];
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+describe("New carousel dialog", () => {
+  it("shows how the story splits before the carousel exists", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    expect(status().textContent).toBe(t.previewEmpty);
+    expect(document.activeElement).toBe(field(t.text));
+
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(2, 36));
+    const slides = [...dialog().querySelectorAll("ol > li")].map((item) => item.textContent);
+    expect(slides).toHaveLength(2);
+    // The marks of **bold** are left out of the preview and the forced break starts the second slide.
+    expect(slides[0]).toContain("střechy vagonů a nikdo nevystoupil.");
+    expect(slides[0]).not.toContain("*");
+    expect(slides[1]).toContain("Ráno se mlha zvedla.");
+    // Below lg the list opens with a button that says whether it is open.
+    expect(button(t.showSlides).getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { button(t.showSlides).click(); });
+    expect(button(t.hideSlides).getAttribute("aria-expanded")).toBe("true");
+    expect(created).toHaveLength(0);
+  });
+
+  it("warns that long text is set smaller, before the split and in the editor after it", async () => {
+    const { store, created } = memoryStore();
+    const expected = createDeck({ text: LONG_STORY, title: "", subtitle: "" }, metricsMeasureFor);
+    expect(expected.deck.bodySize).toBeLessThan(36);
+    expect(expected.truncated).toBe(false);
+
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), LONG_STORY);
+    await wait(900);
+    expect(status().textContent).toBe(t.previewStatus(expected.deck.slides.length - 1, expected.deck.bodySize));
+    expect(dialog().textContent).toContain(t.shrunk(expected.deck.bodySize, 36));
+    expect(dialog().querySelector('[role="alert"]')).toBeNull();
+
+    await submit();
+    await wait(400);
+    expect(created[0].deck.bodySize).toBe(expected.deck.bodySize);
+    expect(notices).toEqual([[t.shrunk(expected.deck.bodySize, 36)]]);
+    expect(closed).toEqual([false]);
+  });
+
+  it("alerts before the split when the end of the text does not fit", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), CUT_STORY);
+    await wait(500);
+    expect(status().textContent).toBe(t.previewStatus(19, 22));
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.previewTruncated);
+    expect(dialog().textContent).not.toContain(t.shrunk(22, 36));
+
+    await submit();
+    expect(notices).toEqual([[t.truncated]]);
+  });
+
+  it("takes the title from the story's first line until a title is typed", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), `Jezero v zimě\n\n${SENTENCE} ${SENTENCE}`);
+    await wait(400);
+    expect(dialog().textContent).toContain(t.detectedTitle("Jezero v zimě"));
+    expect(dialog().querySelectorAll("ol > li")).toHaveLength(1);
+
+    await type(field<HTMLInputElement>(t.titleLabel), "Rybník");
+    expect(dialog().textContent).not.toContain(t.detectedTitle("Jezero v zimě"));
+    await type(field<HTMLInputElement>(t.titleLabel), "");
+    await wait(400);
+    expect(dialog().textContent).toContain(t.detectedTitle("Jezero v zimě"));
+
+    await submit();
+    expect(created[0].title).toBe("Jezero v zimě");
+    expect(created[0].deck.slides[0]).toMatchObject({ kind: "cover", title: "Jezero v zimě" });
+  });
+
+  it("splits at the chosen size and remembers the format and size for the next carousel", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    await act(async () => { button(t.sizeSmaller).click(); });
+    await act(async () => { button(t.sizeSmaller).click(); });
+    await act(async () => { button(textCarousels.en.formats["1:1"]).click(); });
+    expect(dialog().textContent).toContain(t.sizeValue(32));
+    expect(JSON.parse(localStorage.getItem(CHOICES_KEY)!)).toEqual({ format: "1:1", size: 32, styleFrom: "" });
+
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await submit();
+    expect(created[0].deck).toMatchObject({ format: "1:1", bodySize: 32 });
+
+    // A dialog opened in a later visit starts from the stored choices.
+    act(() => root.unmount());
+    root = createRoot(host);
+    await open(store);
+    expect(dialog().textContent).toContain(t.sizeValue(32));
+    expect(button(textCarousels.en.formats["1:1"]).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("falls back to the default look when the remembered carousel is gone", async () => {
+    const other: Carousel = { id: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97", title: "Noční vlak", updatedAt: "2026-12-13T09:00:00.000Z", deck: createDeck({ text: STORY, title: "Noční vlak", subtitle: "", size: 30, format: "3:4" }, metricsMeasureFor).deck };
+    localStorage.setItem(CHOICES_KEY, JSON.stringify({ format: "1:1", size: 40, styleFrom: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d" }));
+    const { store, created } = memoryStore([other]);
+    await open(store);
+    // The format and size are offered, so no look is taken from another carousel.
+    expect(button(textCarousels.en.formats["1:1"]).getAttribute("aria-pressed")).toBe("true");
+    expect(dialog().textContent).toContain(t.sizeValue(40));
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await submit();
+    expect(created[0].deck).toMatchObject({ format: "1:1", bodySize: 40 });
+  });
+
+  it("takes the look of a remembered carousel and hides the format and size", async () => {
+    const other: Carousel = { id: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97", title: "Noční vlak", updatedAt: "2026-12-13T09:00:00.000Z", deck: createDeck({ text: STORY, title: "Noční vlak", subtitle: "", size: 30, format: "3:4" }, metricsMeasureFor).deck };
+    localStorage.setItem(CHOICES_KEY, JSON.stringify({ format: "1:1", size: 40, styleFrom: other.id }));
+    const { store, created } = memoryStore([other]);
+    await open(store);
+    expect(button(textCarousels.en.formats["1:1"])).toBeUndefined();
+    expect(button(t.sizeSmaller)).toBeUndefined();
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(2, 30));
+    await submit();
+    expect(created[0].deck).toMatchObject({ format: "3:4", bodySize: 30 });
+  });
+
+  it("says so when the font of a remembered look does not load", async () => {
+    const other: Carousel = { id: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97", title: "Noční vlak", updatedAt: "2026-12-13T09:00:00.000Z", deck: createDeck({ text: STORY, title: "Noční vlak", subtitle: "" }, metricsMeasureFor).deck };
+    localStorage.setItem(CHOICES_KEY, JSON.stringify({ format: "4:5", size: 36, styleFrom: other.id }));
+    const { store, created } = memoryStore([other]);
+    await open(store, STORY, { ...renderer, fontsReady: () => false, ensureFonts: () => Promise.reject(new Error("offline")) });
+    await wait(400);
+    expect(status().textContent).toBe(t.previewFontsFailed);
+    expect(dialog().querySelectorAll("ol > li")).toHaveLength(0);
+    await submit();
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.failed);
+    expect(created).toHaveLength(0);
+  });
+
+  it("submits on Cmd/Ctrl + Enter and stays open while the carousel is being created", async () => {
+    const { store, created, hold } = memoryStore();
+    hold.on = true;
+    await open(store);
+    await type(field<HTMLInputElement>(t.titleLabel), "Jezero");
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await act(async () => { field(t.text).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })); });
+    await wait(400);
+    expect(button(t.working).disabled).toBe(true);
+    expect(button(textCarousels.en.cancel).disabled).toBe(true);
+    // Esc and a second Cmd/Ctrl + Enter change nothing while the first is still running.
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await act(async () => { field(t.text).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })); });
+    await wait(300);
+    expect(closed).toEqual([]);
+    expect(created).toHaveLength(0);
+
+    await act(async () => { hold.finish(); });
+    await wait(50);
+    expect(created.map((item) => item.title)).toEqual(["Jezero"]);
+    expect(closed).toEqual([false]);
+    expect(notices).toEqual([[]]);
+  });
+
+  it("starts with a story pasted before it opened", async () => {
+    const { store } = memoryStore();
+    await open(store, STORY);
+    expect(field<HTMLTextAreaElement>(t.text).value).toBe(STORY);
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(2, 36));
+  });
+
+  it("asks for a story before splitting", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    await submit();
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.needText);
+    expect(created).toHaveLength(0);
+    // With nothing being created, Esc closes the dialog as usual.
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(closed).toEqual([false]);
+  });
+});
+
+describe("parseChoices", () => {
+  it("reads what was stored", () => {
+    expect(parseChoices(JSON.stringify({ format: "3:4", size: 28, styleFrom: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97" }))).toEqual({ format: "3:4", size: 28, styleFrom: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97" });
+  });
+
+  it("falls back to 4:5 at 36 px for anything unreadable", () => {
+    const defaults = { format: "4:5", size: 36, styleFrom: "" };
+    expect(parseChoices(null)).toEqual(defaults);
+    expect(parseChoices("not json")).toEqual(defaults);
+    expect(parseChoices('"4:5"')).toEqual(defaults);
+    expect(parseChoices(JSON.stringify({ format: "16:9", size: "big", styleFrom: 7 }))).toEqual(defaults);
+  });
+
+  it("keeps the size inside 22 to 44 px on an even step", () => {
+    expect(parseChoices(JSON.stringify({ size: 12 })).size).toBe(22);
+    expect(parseChoices(JSON.stringify({ size: 90 })).size).toBe(44);
+    expect(parseChoices(JSON.stringify({ size: 31 })).size).toBe(32);
+  });
+});
