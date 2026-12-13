@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { format } from "date-fns";
 import { GalleryHorizontalEnd, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -80,6 +80,7 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
   const [deleteFailed, setDeleteFailed] = useState(false);
   /** Counts the times the owner took the server's version of the open carousel; each one opens the editor anew. */
   const [reloads, setReloads] = useState(0);
+  const reloadEditor = useCallback(() => setReloads((count) => count + 1), []);
   const open = openId ? store.carousels.find((carousel) => carousel.id === openId) ?? null : null;
 
   const { ensure } = renderer;
@@ -138,7 +139,7 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
             show(null);
             setNotice(null);
           }}
-          onReload={() => setReloads((count) => count + 1)}
+          onReload={reloadEditor}
         />
       ) : store.pending ? (
         <p role="status" className="text-sm text-foreground-muted">{t.loading}</p>

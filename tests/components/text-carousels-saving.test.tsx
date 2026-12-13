@@ -76,6 +76,12 @@ class MemoryStorage {
 
 let root: Root;
 let host: HTMLDivElement;
+let client: QueryClient;
+/** Reads the list again, as coming back to the window does. */
+const readListAgain = async () => {
+  await act(async () => { await client.invalidateQueries(); });
+  await wait(30);
+};
 
 const wait = (ms: number) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const editor = () => host.querySelector<HTMLElement>('[data-testid="carousel-editor"]');
@@ -95,8 +101,9 @@ async function rename(name: string) {
 
 async function openPanel() {
   await act(async () => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     root.render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={client}>
         <TooltipProvider><DesignStudioPanel /></TooltipProvider>
       </QueryClientProvider>,
     );
@@ -225,6 +232,53 @@ describe("saving a carousel", () => {
     expect(server.saves.at(-1)).toMatchObject({ title: "Další název", known: forced });
     expect(server.rows[0].title).toBe("Další název");
     expect(status()).toBe(e.saved);
+  });
+
+  it("opens a newer version on its own when the list is read again and nothing is unsaved here", async () => {
+    await openPanel();
+    await openCarousel();
+    server.rows[0] = { ...server.rows[0], title: "Název z telefonu", updatedAt: "2026-12-13T09:30:00.000Z" };
+    await readListAgain();
+
+    expect(nameField().value).toBe("Název z telefonu");
+    expect(status()).toBe(e.saved);
+    expect(answers.asked).toEqual([]);
+    expect(server.saves).toEqual([]);
+
+    // The editor now stands on the newer version, so its next edit saves without a question.
+    await rename("Další název");
+    await wait(950);
+    expect(server.saves.map((save) => [save.title, save.known])).toEqual([["Další název", "2026-12-13T09:30:00.000Z"]]);
+    expect(status()).toBe(e.saved);
+  });
+
+  it("asks which version stays when the list brings a newer one while edits wait here", async () => {
+    await openPanel();
+    await openCarousel();
+    server.mode = "offline";
+    await rename("Název z počítače");
+    await wait(950);
+    expect(status()).toBe(e.saveFailed);
+
+    server.mode = "ok";
+    server.rows[0] = { ...server.rows[0], title: "Název z telefonu", updatedAt: "2026-12-13T09:30:00.000Z" };
+    await readListAgain();
+
+    expect(nameField().value).toBe("Název z počítače");
+    expect(status()).toBe(e.saveConflict);
+    expect(server.rows[0].title).toBe("Název z telefonu");
+  });
+
+  it("does not take its own save for a change made elsewhere", async () => {
+    await openPanel();
+    await openCarousel();
+    await rename("První název");
+    await wait(950);
+    await readListAgain();
+
+    expect(nameField().value).toBe("První název");
+    expect(status()).toBe(e.saved);
+    expect(server.saves).toHaveLength(1);
   });
 
   it("opens the version the server holds when the owner takes it", async () => {

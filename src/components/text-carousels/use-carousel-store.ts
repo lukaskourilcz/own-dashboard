@@ -86,9 +86,9 @@ function sorted(carousels: Carousel[]): Carousel[] {
  */
 export function useCarouselStore(isPreview: boolean): CarouselStore {
   const client = useQueryClient();
-  // The list is read again when the window is used again, so one left open does not show a carousel as it was
-  // before it was edited on another device.
-  const query = useQuery({ queryKey: qk.textCarousels, queryFn: fetchCarousels, enabled: !isPreview, staleTime: 60_000, refetchOnWindowFocus: true });
+  // The list is read again every time the window is used again, so a carousel edited on another device in the
+  // meantime shows as it is now, in the list and in an editor left open.
+  const query = useQuery({ queryKey: qk.textCarousels, queryFn: fetchCarousels, enabled: !isPreview, staleTime: 60_000, refetchOnWindowFocus: "always" });
   const [previewList, setPreviewList] = useState<Carousel[]>(() => [demoCarousel()]);
   const previewFiles = useRef(new Map<string, Blob>());
   const ledger = ledgerOf(client);

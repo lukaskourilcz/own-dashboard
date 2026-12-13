@@ -254,6 +254,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [tab, setTab] = useState<Tab>("text");
   const [saveState, setSaveState] = useState<SaveState>(draft ? "dirty" : "saved");
+  /** The server's version these edits stand on, for the render; `base` below is the same value for the saves. */
+  const [baseVersion, setBaseVersion] = useState(draft?.base ?? carousel.updatedAt);
   const [said, setSaid] = useState<Said | null>(null);
   const [formatNotice, setFormatNotice] = useState(false);
   const [gridCrop, setGridCrop] = useState(false);
@@ -336,6 +338,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
         } while (again.current && !sameSnapshot(latest.current, saved));
         // An edit made while the save was on its way is not saved yet: the status says so and the timer saves it.
         const done = sameSnapshot(latest.current, saved);
+        setBaseVersion(base.current);
         settle(done ? "saved" : "dirty");
         if (!done && !timer.current) arm();
         return done;
@@ -363,9 +366,18 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   useEffect(() => {
     if (draft) arm();
   }, [draft, arm]);
+  // The list is read again when the window is used again. A version newer than the one this editor stands on was
+  // written elsewhere: with nothing unsaved here the editor opens it, otherwise the owner says which one stays.
+  const newerElsewhere = saveState !== "saving" && Date.parse(carousel.updatedAt) > Date.parse(baseVersion);
+  const shownState: SaveState = newerElsewhere && saveState !== "saved" ? "conflict" : saveState;
+  useEffect(() => {
+    if (!newerElsewhere || saveState !== "saved") return;
+    abandoned.current = true;
+    onReload();
+  }, [newerElsewhere, saveState, onReload]);
 
   // Unsaved edits are saved when the editor closes or the page is hidden, and the page warns before it is left with them.
-  const pending = saveState !== "saved";
+  const pending = shownState !== "saved";
   const discardRef = useRef(discardUploads);
   useEffect(() => {
     flushRef.current = flush;
@@ -762,7 +774,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     if (row && open) row.scrollLeft += scrollShift(row.getBoundingClientRect(), open.getBoundingClientRect());
   }, [tab, fieldId]);
 
-  const status = saveState === "saving" ? e.saving : saveState === "dirty" ? e.unsaved : saveState === "failed" ? e.saveFailed : saveState === "conflict" ? e.saveConflict : e.saved;
+  const status = shownState === "saving" ? e.saving : shownState === "dirty" ? e.unsaved : shownState === "failed" ? e.saveFailed : shownState === "conflict" ? e.saveConflict : e.saved;
 
   /** Back saves what is left first. When that does not work the owner is asked, because the edits then live in this page only. */
   const leave = async () => {
@@ -817,13 +829,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
           className="h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-border focus-visible:border-border max-md:text-base sm:max-w-sm md:h-8"
         />
         {/* Autosave runs all the time, so its status is shown but not read out; only a save that failed is announced. */}
-        {saveState === "failed" || saveState === "conflict" ? (
+        {shownState === "failed" || shownState === "conflict" ? (
           <span role="alert" className="mr-auto text-xs text-destructive max-sm:order-last max-sm:basis-full">{status}</span>
         ) : (
           <span role="status" aria-live="off" className="mr-auto text-xs text-foreground-muted max-sm:order-last max-sm:basis-full">{status}</span>
         )}
-        {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => { void flush(); setFocusRequest({ where: "thumb", id: slide.id }); }}>{e.retrySave}</Button>}
-        {saveState === "conflict" && (
+        {shownState === "failed" && <Button variant="outline" size="sm" onClick={() => { void flush(); setFocusRequest({ where: "thumb", id: slide.id }); }}>{e.retrySave}</Button>}
+        {shownState === "conflict" && (
           <>
             <Button variant="outline" size="sm" onClick={() => { keepMine(); setFocusRequest({ where: "thumb", id: slide.id }); }}>{e.keepMine}</Button>
             <Button variant="outline" size="sm" onClick={() => void loadOther()}>{e.loadOther}</Button>
