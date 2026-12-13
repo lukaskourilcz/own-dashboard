@@ -1,7 +1,7 @@
 import { bondAfter } from "./czech";
 import { marksOpenAt, wrapOpenMarks, type InlineMark } from "./inline";
 import { BODY_SIZE_MIN, DEFAULT_TEXT_STYLE, MAX_SLIDES, type TextStyle } from "./model";
-import { bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, type MeasureFor } from "./layout";
+import { BODY, bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, type MeasureFor } from "./layout";
 import { SLIDE_BREAK } from "./normalize";
 
 /**
@@ -133,7 +133,15 @@ export type Pagination = { bodies: string[]; size: number; truncated: boolean };
 const PARAGRAPH_BREAK_COST = 4;
 const QUOTE_BREAK_COST = 8;
 
-type Options = { size: number; measureFor: MeasureFor; maxSlides?: number; height?: number; style?: TextStyle };
+type Options = {
+  size: number;
+  measureFor: MeasureFor;
+  maxSlides?: number;
+  height?: number;
+  style?: TextStyle;
+  /** False sets every candidate slide whole and tries every size. Slow; for the test that proves both ways agree. */
+  cache?: boolean;
+};
 
 /** How tall a body made of these units is, and the tallest a slide may be. */
 type Room = { heightOf: (units: Unit[], next?: Unit) => number; limit: number };
@@ -263,24 +271,72 @@ function groups(paragraphs: string[]): string[][] {
   return out.filter((group) => group.length);
 }
 
-function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, height: number, style: TextStyle): string[] {
-  return groups(paragraphs).flatMap((group) => paginateGroup(group, size, measureFor, height, style));
+/** Counts the lines of one set paragraph, remembering every text it has seen. */
+type LineCount = (text: string) => number;
+
+/**
+ * How a story is being set: the size, the look and the height a slide may take. With `linesOf`, paragraphs are set
+ * one at a time and remembered; without it every candidate slide is set whole, which is slow and kept for the test
+ * that compares the two.
+ */
+type Setting = { size: number; measureFor: MeasureFor; height: number; style: TextStyle; linesOf: LineCount | null };
+
+/** What the split needs to know about a candidate slide: its height and the lines of its first and last paragraph. */
+type Measured = { height: number; top: number; bottom: number };
+
+/**
+ * Measures the body made of these units. The text measured is the text drawn: a mark still open where the slide
+ * ends is closed there. A body is as tall as its paragraphs' lines plus the gaps between them, so the paragraphs
+ * are set one by one: adding a sentence to a slide sets only the paragraph it lands in, and a whole paragraph is
+ * set once however many candidate slides hold it.
+ */
+function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measured {
+  const { size, style, linesOf } = setting;
+  if (!linesOf) {
+    const set = setBody(bodyOf(list, next), size, setting.measureFor, style);
+    const filled = set.paragraphs.filter((lines) => lines.length);
+    return { height: bodyHeight(set, size, style.lineHeight), top: filled[0]?.length ?? 0, bottom: filled[filled.length - 1]?.length ?? 0 };
+  }
+  let lines = 0;
+  let paragraphs = 0;
+  let top = 0;
+  let bottom = 0;
+  for (let from = 0; from < list.length; ) {
+    let to = from + 1;
+    while (to < list.length && !list[to].startsParagraph) to += 1;
+    const count = linesOf(bodyOf(list.slice(from, to), to < list.length ? list[to] : next));
+    if (count) {
+      paragraphs += 1;
+      if (!lines) top = count;
+      bottom = count;
+    }
+    lines += count;
+    from = to;
+  }
+  // The same sum as `bodyHeight`, so both ways of measuring give the same number to the last bit.
+  return { height: lines * size * style.lineHeight + Math.max(0, paragraphs - 1) * size * BODY.paragraphGap, top, bottom };
 }
 
-function paginateGroup(paragraphs: string[], size: number, measureFor: MeasureFor, height: number, style: TextStyle): string[] {
-  // The text measured is the text drawn: a mark still open where the slide ends is closed there.
-  const heightOf = (units: Unit[], next?: Unit) => bodyHeight(setBody(bodyOf(units, next), size, measureFor, style), size, style.lineHeight);
-  const room: Room = { heightOf, limit: height };
-  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (heightOf([unit], all[index + 1]) <= height ? [unit] : splitTallUnit(unit, all[index + 1], room)));
+function paginateAt(paragraphs: string[], setting: Setting): string[] {
+  return groups(paragraphs).flatMap((group) => paginateGroup(group, setting));
+}
+
+function paginateGroup(paragraphs: string[], setting: Setting): string[] {
+  const { height } = setting;
+  const room: Room = { heightOf: (list, next) => measure(list, next, setting).height, limit: height };
+  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (room.heightOf([unit], all[index + 1]) <= height ? [unit] : splitTallUnit(unit, all[index + 1], room)));
   const n = units.length;
   if (!n) return [];
+  // Each candidate slide (units start to end) is measured once.
+  const rows: Measured[][] = [];
+  const measured = (start: number, end: number) => ((rows[start] ??= [])[end - start - 1] ??= measure(units.slice(start, end), units[end], setting));
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
   const from = new Array<number>(n + 1).fill(-1);
   best[0] = 0;
   for (let start = 0; start < n; start += 1) {
     if (!Number.isFinite(best[start])) continue;
     for (let end = start + 1; end <= n; end += 1) {
-      const used = heightOf(units.slice(start, end), units[end]);
+      const used = measured(start, end).height;
       if (used > height && end - start > 1) break;
       const fill = Math.min(1, used / height);
       const last = end === n;
@@ -301,18 +357,47 @@ function paginateGroup(paragraphs: string[], size: number, measureFor: MeasureFo
 /**
  * Bodies for the text slides of a deck. When the story needs more slides than a carousel can hold, the size
  * shrinks a step at a time; at the smallest size the rest is cut off and `truncated` is set.
+ *
+ * A size at which the story's lines alone would fill more slides than allowed is not tried: setting the story once
+ * tells that, and a full split costs a hundred times more.
  */
 export function paginateStory(paragraphs: string[], options: Options): Pagination {
   const maxSlides = options.maxSlides ?? MAX_SLIDES - 1;
   const height = options.height ?? CONTENT_MAX;
   const style = options.style ?? DEFAULT_TEXT_STYLE;
   const measureFor = memoMeasureFor(options.measureFor);
+  const cached = options.cache ?? true;
+  const counters = new Map<number, LineCount>();
+  const linesAt = (size: number): LineCount => {
+    let counter = counters.get(size);
+    if (!counter) {
+      const seen = new Map<string, number>();
+      counter = (text) => {
+        let lines = seen.get(text);
+        if (lines === undefined) {
+          lines = setBody(text, size, measureFor, style).lines;
+          seen.set(text, lines);
+        }
+        return lines;
+      };
+      counters.set(size, counter);
+    }
+    return counter;
+  };
+  const story = paragraphs.filter((paragraph) => paragraph !== SLIDE_BREAK);
+  const tooLong = (size: number) => {
+    const lines = story.reduce((sum, paragraph) => sum + linesAt(size)(paragraph), 0);
+    return (lines * size * style.lineHeight) / height > maxSlides;
+  };
+  const split = (size: number) => paginateAt(paragraphs, { size, measureFor, height, style, linesOf: cached ? linesAt(size) : null });
+  let smallest: string[] | null = null;
   for (let size = options.size; size >= BODY_SIZE_MIN; size -= 2) {
-    const bodies = paginateAt(paragraphs, size, measureFor, height, style);
+    if (cached && tooLong(size)) continue;
+    const bodies = split(size);
     if (bodies.length <= maxSlides) return { bodies, size, truncated: false };
+    if (size === BODY_SIZE_MIN) smallest = bodies;
   }
-  const bodies = paginateAt(paragraphs, BODY_SIZE_MIN, measureFor, height, style);
-  return { bodies: bodies.slice(0, maxSlides), size: BODY_SIZE_MIN, truncated: true };
+  return { bodies: (smallest ?? split(BODY_SIZE_MIN)).slice(0, maxSlides), size: BODY_SIZE_MIN, truncated: true };
 }
 
 /**

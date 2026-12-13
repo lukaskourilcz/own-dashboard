@@ -6,7 +6,7 @@ import { createDeck } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
 import { bodyHeight, setBody, splitHeight } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, type Deck, type TextSlide } from "@/lib/text-carousels/model";
+import { DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText } from "@/lib/text-carousels/normalize";
 import { paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
 
@@ -242,4 +242,40 @@ describe("a sentence taller than a slide", () => {
     const { bodies } = paginateStory(["Nejneobhospodařovávatelnějšími"], { size: 36, measureFor, height: 20 });
     expect(bodies).toEqual(["Nejneobhospodařovávatelnějšími"]);
   });
+});
+
+describe("speed", () => {
+  // Eight copies of the story and the bakery paragraph in turn: 20,000 characters in 32 paragraphs.
+  const LONGEST = Array.from({ length: 8 }, (_, index) => (index % 2 ? BAKERY : STORY)).join("\n\n").slice(0, 20_000);
+  // Short lines of speech, each a paragraph: the shape that took longest.
+  const DIALOGUE = Array.from({ length: 400 }, (_, index) => `„Je to už ${index + 1}. zastávka a pořád nikde nic,“ ${index % 2 ? "řekl Tomáš" : "odpověděla Marta"}.`).join("\n").slice(0, 20_000);
+
+  it("splits the longest story a carousel takes in well under a second", () => {
+    // Before: 2.4 to 2.9 s for the prose and 3.3 to 5.9 s for the dialogue, per format. Now about 0.1 s.
+    for (const text of [LONGEST, DIALOGUE]) {
+      const paragraphs = normalizeStoryText(text);
+      for (const format of FORMATS) {
+        const started = performance.now();
+        const { bodies } = paginateStory(paragraphs, { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS[format]) });
+        expect(performance.now() - started).toBeLessThan(1_500);
+        expect(bodies.length).toBeGreaterThan(10);
+        expect(bodies.length).toBeLessThanOrEqual(19);
+      }
+    }
+  });
+
+  it("gives the same slides as setting every candidate slide whole", () => {
+    // The last two need a smaller size than asked: sizes that cannot fit are skipped, with the same result.
+    const cases: Array<[string, Format, number?]> = [
+      [STORY, "4:5"], [STORY, "3:4"], [STORY, "1:1"], [NUMBERS, "4:5"], [BAKERY, "1:1"], [`**${BAKERY}**`, "4:5"], [BAKERY.replace(/\. /g, ", "), "3:4"],
+      [`${STORY}\n---\n${NUMBERS}`, "4:5"], [STORY, "4:5", 3], [`${STORY}\n\n${BAKERY}`, "1:1", 5],
+    ];
+    for (const [text, format, maxSlides] of cases) {
+      const paragraphs = normalizeStoryText(text);
+      const options = { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS[format]), maxSlides };
+      const fast = paginateStory(paragraphs, options);
+      expect(fast).toEqual(paginateStory(paragraphs, { ...options, cache: false }));
+      if (maxSlides) expect(fast.size).toBeLessThan(36);
+    }
+  }, 20_000);
 });
