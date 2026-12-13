@@ -82,7 +82,7 @@ function StylePreview({ slide, deck, renderer, style, active, disabled, describe
       className={cn("flex min-w-0 flex-col gap-1 rounded-md border-2 p-0.5 text-left focus-ring disabled:cursor-not-allowed disabled:opacity-50", active ? "border-primary" : "border-border hover:border-border-strong")}
     >
       <CarouselCanvas layout={layout} renderer={renderer} label="" format={deck.format} decorative tier="thumb" />
-      <span className="px-0.5 pb-0.5 text-[11px] leading-tight text-foreground [overflow-wrap:anywhere]">{t.closing.styles[style]}</span>
+      <span className="hyphens-auto break-words px-0.5 pb-0.5 text-[11px] leading-tight text-foreground">{t.closing.styles[style]}</span>
     </button>
   );
 }
@@ -360,7 +360,7 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
             </div>
           );
         })}
-        <p aria-live="polite" className="min-h-4 text-xs text-foreground-muted">{coverNote}</p>
+        <p aria-live="polite" className="text-xs text-foreground-muted">{coverNote}</p>
       </fieldset>
 
       <div className="space-y-1">
@@ -439,7 +439,7 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
         <p className="text-xs text-foreground-muted">{background.kind === "generated" ? c.backgroundHelp : c.kindHelp[background.kind]}</p>
         {background.kind === "generated" && (
           <>
-            <div role="group" aria-label={c.kinds.generated} className="grid grid-cols-5 gap-1.5">
+            <div role="group" aria-label={c.kinds.generated} className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
               {BACKGROUND_STYLES.map((style) => (
                 <StylePreview
                   key={style}
