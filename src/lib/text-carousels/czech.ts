@@ -265,8 +265,12 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
     return "free";
   }
 
-  // 2 mil. Kč, 5 tis. km. A one-letter sign is left out: after "mil." an A or an s is more often the next word.
-  if (/^(?:tis|mil|mld|bil)\.$/u.test(first) && UNITS.has(nextNoStop) && !/^\p{L}$/u.test(nextNoStop)) return "tie";
+  // 2 mil. Kč, 5 tis. km, also where the unit ends the sentence (2 mil. Kč.) or says what the sum is for
+  // (2 mil. Kč/rok). A one-letter sign is left out: after "mil." an A or an s is more often the next word.
+  if (/^(?:tis|mil|mld|bil)\.$/u.test(first)) {
+    const unit = UNITS.has(nextNoStop) ? nextNoStop : nextCore.split("/")[0];
+    if (UNITS.has(unit) && !/^\p{L}$/u.test(unit)) return "tie";
+  }
 
   // 2 h 40 min: a unit between two numbers holds the second one.
   if (UNITS.has(first) && /^\d/u.test(nextBare)) {

@@ -19,7 +19,7 @@ const SIZES = [28, 30, 32, 34, 36, 38, 40, 42, 44];
 const WHOLE = [
   "13. 12.", "100 Kč", "20 %", "80 Kč", "5 km", "12 min", "č. 7", "J. Novák", "MUDr. Eva", "s. r. o.", "tj. stejná", "např. bundu", "−5 °C",
   "1 020 m n. m.", "1 500 Kč", "30. 11.", "2 350,50 Kč", "§ 5", "odst. 2", "tel. 123 456 789", "12,5 km", "640 m", "s. 15", "1 : 50 000", "3 × 200 Kč", "p. Dvořák",
-  "5–10 km", "100–150 Kč", "2 mil. Kč", "299 Kč/měsíc", "100,- Kč", "20–30 %",
+  "5–10 km", "100–150 Kč", "2 mil. Kč", "299 Kč/měsíc", "100,- Kč", "20–30 %", "3 tis. EUR", "1,2 mil. Kč/rok", "4 mil. Kč",
 ];
 
 /** Sentences with a range, a sum in millions, a price per unit and a sum written with a dash, behind several openings. */
@@ -29,6 +29,11 @@ const SUMS = [
   "Oprava střechy nádraží nakonec stála přes 2 mil. Kč a trvala rok.",
   "Permanentka na lanovku nás loni stála 299 Kč/měsíc a vyplatila se.",
   "Polévka byla letos o něco dražší, za 100,- Kč, a sleva pro děti dělala 20–30 % ceny.",
+  // The unit ends the sentence, closes a quotation or says what the sum is for.
+  "Oprava střechy starého nádraží nakonec stála přes 2 mil. Kč. Trvala celý rok a nikdo si nestěžoval.",
+  "Nový most přes řeku pod nádražím postavili podle starosty za 3 tis. EUR.",
+  "Provoz horské chaty stojí obec každý rok kolem 1,2 mil. Kč/rok a hosté platí jen část.",
+  "Hospodský jen pokrčil rameny: „Ta nová lanovka nás stála 4 mil. Kč.“ A pak se dlouho díval z okna.",
 ];
 const OPENINGS = ["", "Bylo ticho. ", "Vyšli jsme brzy. ", "Ráno bylo chladno. ", "Nikdo nic neříkal. "];
 

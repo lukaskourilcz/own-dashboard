@@ -72,6 +72,11 @@ describe("Czech bonds between words", () => {
     expect(bondAfter("2", "mil.")).toBe("tie");
     expect(bondAfter("mil.", "Kč", { previous: "2" })).toBe("tie");
     expect(bondAfter("tis.", "km,")).toBe("tie");
+    // The unit may end the sentence, close a quotation or say what the sum is for.
+    expect(bondAfter("mil.", "Kč.", { previous: "2" })).toBe("tie");
+    expect(bondAfter("mil.", "Kč.“", { previous: "4" })).toBe("tie");
+    expect(bondAfter("tis.", "EUR.", { previous: "3" })).toBe("tie");
+    expect(bondAfter("mil.", "Kč/rok", { previous: "1,2" })).toBe("tie");
     expect(bondAfter("299", "Kč/měsíc")).toBe("tie");
     expect(bondAfter("7", "l/100")).toBe("tie");
     // A range counts like one number: it holds what it counts, and holds it less when it ends in a year.
@@ -80,6 +85,8 @@ describe("Czech bonds between words", () => {
     // After mil. a one-letter sign is more often the next word: 2 mil. A pak, 2 mil. s tím.
     expect(bondAfter("mil.", "A")).toBe("free");
     expect(bondAfter("mil.", "s")).toBe("free");
+    expect(bondAfter("mil.", "A.")).toBe("free");
+    expect(bondAfter("mil.", "lidí.")).toBe("free");
     // A name with a number and a range that ends a sentence hold nothing.
     expect(bondAfter("COVID-19", "byl")).toBe("free");
     expect(bondAfter("5–10.", "Pak")).toBe("free");
