@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { findInDeck, replaceInDeck } from "@/lib/text-carousels/deck";
 import type { Deck } from "@/lib/text-carousels/model";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 type Strings = (typeof textCarousels)["en"];
 
@@ -25,6 +26,11 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
 }) {
   const f = t.find;
   const id = useId();
+  // Focus goes back to what opened the dialog, unless a jump to a slide has taken it in the meantime.
+  const returnFocus = useReturnFocus(open);
+  const returnFocusIfLost = (event: Event) => {
+    if (!document.activeElement || document.activeElement === document.body) returnFocus(event);
+  };
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
   const [matchCase, setMatchCase] = useState(false);
@@ -36,20 +42,13 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
 
   return (
     <Dialog open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) setDone(null); }}>
-      <DialogContent className="max-w-lg" data-testid="carousel-find-dialog">
+      <DialogContent className="max-w-lg" data-testid="carousel-find-dialog" onCloseAutoFocus={returnFocusIfLost}>
         <DialogHeader>
           <DialogTitle>{f.title}</DialogTitle>
           <DialogDescription className="sr-only">{f.title}</DialogDescription>
         </DialogHeader>
-        <form
-          className="space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!total) return;
-            onReplace((value) => replaceInDeck(value, query, replacement, matchCase, scope), total);
-            setDone(total);
-          }}
-        >
+        {/* Enter in a field only searches, which typing already did: replacing every match takes a press of its button. */}
+        <form className="space-y-3" onSubmit={(event) => event.preventDefault()}>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor={`${id}-query`}>{f.query}</Label>
@@ -79,7 +78,7 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
                 <ul className="max-h-40 space-y-0.5 overflow-y-auto text-sm">
                   {matches.map((match) => (
                     <li key={`${match.slideId}-${match.field}`}>
-                      <button type="button" className="text-left text-foreground underline-offset-4 hover:underline focus-ring" onClick={() => onJump(match.slideId)}>
+                      <button type="button" className="min-h-6 text-left text-foreground underline-offset-4 hover:underline focus-ring" onClick={() => onJump(match.slideId)}>
                         {f.where(deck.slides.findIndex((slide) => slide.id === match.slideId) + 1, f.fields[match.field], match.count)}
                       </button>
                     </li>
@@ -90,7 +89,16 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{f.close}</Button>
-            <Button type="submit" disabled={!total}>{f.replaceAll}</Button>
+            <Button
+              type="button"
+              disabled={!total}
+              onClick={() => {
+                onReplace((value) => replaceInDeck(value, query, replacement, matchCase, scope), total);
+                setDone(total);
+              }}
+            >
+              {f.replaceAll}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
