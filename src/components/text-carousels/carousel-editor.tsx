@@ -103,7 +103,7 @@ import { ProofDialog } from "./proof-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { issuesBySlide, slideIssues, warningText } from "./slide-issues";
 import { slideLabel, slidePositions, SlideStrip, type StripView } from "./slide-strip";
-import { Choice, CoverStyleControls, Legend, SwitchField, TextStyleControls } from "./style-controls";
+import { Choice, CoverBandOpacity, CoverStyleControls, Legend, SwitchField, TextStyleControls } from "./style-controls";
 import { useDeckHistory } from "./use-deck-history";
 import type { CarouselStore } from "./use-carousel-store";
 import type { StudioRenderer } from "./use-studio-renderer";
@@ -467,7 +467,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   const changeDeckStyle = (next: Partial<DeckStyle>, key: string) => change((current) => ({ ...current, style: { ...current.style, ...next } }), `deck:${key}`);
   const changeCover = (next: Partial<CoverStyle>, key: string) => change((current) => {
     const cover = current.slides.find((item) => item.id === slide.id);
-    return cover?.kind === "cover" ? updateSlide(current, slide.id, { style: { ...cover.style, ...next } } as Partial<CoverSlide>) : current;
+    if (cover?.kind !== "cover") return current;
+    // A value of undefined clears the cover's own choice, so the cover follows the carousel there again. A cover
+    // with nothing of its own left keeps no style.
+    const style = Object.fromEntries(Object.entries({ ...cover.style, ...next }).filter(([, value]) => value !== undefined)) as Partial<CoverStyle>;
+    return updateSlide(current, slide.id, { style: Object.keys(style).length ? style : undefined } as Partial<CoverSlide>);
   }, `cover:${slide.id}:${key}`);
 
   /** Applies an edit that makes a new slide and shows that slide; the edit is computed once, so its new id is known. */
@@ -1007,6 +1011,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                         <Label htmlFor={`${fieldId}-subtitle`}>{e.subtitleLabel}</Label>
                         <Input id={`${fieldId}-subtitle`} value={coverSlide.subtitle} maxLength={80} className={PHONE_TEXT} onChange={(event) => changeSlide({ subtitle: event.target.value }, "subtitle")} />
                       </div>
+                      <CoverBandOpacity slide={coverSlide} look={coverStyle(deck, coverSlide)} carousel={deck.style.bandOpacity} onStyle={changeCover} t={t} />
                     </>
                   ) : textSlide ? (
                     <>
