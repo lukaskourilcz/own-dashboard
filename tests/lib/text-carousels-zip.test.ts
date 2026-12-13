@@ -28,6 +28,18 @@ describe("zipStore", () => {
     }
   });
 
+  it("dates the files with the moment given, so unpacked pictures sort by when they were made", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "carousel-zip-"));
+    try {
+      const archive = path.join(dir, "slides.zip");
+      writeFileSync(archive, zipStore(files, new Date(2026, 11, 13, 18, 30, 44)));
+      const listing = execFileSync("unzip", ["-l", archive], { encoding: "utf8" });
+      expect(listing.match(/12-13-2026 18:30/g)).toHaveLength(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a name that is not ASCII", () => {
     expect(() => zipStore([{ name: "příběh.png", data: new Uint8Array(1) }])).toThrow();
   });

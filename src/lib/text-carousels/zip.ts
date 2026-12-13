@@ -21,11 +21,14 @@ export function crc32(bytes: Uint8Array): number {
 
 export type ZipEntry = { name: string; data: Uint8Array };
 
-/** DOS date and time of 1 January 2026, 00:00; slide files carry no meaningful time. */
-const DOS_TIME = 0;
-const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
-
-export function zipStore(entries: ZipEntry[]): Uint8Array {
+/**
+ * An archive of the entries, stored without compression. Every file carries `dated` as its date, the moment of the
+ * download by default, so unpacked pictures sort by when they were made, as a single downloaded picture does.
+ */
+export function zipStore(entries: ZipEntry[], dated: Date = new Date()): Uint8Array {
+  // The DOS format a ZIP keeps: two-second steps, years counted from 1980.
+  const dosTime = (dated.getHours() << 11) | (dated.getMinutes() << 5) | (dated.getSeconds() >> 1);
+  const dosDate = (Math.max(0, dated.getFullYear() - 1980) << 9) | ((dated.getMonth() + 1) << 5) | dated.getDate();
   const encoder = new TextEncoder();
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
@@ -41,8 +44,8 @@ export function zipStore(entries: ZipEntry[]): Uint8Array {
     lv.setUint16(4, 20, true);
     lv.setUint16(6, 0, true);
     lv.setUint16(8, 0, true);
-    lv.setUint16(10, DOS_TIME, true);
-    lv.setUint16(12, DOS_DATE, true);
+    lv.setUint16(10, dosTime, true);
+    lv.setUint16(12, dosDate, true);
     lv.setUint32(14, crc, true);
     lv.setUint32(18, size, true);
     lv.setUint32(22, size, true);
@@ -56,8 +59,8 @@ export function zipStore(entries: ZipEntry[]): Uint8Array {
     cv.setUint16(6, 20, true);
     cv.setUint16(8, 0, true);
     cv.setUint16(10, 0, true);
-    cv.setUint16(12, DOS_TIME, true);
-    cv.setUint16(14, DOS_DATE, true);
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
     cv.setUint32(16, crc, true);
     cv.setUint32(20, size, true);
     cv.setUint32(24, size, true);
