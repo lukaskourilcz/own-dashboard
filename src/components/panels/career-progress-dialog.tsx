@@ -132,14 +132,14 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
     <DialogTitle>{d.progressTitle}</DialogTitle>
     <DialogDescription className="text-sm break-words">{[app.company, app.title].filter(Boolean).join(" · ")}</DialogDescription>
     <form className="mt-3 space-y-4" onSubmit={event => {event.preventDefault();save.mutate();}}>
-      <div className="space-y-1.5"><Label>{cs ? "Stav přihlášky" : "Application status"}</Label><SimpleSelect value={status} onValueChange={value=>setStatus(value as JobApplication["status"])} aria-label={cs ? "Stav přihlášky" : "Application status"} className="text-base md:text-[13px]" options={[
+      <div className="space-y-1.5"><Label>{d.stage}</Label><SimpleSelect value={status} onValueChange={value=>setStatus(value as JobApplication["status"])} aria-label={d.stage} className="text-base md:text-[13px]" options={[
         {value:"applied",label:cs?"Odesláno":"Applied"},{value:"interviewing",label:cs?"Pohovory":"Interviewing"},
         {value:"offer",label:cs?"Nabídka":"Offer"},{value:"rejected",label:cs?"Zamítnuto":"Rejected"},{value:"withdrawn",label:cs?"Staženo":"Withdrawn"},
       ]}/></div>
       <div className="space-y-1.5"><Label>{cs ? "První skutečná odpověď" : "First substantive response"}</Label><SimpleSelect value={response} onValueChange={setResponse} aria-label={cs ? "První skutečná odpověď" : "First substantive response"} className="text-base md:text-[13px]" options={[
         {value:"none",label:cs?"Bez odpovědi":"No response"},{value:"positive",label:cs?"Zájem / pozvání":"Interest / invitation"},
         {value:"negative",label:cs?"Zamítnutí":"Rejection"},{value:"neutral",label:cs?"Dotaz / jiná odpověď":"Question / other response"},
-      ]}/><p className="text-sm text-foreground-muted">{cs?"Automatické potvrzení přijetí CV sem nepočítejte.":"Do not count an automated acknowledgement of your CV."}</p></div>
+      ]}/><p className="text-sm text-foreground-muted">{cs?"Automatické potvrzení přijetí CV sem nepočítej.":"Do not count an automated acknowledgement of your CV."}</p></div>
       {response !== "none" && <div className="space-y-1.5"><Label htmlFor="response-date">{cs?"Datum první odpovědi":"First response date"}</Label><Input id="response-date" type="date" min={app.applied_on} max={today} required value={date} onChange={event=>setDate(event.target.value)} className="text-base md:text-[13px]"/></div>}
       <div className="space-y-1.5"><Label htmlFor="follow-up-date">{cs?"Kdy se připomenout":"Follow-up date"}</Label><Input id="follow-up-date" type="date" value={followUp} onChange={event=>setFollowUp(event.target.value)} className="text-base md:text-[13px]"/></div>
       <fieldset className="space-y-1.5"><legend className="text-sm font-medium">{t.jobs.contactLabel}</legend>
@@ -150,7 +150,7 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
       </fieldset>
       <div className="space-y-1.5"><Label htmlFor="progress-notes">{cs?"Poznámky a další krok":"Notes and next step"}</Label><Textarea id="progress-notes" value={notes} onChange={event=>setNotes(event.target.value)} rows={4} className="text-base md:text-sm"/></div>
       {contactFailed && <p role="alert" className="text-sm text-destructive">{t.jobs.contactSaveFailed}</p>}
-      {save.isError && <p role="alert" className="text-sm text-destructive">{cs?"Změny se nepodařilo uložit. Zkontrolujte data a zkuste to znovu.":"Could not save changes. Check the dates and try again."}</p>}
+      {save.isError && <p role="alert" className="text-sm text-destructive">{cs?"Změny se nepodařilo uložit. Zkontroluj data a zkus to znovu.":"Could not save changes. Check the dates and try again."}</p>}
       <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose} disabled={busy}>{cs?"Zrušit":"Cancel"}</Button><Button disabled={busy}>{save.isPending?(cs?"Ukládám…":"Saving…"):(cs?"Uložit":"Save")}</Button></div>
     </form>
     <section aria-labelledby="progress-history" className="mt-5 border-t border-border pt-4">

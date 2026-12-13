@@ -336,7 +336,7 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     saving: "Ukládání…",
     signInFirst: "Nejprve se přihlaste.",
     couldNotSave: "Nepodařilo se uložit. Zkuste to znovu.",
-    couldNotDelete: "Nepodařilo se smazat. Zkuste to znovu.",
+    couldNotDelete: "Nepodařilo se smazat. Zkus to znovu.",
     cancel: "Zrušit",
     save: "Uložit",
     statusLabel: "Stav",
