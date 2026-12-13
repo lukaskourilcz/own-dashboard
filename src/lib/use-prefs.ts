@@ -400,9 +400,9 @@ export function useTasksPerCategory(): {
 }
 
 // ---------------------------------------------------------------------------
-// CV links — the user's Google-Docs CV URLs (Czech + English), surfaced as
-// buttons on the Career page and edited in Settings. Device-local strings;
-// empty = not set (the button is hidden).
+// CV links: the Google Docs CV links (Czech and English) Settings used to
+// edit, still synced with user_preferences. The CV section offers one that no
+// CV version uses yet as a version to add. Empty means not set.
 // ---------------------------------------------------------------------------
 
 /** A minimal localStorage-backed string preference following the same
