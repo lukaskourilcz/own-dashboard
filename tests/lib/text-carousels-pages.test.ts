@@ -611,6 +611,38 @@ describe("a story too long for the smallest text", () => {
     expect(cut.rest[0].slice(2, -2)).not.toContain("**");
   });
 
+  it("keeps the text size when the story has more forced parts than a carousel has slides", () => {
+    // Twenty parts never fit nineteen slides, whatever the size, and the text was shrunk to 22 px for nothing.
+    const parts = Array.from({ length: 20 }, (_, index) => `Část ${index + 1} je krátká a vejde se na jeden snímek.`);
+    const made = createDeck({ text: parts.join("\n\n---\n\n"), title: "Noční vlak", subtitle: "", size: 36 }, measureFor);
+    expect(made).toMatchObject({ truncated: true, rest: [parts[19]] });
+    expect(textSlides(made.deck).map((slide) => slide.body)).toEqual(parts.slice(0, 19));
+    expect(made.deck.bodySize).toBe(36);
+    // Twenty headings and a thread of twenty parts come out the same way.
+    const chapters = Array.from({ length: 20 }, (_, index) => `## Kapitola ${index + 1}\n\nText kapitoly ${index + 1} je krátký.`).join("\n\n");
+    expect(createDeck({ text: chapters, title: "Noční vlak", subtitle: "", size: 36 }, measureFor)).toMatchObject({ deck: { bodySize: 36 }, truncated: true, rest: ["**Kapitola 20**", "Text kapitoly 20 je krátký."] });
+    const thread = Array.from({ length: 20 }, (_, index) => `${index + 1}/ Část ${index + 1} vlákna je krátká.`).join("\n\n");
+    expect(createDeck({ text: thread, title: "Noční vlak", subtitle: "", size: 36 }, measureFor)).toMatchObject({ deck: { bodySize: 36 }, truncated: true, rest: ["Část 20 vlákna je krátká."] });
+  });
+
+  it("shrinks the text of such a story only as far as that keeps more of it", () => {
+    // The third part is 920 px tall at 36 px, more than the 680 px of a slide. At 36 px it takes two slides and
+    // part 19 is cut off with part 20. At 30 px it takes one, and only part 20 goes: as much as stayed at 22 px.
+    const parts = Array.from({ length: 20 }, (_, index) => `Část ${index + 1} je krátká a vejde se na jeden snímek.`);
+    parts[2] = BAKERY_SENTENCES.slice(0, 8).join(" ");
+    expect(heightOfBody(parts[2], 36)).toBeGreaterThan(splitHeight(FORMAT_HEIGHTS["4:5"]));
+    const text = parts.join("\n\n---\n\n");
+    const made = createDeck({ text, title: "Noční vlak", subtitle: "", size: 36 }, measureFor);
+    expect(made).toMatchObject({ deck: { bodySize: 30 }, truncated: true, rest: [parts[19]] });
+    expect(textSlides(made.deck).map((slide) => slide.body)).toEqual(parts.slice(0, 19));
+    // The slides are not filled further than they need to be either.
+    expect(Math.max(...textSlides(made.deck).map((slide) => heightOfBody(slide.body, 30)))).toBeLessThanOrEqual(splitHeight(FORMAT_HEIGHTS["4:5"]));
+    const paragraphs = normalizeStoryText(text);
+    const height = splitHeight(FORMAT_HEIGHTS["4:5"]);
+    expect(paginateStory(paragraphs, { measureFor, height, size: 36, minSize: 36 }).rest).toEqual([parts[18], SLIDE_BREAK, parts[19]]);
+    expect(paginateStory(paragraphs, { measureFor, height, maxHeight: contentMax(FORMAT_HEIGHTS["4:5"]), size: 22 }).rest).toEqual([parts[19]]);
+  });
+
   it("never plans a body longer than a slide may hold", () => {
     // At 22 px a slide filled to the top would take about 2,500 characters. A body holds 2,000.
     const most = contentMax(FORMAT_HEIGHTS["4:5"]);

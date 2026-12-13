@@ -166,7 +166,8 @@ describe("New carousel dialog", () => {
     await wait(500);
     const rest = createDeck({ text: CUT_STORY, title: "", subtitle: "", photo: null, format: "4:5", size: 36 }, metricsMeasureFor).rest.join("\n\n");
     expect(rest.length).toBeGreaterThan(0);
-    expect(status().textContent).toBe(t.previewStatus(19, 22));
+    // Smaller text would not bring 25 forced slides under 19, so the text keeps the size asked for.
+    expect(status().textContent).toBe(t.previewStatus(19, 36));
     expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.previewTruncated(rest.length));
     expect(dialog().textContent).not.toContain(t.shrunk(22, 36));
 
@@ -563,7 +564,7 @@ describe("New carousel dialog: number of slides", () => {
     await type(count(), "5");
     await wait(500);
     const rest = createDeck({ text: CUT_STORY, title: "", subtitle: "", photo: null, format: "4:5", size: 36 }, metricsMeasureFor).rest.join("\n\n");
-    expect(status().textContent).toBe(t.previewStatus(19, 22));
+    expect(status().textContent).toBe(t.previewStatus(19, 36));
     expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.previewTruncated(rest.length));
     // The alert about the cut says it all: no second line about the number.
     expect(dialog().textContent).not.toContain(t.countMore(5, 19));

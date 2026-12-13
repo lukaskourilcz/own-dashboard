@@ -721,8 +721,25 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
   /** How tall a slide may get at a step of the way from `height` to `maxHeight`. */
   const tallAt = (step: number) => Math.round(height + ((maxHeight - height) * step) / GROW_STEPS);
 
+  /** A plan that needs more slides than a carousel holds, with its end cut off and handed back. */
+  const cutOff = (plan: Plan, size: number): Pagination => ({ bodies: plan.bodies.slice(0, maxSlides), size, truncated: true, continues: plan.continues.slice(0, maxSlides), rest: restOf(plan, maxSlides) });
+
   /** The story on as many slides as it needs. */
   const automatic = (): Pagination => {
+    // More parts between forced breaks than slides: no size brings the story under the limit, and its end is cut
+    // off at every one. So the text is not shrunk for the limit's sake. It keeps the largest size, and the slides
+    // the least height, at which as much of the story stays as at the smallest size on the fullest slides.
+    if (groups(paragraphs).length > maxSlides) {
+      const least = cutOff(split(smallest, maxHeight > height ? tallAt(GROW_STEPS) : height), smallest);
+      const tries: Array<{ size: number; tall: number }> = [];
+      for (let size = options.size; size > smallest; size = Math.max(smallest, size - 2)) tries.push({ size, tall: height });
+      for (let step = 0; step < GROW_STEPS && maxHeight > height; step += 1) tries.push({ size: smallest, tall: step ? tallAt(step) : height });
+      for (const { size, tall } of tries) {
+        const tried = cutOff(split(size, tall), size);
+        if (tried.rest.join("\n") === least.rest.join("\n")) return tried;
+      }
+      return least;
+    }
     let plan: Plan | null = null;
     // Two px at a time, and the smallest size always, also when the steps from an odd size would pass it by.
     for (let size = options.size; ; size = Math.max(smallest, size - 2)) {
@@ -741,7 +758,7 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
       if (plan.bodies.length <= maxSlides) return whole(plan, smallest);
     }
     plan ??= split(smallest, height);
-    return { bodies: plan.bodies.slice(0, maxSlides), size: smallest, truncated: true, continues: plan.continues.slice(0, maxSlides), rest: restOf(plan, maxSlides) };
+    return cutOff(plan, smallest);
   };
 
   // The sizes and slide heights a story held to a number of slides is tried at, in order: the asked size at
