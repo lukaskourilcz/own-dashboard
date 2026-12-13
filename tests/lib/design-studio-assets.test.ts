@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { FONT_METRICS } from '@/lib/carousel-studio/font-metrics.generated';
+import { allFaces } from '@/lib/text-carousels/fonts';
 
 /** The editor draws with the same font and brand files the renderer verifies, byte for byte. */
 const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -20,5 +22,17 @@ describe('Design Studio browser assets', () => {
       ['public/design-studio/devshark/devshark-logo-horizontal-white.svg', 'templates/marketing/devshark/devshark-logo-horizontal-white.svg'],
       ['public/design-studio/devshark/devshark-logo-horizontal-green.svg', 'templates/marketing/devshark/logo.svg'],
     ]) expect(sha(copy!), copy).toBe(sha(source!));
+  });
+  it('ship every text carousel face as a copy of the engine font, with its licence and widths', () => {
+    const faces = allFaces();
+    expect(faces.length).toBeGreaterThan(10);
+    for (const face of faces) {
+      const copy = `public${face.url}`;
+      expect(sha(copy), copy).toBe(sha(`templates/carousel-studio/fonts/${face.family}/${face.family}-${face.weight}.ttf`));
+      expect(FONT_METRICS[`${face.family}-${face.weight}`], `${face.family}-${face.weight} metrics`).toBeDefined();
+      if (face.family !== 'figtree') {
+        expect(sha(`public/design-studio/fonts/text-carousels/${face.family}-OFL.txt`)).toBe(sha(`templates/carousel-studio/fonts/${face.family}/OFL.txt`));
+      }
+    }
   });
 });
