@@ -582,8 +582,8 @@ function RoleResearch({
 }
 
 /**
- * Save a researched role to Dev jobs with its research score as the chance. Letters are written outside the
- * dashboard; the offer then waits in Dev jobs with the other saved offers.
+ * Save a researched role to Dev jobs with its research score as the chance. The offer then waits in Dev jobs with
+ * the other saved offers, and its letter is written in Cover letters.
  */
 function RoleSave({
   job,
