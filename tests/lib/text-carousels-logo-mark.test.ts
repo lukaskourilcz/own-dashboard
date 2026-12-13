@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NOT_IMAGE, prepareLogo } from "@/components/text-carousels/picture-upload";
 import { detectFlatBackdrop, knockOutBackdrop, markInk, MARK_BACKDROP_SHARE, trimClear, type MarkCutout, type Pixels } from "@/lib/text-carousels/logo-mark";
 
 /**
@@ -183,5 +184,86 @@ describe("markInk", () => {
     for (let index = 0; index < 40 * 20; index += 1) data.set(index % 40 < 20 ? [240, 138, 36, 255] : [27, 42, 92, 255], index * 4);
     expect(markInk({ data, width: 40, height: 20 }).mono).toBe(false);
     expect(markInk({ data: new Uint8ClampedArray(16), width: 2, height: 2 })).toEqual({ mono: false, ink: "#000000" });
+  });
+});
+
+describe("prepareLogo", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * A browser stood in for: a decoded file is a bitmap that carries its pixels, a canvas keeps the last pixels drawn
+   * or put on it and reads them back, and a canvas encodes to an empty blob of the type asked for.
+   */
+  function browser(pixels: Pixels & { data: Uint8ClampedArray }) {
+    const blobs: string[] = [];
+    vi.stubGlobal("createImageBitmap", async (file: Blob) => {
+      if (file.type === "text/plain") throw new Error("not a picture");
+      return { width: pixels.width, height: pixels.height, pixels, close: () => undefined };
+    });
+    vi.stubGlobal("ImageData", class {
+      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+    });
+    vi.stubGlobal("document", {
+      createElement: () => {
+        let shown: Uint8ClampedArray = new Uint8ClampedArray(0);
+        const context = {
+          imageSmoothingQuality: "low",
+          drawImage: (source: { pixels: Pixels & { data: Uint8ClampedArray } }) => {
+            shown = source.pixels.data;
+          },
+          putImageData: (image: { data: Uint8ClampedArray }) => {
+            shown = image.data;
+          },
+          getImageData: () => ({ data: shown }),
+        };
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => context,
+          toBlob: (done: (blob: Blob) => void, type: string) => {
+            blobs.push(type);
+            done(new Blob([], { type }));
+          },
+        };
+      },
+    });
+    return blobs;
+  }
+
+  it("cuts a mark out of a flat background and keeps the file as it is too, both as PNG", async () => {
+    const blobs = browser(picture(60, 60, DARK, [{ color: WHITE, inside: ring(30, 30, 12, 20) }]));
+    const logo = await prepareLogo(new Blob([], { type: "image/jpeg" }));
+    expect(logo.status).toBe("removed");
+    expect(logo.original).toMatchObject({ width: 60, height: 60, alpha: false, mono: false });
+    expect(logo.cut).toMatchObject({ width: 42, height: 42, alpha: true, mono: true });
+    expect([logo.original.blob.type, logo.cut?.blob.type]).toEqual(["image/png", "image/png"]);
+    expect(blobs).toEqual(["image/png", "image/png"]);
+  });
+
+  it("only crops a file that is see-through already", async () => {
+    const data = new Uint8ClampedArray(100 * 60 * 4);
+    for (let y = 20; y < 30; y += 1) for (let x = 30; x < 50; x += 1) data.set([255, 255, 255, 255], (y * 100 + x) * 4);
+    browser({ data, width: 100, height: 60 });
+    const logo = await prepareLogo(new Blob([], { type: "image/png" }));
+    expect(logo.status).toBe("clear");
+    expect(logo.cut).toBeNull();
+    expect(logo.original).toMatchObject({ width: 22, height: 12, alpha: true, mono: true });
+    expect(logo.original.blob.type).toBe("image/png");
+  });
+
+  it("keeps the background of a file that has no flat one", async () => {
+    browser(picture(40, 30, DARK, [{ color: WHITE, inside: (x) => Math.floor(x / 4) % 2 === 0 }]));
+    const logo = await prepareLogo(new Blob([], { type: "image/png" }));
+    expect(logo.status).toBe("kept");
+    expect(logo.cut).toBeNull();
+    expect(logo.original).toMatchObject({ width: 40, height: 30, alpha: false });
+    expect(logo.original.blob.type).toBe("image/png");
+  });
+
+  it("fails with NOT_IMAGE for a file that is not a picture", async () => {
+    browser(picture(40, 30, DARK, []));
+    await expect(prepareLogo(new Blob(["VZOR"], { type: "text/plain" }))).rejects.toThrow(NOT_IMAGE);
   });
 });
