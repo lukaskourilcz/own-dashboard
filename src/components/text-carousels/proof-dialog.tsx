@@ -60,7 +60,7 @@ export function ProofDialog({ open, onOpenChange, deck, slideId, onStep, rendere
           <Button variant="ghost" size="icon-sm" aria-label={t.editor.previous} disabled={index === 0} onClick={() => onStep(-1)}><ChevronLeft aria-hidden="true" /></Button>
           {/* As wide as the window allows without the slide growing taller than it. */}
           <div style={{ width: `min(calc(96vw - 8rem), ${SLIDE_WIDTH}px, calc((90dvh - 7rem) * ${SLIDE_WIDTH} / ${height}))` }}>
-            <CarouselCanvas layout={layout} renderer={renderer} label={slideLabel(slide, deck, t, positions)} format={deck.format} guides={guides} />
+            <CarouselCanvas layout={layout} renderer={renderer} label={slideLabel(slide, deck, t, positions)} format={deck.format} guides={guides} slotLabels={{ book: t.closing.slotBook, audiobook: t.closing.slotAudiobook }} />
           </div>
           <Button variant="ghost" size="icon-sm" aria-label={t.editor.next} disabled={index === deck.slides.length - 1} onClick={() => onStep(1)}><ChevronRight aria-hidden="true" /></Button>
         </div>
