@@ -163,6 +163,8 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   const [shareable, setShareable] = useState<{ key: string; files: File[] } | null>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
+  /** Ends the wait for fonts and photos when Stop is pressed; the loads go on in the background. */
+  const stopWaiting = useRef<() => void>(() => undefined);
 
   // Kept between renders, so the chosen slides and their check are not worked out again on every progress tick.
   const visible = useMemo(() => deck.slides.filter((slide) => !slide.hidden), [deck.slides]);
@@ -229,9 +231,16 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     setCopied(false);
     setProgress({ done: 0, total: chosen.length });
     try {
-      await renderer.ensureFonts(deck);
       // The owner asked for the pictures, so a photo that failed a moment ago is tried again at once.
-      await (renderer.retry ?? renderer.ensure)(chosen.map((slide) => slidePhoto(deck, slide)));
+      const loaded = renderer.ensureFonts(deck).then(() => (renderer.retry ?? renderer.ensure)(chosen.map((slide) => slidePhoto(deck, slide))));
+      // A photo that never arrives must not hold the dialog: Stop ends the wait.
+      const stopped = new Promise<void>((resolve) => { stopWaiting.current = resolve; });
+      await Promise.race([loaded, stopped]);
+      if (cancelled.current) {
+        // What still loads lands in the cache for the next download; a load that fails then has no one to tell.
+        loaded.catch(() => undefined);
+        return null;
+      }
       const missing = slidesMissingPhoto(deck, chosen, renderer.photos);
       if (missing.length) {
         const numbers = slideNumbers(deck);
@@ -407,7 +416,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
         </div>
         <DialogFooter className="flex-wrap gap-2">
           {busy ? (
-            <Button variant="outline" onClick={() => { cancelled.current = true; }}>{e.cancel}</Button>
+            <Button variant="outline" onClick={() => { cancelled.current = true; stopWaiting.current(); }}>{e.cancel}</Button>
           ) : (
             <>
               {canCopy && chosen.length === 1 && <Button variant="outline" disabled={!renderer.measureFor} onClick={copy}><ClipboardCopy aria-hidden="true" />{e.copy}</Button>}
