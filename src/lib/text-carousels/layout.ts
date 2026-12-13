@@ -340,9 +340,23 @@ export function layoutText(slide: TextSlide, deck: Deck, measureFor: MeasureFor)
   let size = slide.size ?? deck.bodySize;
   let set = hasBody ? setBody(slide.body, size, measureFor, style) : null;
   if (set && slide.size === null) {
-    while (bodyHeight(set, size, style.lineHeight) > room && size > BODY_SIZE_MIN) {
-      size -= 1;
-      set = setBody(slide.body, size, measureFor, style);
+    if (bodyHeight(set, size, style.lineHeight) > room && size > BODY_SIZE_MIN) {
+      // The largest size at which the text fits, found by halving: smaller text is never taller. When no size
+      // fits, the smallest one is used and the slide warns that it overflows.
+      let low = BODY_SIZE_MIN;
+      let high = size - 1;
+      size = BODY_SIZE_MIN;
+      set = null;
+      while (low <= high) {
+        const middle = Math.ceil((low + high) / 2);
+        const tried = setBody(slide.body, middle, measureFor, style);
+        if (bodyHeight(tried, middle, style.lineHeight) <= room) {
+          size = middle;
+          set = tried;
+          low = middle + 1;
+        } else high = middle - 1;
+      }
+      set ??= setBody(slide.body, size, measureFor, style);
     }
     if (size < deck.bodySize) warnings.push({ kind: "shrunk", size });
   }

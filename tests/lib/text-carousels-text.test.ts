@@ -69,9 +69,13 @@ describe("normalizeStoryText", () => {
 });
 
 describe("sentences", () => {
-  it("keeps quoted speech in one unit and does not end a sentence on an opening ellipsis", () => {
+  // Speech is no longer one unit: its sentences are units, and the split charges a slide break inside a quote
+  // instead (see "speech" in text-carousels-pages.test.ts), so a long monologue can break at a sentence end.
+  it("splits speech into its sentences and does not end a sentence on an opening ellipsis", () => {
     expect(sentences("Řekla: „... dvě stě navíc! Tak co? Máš něco?“ Mám. Jdeme dál.")).toEqual([
-      "Řekla: „... dvě stě navíc! Tak co? Máš něco?“",
+      "Řekla: „... dvě stě navíc!",
+      "Tak co?",
+      "Máš něco?“",
       "Mám.",
       "Jdeme dál.",
     ]);
