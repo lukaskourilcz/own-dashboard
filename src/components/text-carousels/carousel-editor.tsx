@@ -66,6 +66,7 @@ import {
   coverStyle,
   FORMATS,
   MAX_BODY_CHARS,
+  MAX_SLIDES,
   SLIDE_WIDTH,
   slideHeight,
   textStyle,
@@ -110,6 +111,14 @@ type Snapshot = { title: string; deck: Deck };
 function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
   return a.title === b.title && a.deck === b.deck;
 }
+
+/**
+ * A line about the last action, shown for a few seconds. A line about an edit belongs to the deck that edit
+ * made and offers Undo; the line about the slide limit belongs to the slide count it was said at. Either goes
+ * away as soon as the deck or the count is another one.
+ */
+type Said = { text: string } & ({ deck: Deck } | { slides: number });
+const SAID_MS = 6_000;
 
 const GUIDES_KEY = "ods.text-carousels.guides";
 
@@ -220,7 +229,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [tab, setTab] = useState<Tab>("text");
   const [saveState, setSaveState] = useState<SaveState>("saved");
-  const [limitNotice, setLimitNotice] = useState(false);
+  const [said, setSaid] = useState<Said | null>(null);
   const [formatNotice, setFormatNotice] = useState(false);
   const [gridCrop, setGridCrop] = useState(false);
   const [guides, setGuides] = useState(readGuides);
@@ -373,13 +382,15 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   /** Applies an edit that makes a new slide and shows that slide; the edit is computed once, so its new id is known. */
   const withNew = (result: { deck: Deck; id: string | null }) => {
     if (!result.id) {
-      setLimitNotice(true);
+      // No new slide: the carousel is full, or there was nothing to split off.
+      if (deck.slides.length >= MAX_SLIDES) setSaid({ text: e.full, slides: deck.slides.length });
       return;
     }
-    setLimitNotice(false);
     change(() => result.deck);
     setActiveId(result.id);
   };
+  /** Says what an edit did, with Undo beside it, until the deck changes again or a few seconds pass. */
+  const say = (text: string, result: Deck) => setSaid({ text, deck: result });
   const recordUploads = (photos: Photo[]) => {
     for (const photo of photos) if (photo.kind === "upload") uploads.current.add(photo.path);
   };
@@ -387,6 +398,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const stepHistory = (target: Deck | null, step: () => void) => {
     if (!target) return;
     setActiveId(slideAfterHistoryStep(deck, target, slide.id));
+    setSaid(null);
     step();
   };
   const undo = () => stepHistory(history.undoDeck, history.undo);
@@ -423,18 +435,26 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     const caret = body.current?.caret();
     if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret));
   };
-  const removeCurrent = () => {
-    const next = deck.slides[index + 1] ?? deck.slides[index - 1];
-    change((current) => removeSlide(current, slide.id));
-    if (next) setActiveId(next.id);
+  /** Deletes one slide without asking: the line that says so offers Undo. The last slide always stays. */
+  const removeOne = (id: string) => {
+    const at = deck.slides.findIndex((item) => item.id === id);
+    const result = removeSlide(deck, id);
+    if (at < 0 || result === deck) return;
+    change(() => result);
+    if (id === slide.id) setActiveId((deck.slides[at + 1] ?? deck.slides[at - 1]).id);
+    say(e.slideDeleted(1), result);
   };
   const removeChecked = async () => {
     const ok = await confirm({ title: e.removeSelectedTitle(selected.length), description: e.removeSelectedBody, confirmLabel: e.removeSelected(selected.length), cancelLabel: t.cancel, destructive: true });
     if (!ok) return;
     const result = removeSlides(deck, selectedSet);
+    const stays = (item: Slide) => result.slides.includes(item);
+    // The slide being edited stays open; when it was deleted, the nearest slide that is left takes its place.
+    const open = stays(slide) ? slide : deck.slides.slice(index + 1).find(stays) ?? deck.slides.slice(0, index).reverse().find(stays) ?? result.slides[0];
     change(() => result);
     setChecked(new Set());
-    if (!result.slides.some((item) => item.id === activeId)) setActiveId(result.slides[0].id);
+    setActiveId(open.id);
+    say(e.slideDeleted(deck.slides.length - result.slides.length), result);
   };
   const setHidden = (ids: string[], hidden: boolean) => change((current) => ({ ...current, slides: current.slides.map((item) => (ids.includes(item.id) ? { ...item, hidden } : item)) }));
 
@@ -447,7 +467,22 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setActiveId(next.slides[0]?.id ?? "");
     setChecked(new Set());
     setFormatNotice(false);
+    say(e.resplitDone(next.slides.filter((item) => item.kind === "text").length), next);
   };
+  /** Replace all in the Find dialog; the line about it is still there, with Undo, when the dialog closes. */
+  const replaceAll = (update: (deck: Deck) => Deck, count: number) => {
+    const result = update(deck);
+    change(() => result);
+    say(t.find.replaced(count), result);
+  };
+
+  const line = said && ("deck" in said ? said.deck === deck : said.slides === deck.slides.length) ? said : null;
+  useEffect(() => {
+    // The Find dialog covers the line, so its few seconds start when the dialog has closed.
+    if (!said || finding) return;
+    const timeout = setTimeout(() => setSaid(null), SAID_MS);
+    return () => clearTimeout(timeout);
+  }, [said, finding]);
 
   const toggleGuides = () => {
     const next = !guides;
@@ -614,7 +649,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               {textSlide && next?.kind === "text" && <IconButton label={e.mergeNext} onClick={() => change((current) => mergeWithNext(current, slide.id))}><Merge aria-hidden="true" /></IconButton>}
               <IconButton label={slide.hidden ? e.show : e.hide} pressed={Boolean(slide.hidden)} onClick={() => setHidden([slide.id], !slide.hidden)}>{slide.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</IconButton>
               <IconButton label={e.downloadSlide} disabled={!renderer.measureFor} onClick={() => openExport("current")}><Download aria-hidden="true" /></IconButton>
-              <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={removeCurrent}><Trash2 aria-hidden="true" /></IconButton>
+              <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={() => removeOne(slide.id)}><Trash2 aria-hidden="true" /></IconButton>
             </div>
           </div>
           {/* As wide as the column, but never taller than the window, so the whole slide stays in view. */}
@@ -622,7 +657,6 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
             <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
-          {limitNotice && <p role="status" className="text-center text-xs text-foreground-muted">{e.full}</p>}
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-t border-border pt-2">
             <Tooltip content={`${e.guidesHelp} (G)`}>
               <Button variant={guides ? "default" : "outline"} size="sm" aria-pressed={guides} aria-describedby={`${fieldId}-guides-help`} onClick={toggleGuides}>
@@ -800,8 +834,24 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         </Card>
       </div>
 
-      {selected.length > 0 && (
-        <div className="pointer-events-none sticky bottom-3 z-20 flex justify-center">
+      {/* What floats over the bottom of the editor: the line about the last action, then the bar for the ticked slides.
+          The line's element is always on the page, as a screen reader only reads out changes inside one it already
+          knows; with nothing to show the block has no height and gives back the gap above it. */}
+      <div className={cn("pointer-events-none sticky bottom-3 z-20 flex flex-col items-center gap-2", !line && selected.length === 0 && "-mt-4")}>
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="carousel-notice"
+          className={line ? "pointer-events-auto flex min-h-9 max-w-full items-center gap-2 rounded-xl border border-border-strong bg-surface-elevated px-3 text-xs text-foreground shadow-elevated" : "sr-only"}
+        >
+          {line && (
+            <>
+              <span>{line.text}</span>
+              {"deck" in line && <Button variant="ghost" size="sm" className="-mr-2 shrink-0" onClick={undo}><Undo2 aria-hidden="true" />{e.undo}</Button>}
+            </>
+          )}
+        </div>
+        {selected.length > 0 && (
           <div role="group" aria-label={e.bulk} className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border-strong bg-surface-elevated px-1.5 py-1 shadow-elevated" data-testid="carousel-bulk-bar">
             <IconButton label={e.selectNone} onClick={() => setChecked(new Set())}><X aria-hidden="true" /></IconButton>
             <span className="whitespace-nowrap px-1 text-xs font-medium tabular-nums text-foreground">{e.selection(selected.length, deck.slides.length)}</span>
@@ -815,8 +865,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
             <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setHidden(selected, false)}><Eye aria-hidden="true" />{e.showSelected}</Button>
             <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void removeChecked()}><Trash2 aria-hidden="true" />{e.removeSelected(selected.length)}</Button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {exportScope !== null && (
         <ExportDialog
@@ -834,7 +884,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
       )}
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
       {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
-      <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={(update) => change(update)} onJump={(id) => { setActiveId(id); setTab("text"); setFinding(false); }} t={t} />
+      <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { setActiveId(id); setTab("text"); setFinding(false); }} t={t} />
     </div>
   );
 }

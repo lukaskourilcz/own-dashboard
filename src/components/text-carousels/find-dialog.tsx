@@ -18,7 +18,8 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
   onOpenChange: (open: boolean) => void;
   deck: Deck;
   selected: ReadonlySet<string>;
-  onReplace: (update: (deck: Deck) => Deck) => void;
+  /** The edit to make and how many matches it replaces. */
+  onReplace: (update: (deck: Deck) => Deck, count: number) => void;
   onJump: (slideId: string) => void;
   t: Strings;
 }) {
@@ -45,7 +46,7 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
           onSubmit={(event) => {
             event.preventDefault();
             if (!total) return;
-            onReplace((value) => replaceInDeck(value, query, replacement, matchCase, scope));
+            onReplace((value) => replaceInDeck(value, query, replacement, matchCase, scope), total);
             setDone(total);
           }}
         >
