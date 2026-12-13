@@ -111,7 +111,8 @@ const NOT_COUNTED = new Set([
 
 const MONTHS = new Set(["ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října", "listopadu", "prosince"]);
 
-const NUMBER = /^[+−-]?\d[\d.,:/×]*$/u;
+/** A number, a range of two (5–10, 5-10) or a sum written with a dash for the hellers (100,-). */
+const NUMBER = /^[+−±-]?\d[\d.,:/×]*(?:[–-]\d[\d.,:/×]*)?(?:,[–-])?$/u;
 const DIGIT_GROUP_START = /^[+−-]?\d{1,4}$/u;
 const DIGIT_GROUP_NEXT = /^\d{2,3}(?:\D|$)/u;
 const ORDINAL = /^\d{1,4}\.$/u;
@@ -239,14 +240,18 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
       return counted(nextBare, nextCore) ? "strong" : "free";
     }
     if (/[.,:]$/u.test(first)) return "free";
-    // 100 Kč, 5 km; a footnote star after the unit does not hide it.
-    if (UNITS.has(nextNoStop.replace(/\*+$/u, "")) || UNITS.has(nextCore.replace(/\*+$/u, ""))) return "tie";
+    // 100 Kč, 5 km; a footnote star after the unit does not hide it, nor does what the price is for (299 Kč/měsíc).
+    if (UNITS.has(nextNoStop.replace(/\*+$/u, "")) || UNITS.has(nextCore.replace(/\*+$/u, "")) || UNITS.has(nextCore.split("/")[0])) return "tie";
     // A title set in capitals: 5 KM, 100 KČ.
     if (/^\p{Lu}{2,}$/u.test(nextCore) && UNITS.has(lower(nextCore))) return "tie";
-    // 500 lidí, 365 dní. A lone year is followed by anything ("v roce 2024 jsme"), so it holds less.
-    if (counted(nextBare, nextCore)) return YEAR_LIKE.test(first) ? "weak" : "strong";
+    // 500 lidí, 365 dní. A lone year is followed by anything ("v roce 2024 jsme"), so it holds less; so does a
+    // range that ends in a year (1990–2000).
+    if (counted(nextBare, nextCore)) return YEAR_LIKE.test(first.replace(/^.*[–-]/u, "")) ? "weak" : "strong";
     return "free";
   }
+
+  // 2 mil. Kč, 5 tis. km. A one-letter sign is left out: after "mil." an A or an s is more often the next word.
+  if (/^(?:tis|mil|mld|bil)\.$/u.test(first) && UNITS.has(nextNoStop) && !/^\p{L}$/u.test(nextNoStop)) return "tie";
 
   // 2 h 40 min: a unit between two numbers holds the second one.
   if (UNITS.has(first) && /^\d/u.test(nextBare)) {

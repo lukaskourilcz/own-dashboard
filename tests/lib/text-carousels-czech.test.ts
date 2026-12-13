@@ -63,6 +63,28 @@ describe("Czech bonds between words", () => {
     expect(bondAfter("11.", "na")).toBe("free");
     expect(bondAfter("2026", "lidí")).toBe("weak");
   });
+  it("keeps a range, a sum and a price per unit with their unit", () => {
+    for (const range of ["5–10", "5-10", "12,5–15", "±5"]) expect(bondAfter(range, "km"), range).toBe("tie");
+    expect(bondAfter("20–30", "%")).toBe("tie");
+    expect(bondAfter("100–150", "Kč")).toBe("tie");
+    expect(bondAfter("100,-", "Kč")).toBe("tie");
+    expect(bondAfter("100,–", "Kč")).toBe("tie");
+    expect(bondAfter("2", "mil.")).toBe("tie");
+    expect(bondAfter("mil.", "Kč", { previous: "2" })).toBe("tie");
+    expect(bondAfter("tis.", "km,")).toBe("tie");
+    expect(bondAfter("299", "Kč/měsíc")).toBe("tie");
+    expect(bondAfter("7", "l/100")).toBe("tie");
+    // A range counts like one number: it holds what it counts, and holds it less when it ends in a year.
+    expect(bondAfter("2–3", "hodiny")).toBe("strong");
+    expect(bondAfter("1990–2000", "tudy")).toBe("weak");
+    // After mil. a one-letter sign is more often the next word: 2 mil. A pak, 2 mil. s tím.
+    expect(bondAfter("mil.", "A")).toBe("free");
+    expect(bondAfter("mil.", "s")).toBe("free");
+    // A name with a number and a range that ends a sentence hold nothing.
+    expect(bondAfter("COVID-19", "byl")).toBe("free");
+    expect(bondAfter("5–10.", "Pak")).toBe("free");
+  });
+
 
   it("keeps a name with its number and a code whole", () => {
     expect(bondAfter("Karel", "IV.")).toBe("strong");

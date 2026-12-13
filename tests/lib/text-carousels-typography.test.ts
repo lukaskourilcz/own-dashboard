@@ -19,7 +19,18 @@ const SIZES = [28, 30, 32, 34, 36, 38, 40, 42, 44];
 const WHOLE = [
   "13. 12.", "100 Kč", "20 %", "80 Kč", "5 km", "12 min", "č. 7", "J. Novák", "MUDr. Eva", "s. r. o.", "tj. stejná", "např. bundu", "−5 °C",
   "1 020 m n. m.", "1 500 Kč", "30. 11.", "2 350,50 Kč", "§ 5", "odst. 2", "tel. 123 456 789", "12,5 km", "640 m", "s. 15", "1 : 50 000", "3 × 200 Kč", "p. Dvořák",
+  "5–10 km", "100–150 Kč", "2 mil. Kč", "299 Kč/měsíc", "100,- Kč", "20–30 %",
 ];
+
+/** Sentences with a range, a sum in millions, a price per unit and a sum written with a dash, behind several openings. */
+const SUMS = [
+  "Podle mapy nás dnes čekalo ještě dalších 5–10 km prudkého stoupání do sedla.",
+  "Oběd na chatě vyjde podle hospodského kolem 100–150 Kč na osobu a den.",
+  "Oprava střechy nádraží nakonec stála přes 2 mil. Kč a trvala rok.",
+  "Permanentka na lanovku nás loni stála 299 Kč/měsíc a vyplatila se.",
+  "Polévka byla letos o něco dražší, za 100,- Kč, a sleva pro děti dělala 20–30 % ceny.",
+];
+const OPENINGS = ["", "Bylo ticho. ", "Vyšli jsme brzy. ", "Ráno bylo chladno. ", "Nikdo nic neříkal. "];
 
 type Stats = { lines: number; oneLetter: number; prepositions: number; orphans: number; stubs: number; loose: number; veryLoose: number; ragged: number; overfull: number; unfilled: number; split: string[] };
 
@@ -98,6 +109,12 @@ describe("Czech typesetting of a whole story", () => {
       });
     }
   }
+
+  it("keeps a range, a sum and a price per unit with their unit", () => {
+    const text = OPENINGS.flatMap((opening) => SUMS.map((sentence) => opening + sentence)).join("\n\n");
+    expect(measureText(text, "justify").split).toEqual([]);
+    expect(measureText(text, "left").split).toEqual([]);
+  });
 
   it("stretches the space of a tie like any other space of a justified line", () => {
     const set = setBody(STORY.split("\n")[0], 36, metricsMeasureFor, { ...DEFAULT_TEXT_STYLE, align: "justify" });
