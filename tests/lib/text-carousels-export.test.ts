@@ -202,6 +202,20 @@ describe("photo sizes", () => {
     expect(cache.thumbs.size).toBe(0);
   });
 
+  it("does not call a photo failed when its small copy fails after the full photo arrived", async () => {
+    let failSmall: () => void = () => undefined;
+    const cache = new PhotoCache((_photo, _download, tier) => (tier === "full" ? Promise.resolve({} as PhotoImage) : new Promise<PhotoImage>((_resolve, reject) => { failSmall = () => reject(new Error("offline")); })));
+    const download = async () => new Blob();
+    let changes = 0;
+    const small = cache.ensure([UPLOAD], download, () => { changes += 1; }, "thumb");
+    await cache.ensure([UPLOAD], download, () => { changes += 1; });
+    failSmall();
+    await small;
+    expect(cache.images.has(photoKey(UPLOAD))).toBe(true);
+    expect(cache.failed.size).toBe(0);
+    expect(changes).toBe(1);
+  });
+
   it("draws the other size while the wanted one is not loaded", () => {
     const small = {} as PhotoImage;
     const large = {} as PhotoImage;

@@ -81,6 +81,8 @@ export class PhotoCache {
           },
           () => {
             this.pending[tier].delete(key);
+            // A small copy that fails after the full photo arrived is no loss.
+            if (this.images.has(key)) return;
             const known = this.failed.has(key);
             this.failed.add(key);
             this.failedAt.set(key, this.now());
