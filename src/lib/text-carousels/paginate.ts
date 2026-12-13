@@ -1,3 +1,4 @@
+import { bondAfter } from "./czech";
 import { marksOpenAt, wrapOpenMarks, type InlineMark } from "./inline";
 import { BODY_SIZE_MIN, DEFAULT_TEXT_STYLE, MAX_SLIDES, type TextStyle } from "./model";
 import { bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, type MeasureFor } from "./layout";
@@ -9,18 +10,57 @@ import { SLIDE_BREAK } from "./normalize";
  * filled evenly and the last one is not left with a single line.
  */
 
-const ABBREVIATIONS = /(?:^|[\s(„"])(?:tzv|např|atd|apod|mj|resp|tj|č|str|sv|p|pí|sl|Dr|Ing|Mgr|Bc|MUDr|JUDr|PhDr|doc|prof|tel|min|max|hod|cca|vs|Mr|Mrs|Ms|St)\.$/u;
+/** Abbreviations whose full stop does not end a sentence, whatever follows. */
+const ABBREVIATIONS = /(?:^|[\s(„"])(?:tzv|tzn|např|popř|příp|mj|resp|tj|č|str|sv|p|pí|sl|Dr|Ing|Mgr|Bc|MUDr|JUDr|PhDr|doc|prof|tel|cca|vs|Mr|Mrs|Ms|St|ul|nám|tř|pozn)\.$/u;
+/** Abbreviations that go on only into a number (max. 5 lidí, v 8 hod. 30 min.); before a word they end the sentence. */
+const BEFORE_A_NUMBER = /(?:^|[\s(„"])(?:min|max|hod)\.$/u;
+/** Thousands and millions go on into their currency: 5 mil. Kč. */
+const BEFORE_A_CURRENCY = /(?:^|[\s(„"])(?:tis|mil|mld)\.$/u;
+const CURRENCY = /^(?:Kč|Kčs|CZK|EUR|USD|[€$£])/u;
+/** Where a sentence may end: after its closing mark and before a capital, a digit or an opening quote. */
+const SENTENCE_GAP = /(?<=[^\s„«(\[.!?…][.!?…]+["'“”»)\]*_~=]*)\s+(?=(?:["'„“«(–—-]|\*\*?|__|~~|==)?\s?[\p{Lu}\d])/u;
+const MARKS_AT_EDGES = /^(?:\*\*?|__|~~|==)+|(?:\*\*?|__|~~|==)+$/gu;
+/** A number of a list standing alone: "1." before "První krok". */
+const LIST_NUMBER = /^\d{1,3}\.$/u;
+/** The end of a composite abbreviation: a. s., s. r. o., n. m., př. n. l. */
+const COMPOSITE_ABBREVIATION = /(?:^|[\s(„"])\p{Ll}\. \p{Ll}\.$/u;
+/** A name with its ordinal: Karel IV., Rudolf II. Only I, V and X count, so "CD." and "MIX." still end a sentence. */
+const NAME_WITH_ORDINAL = /(?:^|[\s(„"])\p{Lu}\p{Ll}+ (?=[IVX])X{0,3}(?:IX|IV|V?I{0,3})\.$/u;
+
+/** The word without the formatting marks around it, as `bondAfter` wants it. */
+function bareWord(word: string): string {
+  return word.replace(MARKS_AT_EDGES, "");
+}
+
+/**
+ * Whether the text really ends a sentence where the split put a gap. It does not when the Czech rules tie its last
+ * word to the next one (13. | 12., J. | Novák, odst. | 2, s. | 15) or when it ends in a list number, an
+ * abbreviation, a composite abbreviation or a name's ordinal. Two sentences that might be one ("Bydlí v bloku C.
+ * Petr …") stay together: a unit of two sentences is harmless, a slide break inside a name is not.
+ */
+function endsSentence(text: string, next: string): boolean {
+  const plain = text.replace(/(?:\*\*?|__|~~|==)+$/u, "");
+  if (ABBREVIATIONS.test(plain) || COMPOSITE_ABBREVIATION.test(plain) || NAME_WITH_ORDINAL.test(plain)) return false;
+  const words = plain.split(" ").map(bareWord).filter(Boolean);
+  const last = words[words.length - 1] ?? "";
+  if (words.length === 1 && LIST_NUMBER.test(last)) return false;
+  const first = bareWord(next.split(" ", 1)[0]);
+  if (BEFORE_A_NUMBER.test(plain) && /^\d/u.test(first)) return false;
+  if (BEFORE_A_CURRENCY.test(plain) && CURRENCY.test(first)) return false;
+  return bondAfter(last, first, { previous: words[words.length - 2] }) !== "tie";
+}
 
 /**
  * Splits a paragraph into sentences; a closing quote or bracket stays with its sentence. An ellipsis right after an
- * opening quote („... dvě tisícovky) opens speech and does not end a sentence.
+ * opening quote („... dvě tisícovky) opens speech and does not end a sentence. A full stop inside a date, after an
+ * initial, a title, a list number or an abbreviation does not end one either.
  */
 export function sentences(paragraph: string): string[] {
-  const parts = paragraph.split(/(?<=[^\s„«(\[.!?…][.!?…]+["'“”»)\]*_~=]*)\s+(?=(?:["'„“«(–—-]|\*\*?|__|~~|==)?\s?[\p{Lu}\d])/u);
+  const parts = paragraph.split(SENTENCE_GAP);
   const out: string[] = [];
   for (const part of parts) {
     const last = out[out.length - 1];
-    if (last !== undefined && (ABBREVIATIONS.test(last) || insideQuote(last))) out[out.length - 1] += ` ${part}`;
+    if (last !== undefined && (!endsSentence(last, part) || insideQuote(last))) out[out.length - 1] += ` ${part}`;
     else out.push(part);
   }
   return out;
