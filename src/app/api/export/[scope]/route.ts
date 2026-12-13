@@ -7,12 +7,12 @@ type Scope = (typeof SCOPES)[number];
 
 const TABLES: Record<Exclude<Scope, "legacy" | "full">, string[]> = {
   financial: ["accounts", "bank_connections", "transactions", "subscriptions", "invoices", "invoice_items", "invoice_settings", "project_costs", "spend_categories", "subscription_allocations", "transaction_rules", "transaction_category_rules"],
-  professional: ["organizations", "lead_trades", "lead_contacts", "lead_email_templates", "projects", "project_costs", "competitors", "crons", "todos", "plans", "important_dates", "career_companies", "saved_job_positions", "job_applications", "job_user_state", "job_application_events", "cover_letter_templates", "weekly_reviews", "inbox_items", "notifications", "notification_log", "marketing_strategy_links", "marketing_strategy_results"],
+  professional: ["organizations", "lead_trades", "lead_contacts", "lead_email_templates", "projects", "project_costs", "competitors", "crons", "todos", "plans", "important_dates", "career_companies", "saved_job_positions", "job_applications", "job_user_state", "job_application_events", "cover_letter_templates", "weekly_reviews", "inbox_items", "notifications", "notification_log", "marketing_strategy_links", "marketing_strategy_results", "cover_letters", "cv_versions"],
   knowledge: ["notes", "prompts", "prompt_links", "ai_links", "ai_categories", "project_links", "tools", "shortcuts", "reference_rows", "repo_notes", "repo_links"],
   projects: ["projects", "project_costs", "project_links", "competitors", "crons", "todos", "notes", "prompts", "important_dates", "subscriptions", "subscription_allocations", "transactions", "invoices", "marketing_strategy_links", "marketing_strategy_results"],
   notes: ["notes"],
   prompts: ["prompts", "prompt_links"],
-  career: ["career_companies", "saved_job_positions", "job_applications", "job_user_state", "job_application_events", "cover_letter_templates"],
+  career: ["career_companies", "saved_job_positions", "job_applications", "job_user_state", "job_application_events", "cover_letter_templates", "cover_letters", "cv_versions"],
 };
 
 async function exportTables(supabase: Awaited<ReturnType<typeof createClient>>, tables: string[], userId: string) {
