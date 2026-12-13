@@ -112,9 +112,9 @@ export async function deleteCoverLetter(id: string): Promise<void> {
   if (error) throw error;
 }
 
-/** Records the day a library letter went out with an application. */
+/** Records the day a library letter went out with an application. A letter sent before keeps its first date. */
 export async function markLetterSent(id: string, sentOn: string): Promise<void> {
-  const { error } = await createClient().from("cover_letters").update({ sent_on: sentOn }).eq("id", id);
+  const { error } = await createClient().from("cover_letters").update({ sent_on: sentOn }).eq("id", id).is("sent_on", null);
   if (error) throw error;
 }
 

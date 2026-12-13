@@ -27,7 +27,7 @@ type LetterChoice = string;
  * Mark a saved offer as applied. One call to `record_job_application` writes the application and its first history
  * event and deletes the saved row in the same transaction; the offer's id is the request id, so a second click or a
  * retry after a lost answer cannot record it twice. A letter from Cover letters is offered first; once the
- * application is saved, that letter is marked as sent on the same day.
+ * application is saved, that letter is marked as sent on the same day, unless it was sent before.
  */
 export function MarkAppliedDialog({
   offer,
@@ -63,9 +63,11 @@ export function MarkAppliedDialog({
     retry: false,
   });
   const libraryLetters = library.data ?? [];
-  // Until the owner picks one, the first choice is the default: the newest letter for this offer, else Drive.
+  // Until the owner picks one, the default is the newest letter written for this offer, else Drive. A letter for the
+  // same company may be for another role, so it is listed but never preselected.
   const [picked, setPicked] = useState<LetterChoice | null>(null);
-  const letter = picked ?? (libraryLetters[0] ? `letter:${libraryLetters[0].id}` : "drive");
+  const linkedLetter = libraryLetters.find((item) => item.saved_position_id === offer.id);
+  const letter = picked ?? (linkedLetter ? `letter:${linkedLetter.id}` : "drive");
   const chosenLetter = letter.startsWith("letter:") ? libraryLetters.find((item) => `letter:${item.id}` === letter) : undefined;
   const [link, setLink] = useState(offer.cover_letter_url ?? "");
   // The save deletes the saved row, so its notes (the agents' score and advice) start the application's note.
@@ -105,7 +107,7 @@ export function MarkAppliedDialog({
         try {
           if (isPreview) {
             qc.setQueryData<CoverLetter[]>(qk.coverLetters, (rows = previewCoverLetters) =>
-              rows.map((item) => (item.id === chosenLetter.id ? { ...item, sent_on: date, saved_position_id: item.saved_position_id === offer.id ? null : item.saved_position_id } : item)));
+              rows.map((item) => (item.id === chosenLetter.id ? { ...item, sent_on: item.sent_on ?? date, saved_position_id: item.saved_position_id === offer.id ? null : item.saved_position_id } : item)));
           } else {
             await markLetterSent(chosenLetter.id, date);
           }

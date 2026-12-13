@@ -20,6 +20,7 @@ function builder(call: Call, result: () => { data: unknown; error: unknown }) {
   chain.eq = (column: string, value: unknown) => { call.filters.push([column, value]); return chain; };
   chain.ilike = (column: string, value: unknown) => { call.filters.push([`ilike:${column}`, value]); return chain; };
   chain.not = (column: string, operator: string, value: unknown) => { call.filters.push([`not:${column}:${operator}`, value]); return chain; };
+  chain.is = (column: string, value: unknown) => { call.filters.push([`is:${column}`, value]); return chain; };
   chain.order = () => chain;
   chain.limit = () => chain;
   chain.select = () => chain;
@@ -383,7 +384,7 @@ describe("Mark as applied", () => {
     const sent = calls.find((call) => call.table === "cover_letters")!;
     expect(calls.indexOf(sent)).toBeGreaterThan(calls.indexOf(rpc));
     expect(sent.payload).toEqual({ sent_on: latestApplicationDay() });
-    expect(sent.filters).toEqual([["id", "lib-1"]]);
+    expect(sent.filters).toEqual([["id", "lib-1"], ["is:sent_on", null]]);
     expect(toastApi.ok).toHaveBeenCalledWith("Moved to Sent applications.");
   });
 
@@ -397,6 +398,21 @@ describe("Mark as applied", () => {
     expect(handlers.setApplications).toHaveBeenCalledOnce();
     expect(toastApi.err).toHaveBeenCalledWith("The application is saved, but the letter could not be marked as sent.");
     expect(toastApi.ok).not.toHaveBeenCalled();
+  });
+
+  it("does not preselect a letter written for another role and never moves its earlier send date", async () => {
+    // A letter for the same company, written for another role and sent before (synthetic).
+    letterRows = [{ ...LIBRARY_LETTER, id: "old-1", title: "Lumen Labs · Backend Engineer", role: "Backend Engineer", saved_position_id: null, sent_on: "2026-09-01" }];
+    const handlers = open(LUMEN);
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    const select = dialog()!.querySelector("select")!;
+    expect(select.value).toBe("drive");
+    // Picked by hand, it goes with the application; its sent date is written only when it has none.
+    act(() => setValue(select, "letter:old-1"));
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    const sent = calls.find((call) => call.table === "cover_letters")!;
+    expect(sent.filters).toEqual([["id", "old-1"], ["is:sent_on", null]]);
   });
 
   it("keeps a typed Drive link when the letters arrive later", async () => {
