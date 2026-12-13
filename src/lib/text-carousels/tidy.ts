@@ -249,7 +249,8 @@ function czechQuotes(text: string): string {
     if (char !== "„" && char !== "“" && char !== '"') continue;
     const before = source[index - 1] ?? "";
     const after = source[index + 1] ?? "";
-    const opens = char === "„" || (char === '"' && (before === "" || /[\s(\[–—„-]/u.test(before)) && after !== "" && !/\s/u.test(after));
+    // A straight mark opens after a space, a bracket, a dash or a colon ('řekl:"Pojď"') when text follows it directly.
+    const opens = char === "„" || (char === '"' && (before === "" || /[\s(\[–—„:-]/u.test(before)) && after !== "" && !/\s/u.test(after));
     // With no quotation open, a straight mark after a digit is the sign for inches or seconds and stays.
     if (char === '"' && !opens && open === 0 && /\d/u.test(before)) continue;
     marks.push({ at: index, opens });

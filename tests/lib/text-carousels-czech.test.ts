@@ -116,6 +116,10 @@ describe("tidying pasted text", () => {
     expect(tidyParagraph("Řekl: “Pojď domů.” A šel.")).toBe("Řekl: „Pojď domů.“ A šel.");
     expect(tidyParagraph("Řekl: „Pojď domů.“ A šel.")).toBe("Řekl: „Pojď domů.“ A šel.");
     expect(tidyParagraph('("Ano," řekla.)')).toBe("(„Ano,“ řekla.)");
+    // A quotation typed right after a colon opens there. A mark after a colon closes when a space follows it.
+    expect(tidyParagraph('Otočil se a řekl:"Tak pojď." A šli.')).toBe("Otočil se a řekl:„Tak pojď.“ A šli.");
+    expect(tidyParagraph('Řekl:"Ahoj" a "Čau".')).toBe("Řekl:„Ahoj“ a „Čau“.");
+    expect(tidyParagraph('"Pozor:" stálo na ceduli a pod tím "Zákaz:" a nic víc.')).toBe("„Pozor:“ stálo na ceduli a pod tím „Zákaz:“ a nic víc.");
   });
 
   it("writes an ellipsis and an en dash between spaces", () => {
