@@ -25,6 +25,10 @@ placeholder or generated screenshot.
 
 - **A grid with the centre lines, and downloads of any slides** — A grid with both centre lines, the thirds and rulers lies over the preview, with a button under it to hide or show it; it is never drawn into a download. Download all slides, the ticked ones or the open one as PNG or JPG. Several slides come as one ZIP with the caption as a text file, after a check for overflowing slides, missing photos and caption limits. The caption tab counts characters for Instagram and Threads and shows where the feed folds the text.
 
+- **You choose how many slides a story gets** — Above the story field sits Number of slides. On Automatic the studio picks the number from the text size, as before. With a number of your own (1 to 19, the cover is not counted) the text is spread evenly over that many slides. It keeps its size while it fits: the band grows first and the text gets smaller only after that, and the preview says so. The same choice is in the editor: Split the text again on the Carousel tab, and Change the number beside the slide count above the strip. A forced break still starts a slide, a sentence is never cut to make up the number, and Undo brings the old slides back.
+
+- **One dark on the cover** — The band under the title and the box under the subtitle now share one colour and one opacity and are drawn as one shape, so a cover no longer shows two different darks. The cover follows the carousel's band opacity (90 % in the default look; it was a fixed 72 %, so existing covers get darker). A Band opacity slider under the subtitle on the cover's Text tab sets it for the cover alone, with a button back to the carousel's value.
+
 ## 2026-12-10 — Links get a public page; growth plans get a section, daily tasks on Home and reminders from Muse; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
 
 ### Shipped
