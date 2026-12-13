@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { drawSlide, eitherPhoto, type PhotoTier } from "@/lib/text-carousels/canvas";
-import { layoutSlide, type SlideLayout, type SlidePosition } from "@/lib/text-carousels/layout";
+import { layoutSlide, type ClosingSlot, type SlideLayout, type SlidePosition } from "@/lib/text-carousels/layout";
 import { SLIDE_WIDTH, slideHeight, type Deck, type Slide } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import type { StudioRenderer } from "./use-studio-renderer";
@@ -80,15 +80,44 @@ function Guides({ height }: { height: number }) {
 }
 
 /**
+ * Dashed boxes where the covers go on a closing slide that has none yet, with their names. They sit over the
+ * canvas and are never drawn into it, so they never reach a download. Each box is drawn dark on a light
+ * background and light on a dark one, over a faint line in the other tone, so it shows on any background.
+ */
+function Slots({ slots, height, labels }: { slots: ClosingSlot[]; height: number; labels?: Record<ClosingSlot["part"], string> }) {
+  return (
+    <svg aria-hidden="true" data-testid="closing-slots" viewBox={`0 0 ${SLIDE_WIDTH} ${height}`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden rounded-md">
+      {slots.map((slot) => {
+        const line = slot.light ? "rgba(17,17,17,0.6)" : "rgba(255,255,255,0.6)";
+        const under = slot.light ? "rgba(255,255,255,0.45)" : "rgba(0,0,0,0.3)";
+        const box = { x: slot.x, y: slot.y, width: slot.w, height: slot.h, rx: slot.radius, fill: "none", strokeDasharray: "12 10" };
+        return (
+          <g key={slot.part} data-part={slot.part}>
+            <rect {...box} stroke={under} strokeWidth={8} />
+            <rect {...box} stroke={line} strokeWidth={4} />
+            {labels && (
+              <text x={slot.x + slot.w / 2} y={slot.y + slot.h / 2} textAnchor="middle" dominantBaseline="middle" fill={line} fontSize={40} fontWeight={600} fontFamily="inherit">
+                {labels[slot.part]}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/**
  * One slide drawn on a canvas at the width of its container (or `width`), sharp on high-density screens. The
  * canvas is an image to assistive technology; `label` carries the slide's text.
  */
-export function CarouselCanvas({ layout, renderer, label, width, className, decorative = false, format = "4:5", gridCrop = false, guides = false, tier = "full" }: {
+export function CarouselCanvas({ layout, renderer, label, width, className, decorative = false, format = "4:5", gridCrop = false, guides = false, tier = "full", slotLabels }: {
   layout: SlideLayout | null;
   renderer: StudioRenderer;
   label: string;
   width?: number;
   className?: string;
+  /** A thumbnail: hidden from assistive technology, and without the boxes where a closing slide's covers go. */
   decorative?: boolean;
   /**
    * Which size of the photo this canvas draws first: "thumb" for a thumbnail, which a small copy fills as well as
@@ -101,6 +130,8 @@ export function CarouselCanvas({ layout, renderer, label, width, className, deco
   gridCrop?: boolean;
   /** Shows the grid, the centre lines and the rulers over the slide. */
   guides?: boolean;
+  /** Names written in the boxes where a closing slide's missing covers go; without them the boxes are empty. */
+  slotLabels?: Record<ClosingSlot["part"], string>;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [measured, setMeasured] = useState(width ?? 0);
@@ -142,6 +173,7 @@ export function CarouselCanvas({ layout, renderer, label, width, className, deco
         className={cn("block h-auto rounded-md bg-surface-inset", width === undefined && "w-full", className)}
         style={{ aspectRatio: `${SLIDE_WIDTH} / ${height}`, ...(width !== undefined ? { width } : {}) }}
       />
+      {!decorative && layout?.slots?.length ? <Slots slots={layout.slots} height={height} labels={slotLabels} /> : null}
       {guides && <Guides height={height} />}
       {crop > 0 && (
         <>
