@@ -263,6 +263,16 @@ describe("stored letters and offer letters", () => {
     expect(lettersForOffer(letters, { id: "o", company: "Northwind.io" }).map((item) => item.id)).toEqual(["plain"]);
   });
 
+  it("ignores the k.s., s.p. and S.A. legal forms like s.r.o.", () => {
+    const letters = [
+      letter({ id: "ks", company: "Northwind k.s.", updated_at: "2026-12-10T00:00:00Z" }),
+      letter({ id: "sp", company: "Northwind, s. p.", updated_at: "2026-12-09T00:00:00Z" }),
+      letter({ id: "sa", company: "Northwind S.A.", updated_at: "2026-12-08T00:00:00Z" }),
+      letter({ id: "spa", company: "Northwind Spa", updated_at: "2026-12-07T00:00:00Z" }),
+    ];
+    expect(lettersForOffer(letters, { id: "o", company: "Northwind" }).map((item) => item.id)).toEqual(["ks", "sp", "sa"]);
+  });
+
   it("collects every known company once", () => {
     expect(knownCompanies([{ company: "A" }], [{ company: "B" }, { company: null }], [{ company: "A" }, { company: " C " }])).toEqual(["A", "B", "C"]);
   });
