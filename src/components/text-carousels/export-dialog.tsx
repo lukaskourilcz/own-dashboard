@@ -324,7 +324,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
           <Choice legend={e.type} options={["png", "jpeg"] as const} value={type} labels={e.types} onChange={chooseType} />
           {caption && scope !== "current" && (
             <div className="flex items-center gap-2">
-              <Checkbox id="carousel-export-caption" checked={withCaption} onCheckedChange={(value) => setWithCaption(value === true)} />
+              <Checkbox id="carousel-export-caption" className="size-6" checked={withCaption} onCheckedChange={(value) => setWithCaption(value === true)} />
               <Label htmlFor="carousel-export-caption">{e.caption}</Label>
             </div>
           )}
