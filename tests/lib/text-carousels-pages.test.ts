@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isOneLetterWord, isPreposition } from "@/lib/text-carousels/czech";
 import { createDeck } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
-import { bodyHeight, setBody, splitHeight } from "@/lib/text-carousels/layout";
+import { bodyHeight, contentMax, setBody, splitHeight } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
-import { normalizeStoryText } from "@/lib/text-carousels/normalize";
+import { DeckSchema, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
+import { normalizeStoryText, SLIDE_BREAK } from "@/lib/text-carousels/normalize";
 import { paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
 
 // Synthetic texts: a hiking story with speech, a trip notice full of dates, sums and titles, and one long
@@ -21,6 +21,12 @@ const BAKERY_SENTENCES = BAKERY.split(/(?<=\.) /);
 const measureFor = metricsMeasureFor;
 const textSlides = (deck: Deck) => deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
 const heightOfBody = (body: string, size: number, style = DEFAULT_TEXT_STYLE) => bodyHeight(setBody(body, size, measureFor, style), size, style.lineHeight);
+
+// The sweeps here split hundreds of decks. They take seconds on a busy machine, so they get more than the usual 5 s.
+vi.setConfig({ testTimeout: 30_000 });
+
+/** Short lines of speech, each a paragraph: the shape that took longest to split and that runs out of slides first. */
+const DIALOGUE = Array.from({ length: 400 }, (_, index) => `„Je to už ${index + 1}. zastávka a pořád nikde nic,“ ${index % 2 ? "řekl Tomáš" : "odpověděla Marta"}.`).join("\n").slice(0, 20_000);
 
 describe("sentence units", () => {
   it.each([
@@ -353,8 +359,6 @@ describe("slides that continue a paragraph", () => {
 describe("speed", () => {
   // Eight copies of the story and the bakery paragraph in turn: 20,000 characters in 32 paragraphs.
   const LONGEST = Array.from({ length: 8 }, (_, index) => (index % 2 ? BAKERY : STORY)).join("\n\n").slice(0, 20_000);
-  // Short lines of speech, each a paragraph: the shape that took longest.
-  const DIALOGUE = Array.from({ length: 400 }, (_, index) => `„Je to už ${index + 1}. zastávka a pořád nikde nic,“ ${index % 2 ? "řekl Tomáš" : "odpověděla Marta"}.`).join("\n").slice(0, 20_000);
 
   it("splits the longest story a carousel takes in well under a second", () => {
     // Before: 2.4 to 2.9 s for the prose and 3.3 to 5.9 s for the dialogue, per format. Now about 0.1 s.
@@ -384,4 +388,98 @@ describe("speed", () => {
       if (maxSlides) expect(fast.size).toBeLessThan(36);
     }
   }, 20_000);
+});
+
+describe("a story too long for the smallest text", () => {
+  const letters = (text: string) => plainText(text).replace(/\s/g, "");
+
+  it("fills the slides further before it cuts anything off", () => {
+    // The dialogue cut to 8,000 up to 20,000 characters, in three formats: 39 decks. Before, slides never took more
+    // than the split height: 14 decks lost text, 29,820 characters in all. Measured now: 2 decks, 2,323 characters.
+    const stats = { decks: 0, truncated: 0, lost: 0, invalid: 0, tooTall: 0, grown: 0 };
+    for (const format of FORMATS) {
+      const [usual, most] = [splitHeight(FORMAT_HEIGHTS[format]), contentMax(FORMAT_HEIGHTS[format])];
+      for (let length = 8_000; length <= 20_000; length += 1_000) {
+        const text = DIALOGUE.slice(0, length).replace(/\s+\S*$/, "");
+        const { deck, truncated, rest } = createDeck({ text, title: "Zkouška", subtitle: "", format }, measureFor);
+        const slides = textSlides(deck);
+        const tallest = Math.max(...slides.map((slide) => heightOfBody(slide.body, deck.bodySize)));
+        const lost = letters(text).length - slides.reduce((sum, slide) => sum + letters(slide.body).length, 0);
+        stats.decks += 1;
+        stats.lost += lost;
+        if (truncated) stats.truncated += 1;
+        if (!DeckSchema.safeParse(deck).success) stats.invalid += 1;
+        if (tallest > most) stats.tooTall += 1;
+        if (tallest > usual) stats.grown += 1;
+        // Slides grow only at the smallest size, and what is cut off is handed back.
+        if (deck.bodySize > 22) expect(tallest).toBeLessThanOrEqual(usual);
+        expect(truncated).toBe(lost > 0);
+        expect(letters(rest.join(" ")).length).toBe(lost);
+      }
+    }
+    expect(stats).toMatchObject({ decks: 39, invalid: 0, tooTall: 0 });
+    expect(stats.truncated).toBeLessThanOrEqual(3);
+    expect(stats.lost).toBeLessThan(3_000);
+    expect(stats.grown).toBeGreaterThanOrEqual(10);
+  }, 30_000);
+
+  it("grows only as far as the story needs", () => {
+    const paragraphs = normalizeStoryText(DIALOGUE);
+    const [usual, most] = [splitHeight(FORMAT_HEIGHTS["4:5"]), contentMax(FORMAT_HEIGHTS["4:5"])];
+    const fixed = paginateStory(paragraphs, { size: 36, measureFor, height: usual });
+    expect(fixed).toMatchObject({ truncated: true, size: 22 });
+    expect(fixed.rest.length).toBeGreaterThan(20);
+    const grown = paginateStory(paragraphs, { size: 36, measureFor, height: usual, maxHeight: most });
+    expect(grown).toMatchObject({ truncated: false, size: 22, rest: [] });
+    expect(grown.bodies.length).toBeLessThanOrEqual(19);
+    const tallest = Math.max(...grown.bodies.map((body) => heightOfBody(body, 22)));
+    expect(tallest).toBeGreaterThan(usual);
+    // Two steps of four were enough, so the slides stop well short of the most a slide may hold.
+    expect(tallest).toBeLessThanOrEqual(Math.round(usual + (most - usual) / 2));
+    expect(grown.bodies.join("\n")).toBe(paragraphs.join("\n"));
+  });
+
+  it("hands back what was cut off, so nothing is lost", () => {
+    const paragraphs = normalizeStoryText(DIALOGUE);
+    const [usual, most] = [splitHeight(FORMAT_HEIGHTS["1:1"]), contentMax(FORMAT_HEIGHTS["1:1"])];
+    const { bodies, rest, truncated } = paginateStory(paragraphs, { size: 36, measureFor, height: usual, maxHeight: most });
+    expect(truncated).toBe(true);
+    expect(bodies).toHaveLength(19);
+    expect(rest.length).toBeGreaterThan(5);
+    expect([...bodies.flatMap((body) => body.split("\n")), ...rest]).toEqual(paragraphs);
+    const { rest: fromDeck, truncated: deckCut } = createDeck({ text: DIALOGUE, title: "Zkouška", subtitle: "", format: "1:1" }, measureFor);
+    expect(deckCut).toBe(true);
+    expect(fromDeck).toEqual(rest);
+    expect(createDeck({ text: STORY, title: "Zkouška", subtitle: "" }, measureFor).rest).toEqual([]);
+  });
+
+  it("joins a cut paragraph in the rest and keeps the forced breaks", () => {
+    const height = splitHeight(FORMAT_HEIGHTS["4:5"]);
+    const whole = paginateStory([BAKERY, SLIDE_BREAK, BAKERY, SLIDE_BREAK, BAKERY], { size: 22, measureFor, height, maxSlides: 2 });
+    expect(whole.bodies.join(" ")).toBe(BAKERY);
+    expect(whole.rest).toEqual([BAKERY, SLIDE_BREAK, BAKERY]);
+    // Cut in the middle of a bold paragraph: the rest is one bold paragraph, not a piece per slide.
+    const bold = `**${BAKERY}**`;
+    const cut = paginateStory([bold, bold], { size: 36, measureFor, height, maxSlides: 1 });
+    expect(cut.truncated).toBe(true);
+    expect(cut.rest).toHaveLength(2);
+    expect(cut.rest[1]).toBe(bold);
+    expect(cut.rest[0].startsWith("**") && cut.rest[0].endsWith("**")).toBe(true);
+    expect(plainText(`${cut.bodies[0]} ${cut.rest[0]}`)).toBe(BAKERY);
+    expect(cut.rest[0].slice(2, -2)).not.toContain("**");
+  });
+
+  it("never plans a body longer than a slide may hold", () => {
+    // At 22 px a slide filled to the top would take about 2,500 characters. A body holds 2,000.
+    const most = contentMax(FORMAT_HEIGHTS["4:5"]);
+    const paragraphs = normalizeStoryText(Array.from({ length: 4 }, () => BAKERY).join("\n\n"));
+    for (const story of [paragraphs, [paragraphs.join(" ")], [paragraphs.join(" ").replace(/\. /g, ", ")]]) {
+      const { bodies } = paginateStory(story, { size: 22, measureFor, height: most, maxSlides: 19 });
+      expect(bodies.join(" ").replace(/\s+/g, " ")).toBe(story.join(" "));
+      expect(Math.max(...bodies.map((body) => body.length))).toBeLessThanOrEqual(MAX_BODY_CHARS);
+      expect(Math.max(...bodies.map((body) => heightOfBody(body, 22)))).toBeLessThanOrEqual(most);
+      // The limit on length is what ends the slides here: none of them is full by height.
+      expect(Math.max(...bodies.map((body) => heightOfBody(body, 22)))).toBeLessThan(most * 0.9);
+    }
+  });
 });

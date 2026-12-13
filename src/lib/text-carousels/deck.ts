@@ -20,10 +20,10 @@ import {
   type TextSlide,
   type TextStyle,
 } from "./model";
-import { bodyRoom, splitHeight, type MeasureFor } from "./layout";
-import { INLINE_MARKS, marksOpenAt, parseInline, wrapOpenMarks } from "./inline";
-import { normalizeStoryText, SLIDE_BREAK } from "./normalize";
-import { paginateStory, splitOverflow } from "./paginate";
+import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
+import { marksOpenAt, wrapOpenMarks } from "./inline";
+import { normalizeStoryText } from "./normalize";
+import { joinBodies, paginateStory, splitOverflow } from "./paginate";
 import { leadingTitle } from "./tidy";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
@@ -33,53 +33,6 @@ function continuing(slide: TextSlide, continues: boolean): TextSlide {
   const { continues: _was, ...rest } = slide;
   void _was;
   return continues ? { ...rest, continues: true } : rest;
-}
-
-/**
- * Every letter of a line with the styles it is drawn in. Spaces are left out: the space at a join takes the style
- * of the words around it, as it had before the paragraph was cut.
- */
-function drawn(line: string): string {
-  return parseInline(line)
-    .flatMap((run) => {
-      const style = INLINE_MARKS.map((mark) => (run.style[mark] ? "1" : "0")).join("");
-      return [...run.text].filter((char) => char.trim()).map((char) => char + style);
-    })
-    .join("");
-}
-
-const MARKS_AT_END = /(?:\*|__|~~|==)+$/u;
-
-/**
- * Two halves of one paragraph as one line. Formatting that was closed where the paragraph was cut and opened again
- * after it becomes one run again (`**a** **b**` gives `**a b**`), as long as the line is still drawn the same.
- */
-function joinLine(before: string, after: string): string {
-  const plain = `${before} ${after}`;
-  const run = MARKS_AT_END.exec(before)?.[0] ?? "";
-  for (let length = run.length; length > 0; length -= 1) {
-    const opening = [...run.slice(run.length - length)].reverse().join("");
-    if (!after.startsWith(opening)) continue;
-    const joined = `${before.slice(0, before.length - length)} ${after.slice(length)}`;
-    if (drawn(joined) === drawn(plain)) return joined;
-  }
-  return plain;
-}
-
-/**
- * Two bodies as one. A tail that continues the head's last paragraph follows it after a space; any other tail
- * starts a paragraph of its own.
- */
-function joinBodies(head: string, tail: string, continues: boolean): string {
-  const first = head.trim();
-  const second = tail.trim();
-  if (!first || !second) return first || second;
-  const cut = first.lastIndexOf("\n") + 1;
-  const end = second.indexOf("\n");
-  const before = first.slice(cut);
-  const after = end < 0 ? second : second.slice(0, end);
-  if (!continues || before.trim() === SLIDE_BREAK || after.trim() === SLIDE_BREAK) return `${first}\n${second}`;
-  return first.slice(0, cut) + joinLine(before, after) + (end < 0 ? "" : second.slice(end));
 }
 
 function firstLine(body: string): string {
@@ -118,36 +71,40 @@ export type NewDeck = { text: string; title: string; subtitle: string; accent?: 
 /**
  * A new carousel from a pasted story. With no title given, a short first line set apart from the text (or written
  * as a heading) becomes the cover title and is reported as `detectedTitle`; `deck.bodySize` is below the asked
- * size when the story needed smaller text to fit the slide limit.
+ * size when the story needed smaller text to fit the slide limit. A story too long even for the smallest text
+ * fills the slides further before any of it is cut off; what is cut off comes back in `rest`, as paragraphs.
  */
-export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck; truncated: boolean; detectedTitle: string | null } {
+export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck; truncated: boolean; detectedTitle: string | null; rest: string[] } {
   const size = input.size ?? BODY_SIZE_DEFAULT;
   const format = input.format ?? "4:5";
   const style: DeckStyle = { ...DEFAULT_DECK_STYLE, ...input.style };
   const typed = input.title.trim();
   const lead = typed ? null : leadingTitle(input.text);
-  const { bodies, size: used, truncated, continues } = paginateStory(normalizeStoryText(lead ? lead.rest : input.text), { size, measureFor, height: splitHeight(slideHeight({ format })), style });
+  const height = slideHeight({ format });
+  const { bodies, size: used, truncated, continues, rest } = paginateStory(normalizeStoryText(lead ? lead.rest : input.text), { size, measureFor, height: splitHeight(height), maxHeight: contentMax(height), style });
   const slides: Slide[] = [coverSlide(lead ? lead.title : typed, input.subtitle.trim()), ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))];
   const photo = input.photo ?? null;
   return {
     deck: { version: 1, format, photo, library: photo ? [photo] : [], accent: input.accent ?? "amber", style, bodySize: used, source: input.text.slice(0, 20_000), caption: "", slides },
     truncated,
     detectedTitle: lead ? lead.title : null,
+    rest,
   };
 }
 
 /**
  * Joins the text of every text slide and splits it again at the deck's size and style. A paragraph that runs over
  * several slides is one paragraph again before the split. Forced breaks (`---`) survive as slide boundaries; pull
- * quotes and the slides' own photos, sizes and styles are dropped.
+ * quotes and the slides' own photos, sizes and styles are dropped. Text that no longer fits comes back in `rest`.
  */
-export function resplitDeck(deck: Deck, measureFor: MeasureFor): { deck: Deck; truncated: boolean } {
+export function resplitDeck(deck: Deck, measureFor: MeasureFor): { deck: Deck; truncated: boolean; rest: string[] } {
   const textSlides = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
   const story = textSlides.reduce((joined, slide) => joinBodies(joined, slide.body, slide.continues === true), "");
   const paragraphs = story.split("\n").map((line) => line.trim()).filter(Boolean);
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
-  const { bodies, size, truncated, continues } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(slideHeight(deck)), style: textStyle(deck) });
-  return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))] }, truncated };
+  const height = slideHeight(deck);
+  const { bodies, size, truncated, continues, rest } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck) });
+  return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))] }, truncated, rest };
 }
 
 /**
