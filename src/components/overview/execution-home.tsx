@@ -49,7 +49,8 @@ export function ExecutionHome({ positions, applications, careerStatus, onBacklog
             return <li key={job.id} className="flex gap-3 p-4">
               <CompanyLogo name={job.company ?? job.title} company_website={job.company_website} logo_url={job.logo_url} size={24} className="mt-2.5" />
               <div className="min-w-0 flex-1">
-                <a href={job.url} target="_blank" rel="noreferrer" className="focus-ring inline-flex min-h-11 items-center gap-2 break-words text-sm font-medium hover:underline">{job.title}<ArrowUpRight className="size-4 shrink-0" aria-hidden /><span className="sr-only">{d.newTab}</span></a>
+                {/* Inline, so the arrow follows the last word when the title wraps; the padding keeps a 44 px target. */}
+                <a href={job.url} target="_blank" rel="noreferrer" className="focus-ring inline-block min-h-11 break-words py-3 text-sm font-medium hover:underline">{job.title}<ArrowUpRight className="ml-1.5 inline size-4 align-[-3px]" aria-hidden /><span className="sr-only">{d.newTab}</span></a>
                 <p className="break-words text-xs text-foreground-muted">{[job.company, job.location].filter(Boolean).join(" · ")}</p>
               </div>
               <p className={percent === null ? "shrink-0 pt-3 text-xs text-foreground-muted" : "shrink-0 pt-3 text-sm font-semibold tabular-nums"} title={percent === null ? d.noScoreHint : d.chanceHint(percent)}>
