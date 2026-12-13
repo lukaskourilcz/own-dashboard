@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { bondAfter, isOneLetterWord } from "@/lib/text-carousels/czech";
+import { boldLineHeading, classifyLine, isThread, leadingTitle, markdownInline, plainSpaces, threadPart, tidyParagraph } from "@/lib/text-carousels/tidy";
+
+describe("Czech bonds between words", () => {
+  it("ties one-letter prepositions and conjunctions to the next word", () => {
+    for (const word of ["k", "s", "v", "z", "o", "u", "a", "i", "V", "A", "„V", "(s"]) expect(bondAfter(word, "lese")).toBe("tie");
+    expect(isOneLetterWord("„A")).toBe(true);
+    expect(bondAfter("a,", "pak")).toBe("free");
+    expect(bondAfter("já", "jsem")).toBe("free");
+  });
+
+  it("keeps longer prepositions with their word as strongly as it can", () => {
+    for (const word of ["do", "na", "od", "po", "ve", "ze", "ke", "za", "pro", "při", "nad", "pod", "bez", "před", "přes", "mezi", "kromě", "podle", "Na", "PŘED"]) {
+      expect(bondAfter(word, "domu")).toBe("strong");
+    }
+    expect(bondAfter("mimo", "město")).toBe("weak");
+    expect(bondAfter("vedle", "domu")).toBe("weak");
+    // A preposition that closes a clause holds nothing.
+    expect(bondAfter("pro,", "a")).toBe("free");
+    expect(bondAfter("proti.", "Pak")).toBe("free");
+  });
+
+  it("tells the preposition se from the reflexive", () => {
+    expect(bondAfter("se", "sestrou")).toBe("strong");
+    expect(bondAfter("se", "mnou")).toBe("strong");
+    expect(bondAfter("se", "všemi")).toBe("strong");
+    expect(bondAfter("se", "vrátil")).toBe("free");
+    expect(bondAfter("se", "podíval")).toBe("free");
+  });
+
+  it("keeps numbers with their units, signs and groups", () => {
+    expect(bondAfter("5", "km")).toBe("tie");
+    expect(bondAfter("20", "%")).toBe("tie");
+    expect(bondAfter("100", "Kč,")).toBe("tie");
+    expect(bondAfter("18", "hod.")).toBe("tie");
+    expect(bondAfter("1,5", "l")).toBe("tie");
+    expect(bondAfter("10", "000")).toBe("tie");
+    expect(bondAfter("§", "5")).toBe("tie");
+    expect(bondAfter("č.", "12")).toBe("tie");
+    expect(bondAfter("20", "let")).toBe("strong");
+    expect(bondAfter("500", "lidí")).toBe("weak");
+    expect(bondAfter("2026,", "kdy")).toBe("free");
+    expect(bondAfter("2026", "Praha")).toBe("free");
+  });
+
+  it("keeps a date whole", () => {
+    expect(bondAfter("13.", "12.")).toBe("tie");
+    expect(bondAfter("12.", "2026")).toBe("tie");
+    expect(bondAfter("13.", "prosince")).toBe("tie");
+    expect(bondAfter("2.", "kapitola")).toBe("weak");
+    // The year that ends a sentence does not hold the number that starts the next one.
+    expect(bondAfter("2026.", "15")).toBe("free");
+  });
+
+  it("keeps titles, initials and abbreviations with what they introduce", () => {
+    expect(bondAfter("Ing.", "Novák")).toBe("tie");
+    expect(bondAfter("MUDr.", "Jana")).toBe("tie");
+    expect(bondAfter("J.", "Novák")).toBe("tie");
+    expect(bondAfter("J.", "K.")).toBe("tie");
+    expect(bondAfter("tj.", "včera")).toBe("tie");
+    expect(bondAfter("např.", "takhle")).toBe("tie");
+    expect(bondAfter("tzv.", "zázrak")).toBe("tie");
+    expect(bondAfter("s.", "r.")).toBe("tie");
+    expect(bondAfter("r.", "o.")).toBe("tie");
+    expect(bondAfter("a.", "s.,")).toBe("tie");
+    expect(bondAfter("Novák,", "Ph.D.")).toBe("strong");
+  });
+
+  it("keeps a free-standing dash and ellipsis with the word before them", () => {
+    expect(bondAfter("slovo", "–")).toBe("tie");
+    expect(bondAfter("slovo", "—")).toBe("tie");
+    expect(bondAfter("slovo", "…")).toBe("tie");
+    expect(bondAfter("–", "pak")).toBe("free");
+  });
+});
+
+describe("tidying pasted text", () => {
+  it("writes Czech quotation marks", () => {
+    expect(tidyParagraph('Řekl: "Pojď domů." A šel.')).toBe("Řekl: „Pojď domů.“ A šel.");
+    expect(tidyParagraph("Řekl: “Pojď domů.” A šel.")).toBe("Řekl: „Pojď domů.“ A šel.");
+    expect(tidyParagraph("Řekl: „Pojď domů.“ A šel.")).toBe("Řekl: „Pojď domů.“ A šel.");
+    expect(tidyParagraph('("Ano," řekla.)')).toBe("(„Ano,“ řekla.)");
+  });
+
+  it("writes an ellipsis and an en dash between spaces", () => {
+    expect(tidyParagraph("Čekal... a nic. . . .")).toBe("Čekal… a nic…");
+    expect(tidyParagraph("Praha - město věží -- a mostů")).toBe("Praha – město věží – a mostů");
+    expect(tidyParagraph("Praha — město")).toBe("Praha – město");
+    // A hyphen inside a compound stays.
+    expect(tidyParagraph("česko-slovenský, Frýdek-Místek")).toBe("česko-slovenský, Frýdek-Místek");
+  });
+
+  it("fixes the spaces around punctuation", () => {
+    expect(tidyParagraph("Přišel , viděl ; odešel . Opravdu ?")).toBe("Přišel, viděl; odešel. Opravdu?");
+    expect(tidyParagraph("Přišel,viděl.Odešel")).toBe("Přišel, viděl. Odešel");
+    expect(tidyParagraph("Dvojité  mezery   mizí.")).toBe("Dvojité mezery mizí.");
+    // Decimal numbers, times and addresses stay as they are.
+    expect(tidyParagraph("1,5 litru v 18.30 na www.Seznam.cz a jan@Example.com")).toBe("1,5 litru v 18.30 na www.Seznam.cz a jan@Example.com");
+  });
+
+  it("spaces dates and writes the multiplication sign", () => {
+    expect(tidyParagraph("Dne 13.12.2026 to bylo 3x lepší, rozlišení 1920x1080.")).toBe("Dne 13. 12. 2026 to bylo 3× lepší, rozlišení 1920×1080.");
+    expect(tidyParagraph("verze 1.2.3 a 0x10")).toBe("verze 1.2.3 a 0x10");
+  });
+
+  it("drops characters that take no room", () => {
+    expect(plainSpaces("a​b c d﻿")).toBe("ab c d");
+    expect(tidyParagraph("slo­vo​ a druhé")).toBe("slovo a druhé");
+    // The joiner inside an emoji stays.
+    expect(plainSpaces("👨‍👩‍👧")).toBe("👨‍👩‍👧");
+  });
+
+  it("keeps the editor's own marks", () => {
+    expect(tidyParagraph("**Tučně** a *kurzíva*, __podtržení__ a ==zvýraznění==.")).toBe("**Tučně** a *kurzíva*, __podtržení__ a ==zvýraznění==.");
+  });
+
+  it("turns Markdown the slides cannot show into text", () => {
+    expect(markdownInline("Viz [návod](https://example.com/a) a `kód`.")).toBe("Viz návod a kód.");
+    expect(markdownInline("Obrázek ![alt](https://example.com/a.png) zmizí.")).toBe("Obrázek  zmizí.");
+    expect(markdownInline("To je _důležité_ slovo, snake_case zůstává.")).toBe("To je *důležité* slovo, snake_case zůstává.");
+    expect(markdownInline("__podtržení__ zůstává")).toBe("__podtržení__ zůstává");
+  });
+});
+
+describe("reading pasted lines", () => {
+  it("recognises rules, slide labels, headings and list items", () => {
+    for (const rule of ["---", "-----", "***", "___", "* * *", "- - -", "==="]) expect(classifyLine(rule)).toEqual({ kind: "break", text: "" });
+    expect(classifyLine("Slide 3: Proč to funguje")).toEqual({ kind: "break", text: "Proč to funguje" });
+    expect(classifyLine("SLIDE 2")).toEqual({ kind: "break", text: "" });
+    expect(classifyLine("Snímek č. 4 –")).toEqual({ kind: "break", text: "" });
+    expect(classifyLine("## Druhá část")).toEqual({ kind: "heading", text: "Druhá část" });
+    expect(classifyLine("# **Tučný nadpis**")).toEqual({ kind: "heading", text: "Tučný nadpis" });
+    expect(classifyLine("- první bod")).toEqual({ kind: "item", text: "– první bod" });
+    expect(classifyLine("* druhý bod")).toEqual({ kind: "item", text: "• druhý bod" });
+    expect(classifyLine("- [x] hotovo")).toEqual({ kind: "item", text: "– hotovo" });
+    expect(classifyLine("2) třetí bod")).toEqual({ kind: "item", text: "2) třetí bod" });
+    expect(classifyLine("> citovaný řádek")).toEqual({ kind: "text", text: "citovaný řádek" });
+    expect(classifyLine("```ts")).toEqual({ kind: "skip" });
+    expect(classifyLine("Obyčejná věta.")).toEqual({ kind: "text", text: "Obyčejná věta." });
+    // A slide of the story that only starts with the word is text.
+    expect(classifyLine("Slide show začala v osm.")).toEqual({ kind: "text", text: "Slide show začala v osm." });
+  });
+
+  it("reads a bold line as a heading and thread numbers as parts", () => {
+    expect(boldLineHeading("**Proč na tom záleží**")).toBe("Proč na tom záleží");
+    expect(boldLineHeading("**Tučné** slovo ve větě.")).toBeNull();
+    expect(threadPart("1/ První část")).toEqual({ part: 1, text: "První část" });
+    expect(threadPart("2/8 Druhá část")).toEqual({ part: 2, text: "Druhá část" });
+    expect(isThread(["1/ a", "text", "2/ b", "3/8 c"])).toBe(true);
+    expect(isThread(["1/2 kg mouky", "text"])).toBe(false);
+    expect(isThread(["2/ b", "3/ c"])).toBe(false);
+  });
+
+  it("finds a title on the first line", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    expect(leadingTitle(`Noční vlak\n\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    expect(leadingTitle(`# Noční vlak\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    expect(leadingTitle(`**Noční vlak**\n\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    // A first sentence, a first line without a blank line after it, and a short text have no title.
+    expect(leadingTitle(`Vlak zastavil.\n\n${body}`)).toBeNull();
+    expect(leadingTitle(`Noční vlak\n${body}`)).toBeNull();
+    expect(leadingTitle("Noční vlak\n\nKrátce.")).toBeNull();
+    expect(leadingTitle(`- první bod\n\n${body}`)).toBeNull();
+  });
+});

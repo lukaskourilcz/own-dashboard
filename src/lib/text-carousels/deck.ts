@@ -23,21 +23,30 @@ import { bodyRoom, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, wrapOpenMarks } from "./inline";
 import { normalizeStoryText } from "./normalize";
 import { paginateStory, splitOverflow } from "./paginate";
+import { leadingTitle } from "./tidy";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
 
 export type NewDeck = { text: string; title: string; subtitle: string; accent?: Accent; photo?: Photo | null; size?: number; format?: Format; style?: Partial<DeckStyle> };
 
-export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck; truncated: boolean } {
+/**
+ * A new carousel from a pasted story. With no title given, a short first line set apart from the text (or written
+ * as a heading) becomes the cover title and is reported as `detectedTitle`; `deck.bodySize` is below the asked
+ * size when the story needed smaller text to fit the slide limit.
+ */
+export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck; truncated: boolean; detectedTitle: string | null } {
   const size = input.size ?? BODY_SIZE_DEFAULT;
   const format = input.format ?? "4:5";
   const style: DeckStyle = { ...DEFAULT_DECK_STYLE, ...input.style };
-  const { bodies, size: used, truncated } = paginateStory(normalizeStoryText(input.text), { size, measureFor, height: splitHeight(slideHeight({ format })), style });
-  const slides: Slide[] = [coverSlide(input.title.trim(), input.subtitle.trim()), ...bodies.map((body) => emptyTextSlide(body))];
+  const typed = input.title.trim();
+  const lead = typed ? null : leadingTitle(input.text);
+  const { bodies, size: used, truncated } = paginateStory(normalizeStoryText(lead ? lead.rest : input.text), { size, measureFor, height: splitHeight(slideHeight({ format })), style });
+  const slides: Slide[] = [coverSlide(lead ? lead.title : typed, input.subtitle.trim()), ...bodies.map((body) => emptyTextSlide(body))];
   const photo = input.photo ?? null;
   return {
     deck: { version: 1, format, photo, library: photo ? [photo] : [], accent: input.accent ?? "amber", style, bodySize: used, source: input.text.slice(0, 20_000), caption: "", slides },
     truncated,
+    detectedTitle: lead ? lead.title : null,
   };
 }
 
