@@ -782,14 +782,63 @@ export const jobListings: JobListing[] = [
 
 export const jobUserStates: JobUserState[] = [];
 
-export const savedJobPositions: SavedJobPosition[] = [{
-  id: "00000000-0000-4000-8000-000000000099", user_id: UID, listing_id: null,
-  title: "Frontend Engineer", company: "Example Studio", url: "https://example.com/careers/frontend",
-  source: "manual", location: "Remote, Europe", description: "Build accessible React applications.",
-  cover_letter: "Hello Example Studio team, this is a fictional preview letter.",
-  cover_letter_url: "https://docs.google.com/document/d/example-preview-only/edit",
-  readiness: "ready", notes: "Preview only. Check the posting before sending.", saved_at: TS, updated_at: TS,
-}];
+// Dev jobs preview: synthetic offers only. The logo is a square drawn here, so
+// the preview never asks the favicon service; no row has a company website.
+const PREVIEW_LOGO =
+  "data:image/svg+xml," +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1f6feb"/><path d="M9 10h14v3H12.5v2.5H21v3h-8.5V22H23v3H9z" fill="#fff"/></svg>');
+
+function savedAt(daysAgo: number): string {
+  return new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString();
+}
+
+function previewOffer(row: Partial<SavedJobPosition> & Pick<SavedJobPosition, "id" | "title" | "company" | "url">): SavedJobPosition {
+  return {
+    user_id: UID, listing_id: null, source: "manual", location: "Praha", description: null,
+    cover_letter: "", cover_letter_url: null, readiness: "draft", notes: null,
+    saved_at: TS, updated_at: TS, match_score: null, company_website: null, logo_url: null, dismissed_at: null,
+    ...row,
+  };
+}
+
+export const savedJobPositions: SavedJobPosition[] = [
+  previewOffer({
+    id: "00000000-0000-4000-8000-000000000099", title: "Senior Frontend Engineer", company: "Example Studio",
+    url: "https://example.com/careers/frontend", location: "Remote, Europe", description: "Build accessible React applications.",
+    cover_letter: "Hello Example Studio team, this is a fictional preview letter.",
+    cover_letter_url: "https://docs.google.com/document/d/example-preview-only/edit",
+    readiness: "ready", notes: "Preview only. Strong React and TypeScript overlap.", match_score: 88, logo_url: PREVIEW_LOGO,
+    saved_at: savedAt(1),
+  }),
+  previewOffer({
+    id: "00000000-0000-4000-8000-000000000101", title: "Fullstack Engineer (React, Node)", company: "Harbor Analytics",
+    url: "https://example.com/careers/harbor-fullstack", notes: "Preview only. Product team, hybrid in Prague.",
+    match_score: 81, saved_at: savedAt(2),
+  }),
+  previewOffer({
+    id: "00000000-0000-4000-8000-000000000102", title: "AI Product Engineer", company: "Lumen Labs",
+    url: "https://example.com/careers/lumen-ai", location: "Remote, Czechia", notes: "74% match. Preview only.",
+    saved_at: savedAt(3),
+  }),
+  previewOffer({
+    id: "00000000-0000-4000-8000-000000000103", title: "Frontend Developer", company: "Northwind Labs",
+    url: "https://example.com/careers/northwind-frontend", readiness: "needs_review",
+    notes: "Preview only. Asks for German; check before applying.", match_score: 69, saved_at: savedAt(4),
+  }),
+  previewOffer({
+    id: "00000000-0000-4000-8000-000000000104", title: "React Engineer", company: "Quiet Forest",
+    url: "https://example.com/careers/quiet-forest-react", saved_at: savedAt(5),
+  }),
+  previewOffer({
+    id: "00000000-0000-4000-8000-000000000105", title: "Platform Engineer", company: "Pine Systems",
+    url: "https://example.com/careers/pine-platform", match_score: 58, saved_at: savedAt(6), dismissed_at: savedAt(1),
+  }),
+  // Already applied (app-2 has the same link), so Dev jobs keeps it out of the offers.
+  previewOffer({
+    id: "00000000-0000-4000-8000-000000000106", title: "Senior React Engineer", company: "Harbour Systems",
+    url: "https://example.com/careers/senior-react", match_score: 90, saved_at: savedAt(20),
+  }),
+];
 
 export const jobApplications: JobApplication[] = [
   {
