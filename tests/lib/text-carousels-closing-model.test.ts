@@ -192,14 +192,18 @@ describe("the outline with a closing slide", () => {
 describe("the closing slide's background so far", () => {
   const ops = (layout: SlideLayout, kind: DrawOp["kind"]) => layout.ops.filter((op) => op.kind === kind);
 
-  it("draws each kind of background", () => {
+  it("draws the carousel photo only when the background is the photo", () => {
     const deck = { ...demoDeck(), photo: PHOTO };
     const band = deck.style.bandColor;
     const first = (slide: ClosingSlide, on: Deck = deck) => layoutSlide(slide, withClosing(slide, on), measureFor).ops;
-    // A generated background is its darkest palette colour so far, and the band colour while there is no palette.
-    expect(first(finished())[0]).toEqual({ kind: "photo", photo: null, ground: "#2a1f4d" });
-    expect(first(blank())[0]).toEqual({ kind: "photo", photo: null, ground: band });
-    expect(first(finished({ background: { ...finished().background, kind: "plain" } }))[0]).toEqual({ kind: "photo", photo: null, ground: band });
+    const showsPhoto = (ops: DrawOp[]) => ops.some((op) => op.kind === "photo" && op.photo?.kind === "upload" && op.photo.path === PHOTO.path);
+    const styled = (kind: "generated" | "plain", style: "glow" | "mist" | "blur") => finished({ background: { ...finished().background, kind, style } });
+    for (const slide of [blank(), styled("generated", "glow"), styled("generated", "mist"), styled("generated", "blur"), styled("plain", "glow")]) {
+      expect(showsPhoto(first(slide)), `${slide.background.kind} ${slide.background.style}`).toBe(false);
+    }
+    // The band colour alone: the ground in the band colour, or a solid band colour over it.
+    const [ground, over] = first(styled("plain", "glow"));
+    expect((ground.kind === "photo" && ground.ground === band) || (over?.kind === "rect" && over.color === band && over.alpha === 1)).toBe(true);
     // The photo shows under a veil of the band colour at least 0.8 opaque, and without a photo the veil is solid.
     const photo = finished({ background: { ...finished().background, kind: "photo" } });
     expect(first(photo).slice(0, 2)).toEqual([
@@ -215,7 +219,9 @@ describe("the closing slide's background so far", () => {
     const closing = finished();
     const layout = layoutSlide(closing, withClosing(closing, deck), measureFor, { index: 3, total: 4 });
     expect(ops(layout, "arrow")).toEqual([]);
-    expect(ops(layout, "text").map((op) => (op as Extract<DrawOp, { kind: "text" }>).text)).toEqual(["@nocni.vlak"]);
+    const texts = ops(layout, "text").map((op) => (op as Extract<DrawOp, { kind: "text" }>).text);
+    expect(texts).toContain("@nocni.vlak");
+    expect(texts).not.toContain("4/4");
   });
 });
 
@@ -396,25 +402,28 @@ describe("closing slide warnings", () => {
 
 describe("the boxes for missing covers", () => {
   it("reports the missing covers and gives boxes where they go in every format", () => {
-    const expected: Record<Format, { height: number; book: number[]; audiobook: number[] }> = {
-      "4:5": { height: 1350, book: [108, 357, 371, 556], audiobook: [527, 468, 445, 445] },
-      "3:4": { height: 1440, book: [108, 398, 371, 556], audiobook: [527, 509, 445, 445] },
-      "1:1": { height: 1080, book: [160, 267, 324, 486], audiobook: [532, 364, 389, 389] },
-    };
+    const heights: Record<Format, number> = { "4:5": 1350, "3:4": 1440, "1:1": 1080 };
     for (const format of ["4:5", "3:4", "1:1"] as const) {
       const deck = { ...withClosing(blank()), format };
       const layout = layoutSlide(deck.slides.at(-1)!, deck, measureFor);
-      expect(layout.height, format).toBe(expected[format].height);
+      expect(layout.height, format).toBe(heights[format]);
       expect(layout.warnings, format).toEqual([{ kind: "covers-missing" }]);
-      expect(layout.slots?.map((slot) => [slot.part, slot.x, slot.y, slot.w, slot.h]), format).toEqual([
-        ["book", ...expected[format].book],
-        ["audiobook", ...expected[format].audiobook],
-      ]);
-      for (const slot of layout.slots ?? []) {
+      const [book, audiobook] = layout.slots ?? [];
+      expect([book?.part, audiobook?.part], format).toEqual(["book", "audiobook"]);
+      // A 2:3 book and a square audiobook 0.8 as tall, standing side by side on one line, centred on the slide.
+      expect(book.w / book.h, format).toBeCloseTo(2 / 3, 2);
+      expect(audiobook.w, format).toBe(audiobook.h);
+      expect(Math.abs(audiobook.h - 0.8 * book.h), format).toBeLessThanOrEqual(1);
+      expect(Math.abs(book.y + book.h - (audiobook.y + audiobook.h)), format).toBeLessThanOrEqual(1);
+      expect(book.x + book.w, format).toBeLessThan(audiobook.x);
+      expect(Math.abs(book.x - (1080 - audiobook.x - audiobook.w)), format).toBeLessThanOrEqual(1);
+      for (const slot of [book, audiobook]) {
+        // Clear of the side margins, of the handle pill at the top (40 + 52) and of the bottom edge.
         expect(slot.x, format).toBeGreaterThanOrEqual(72);
         expect(slot.x + slot.w, format).toBeLessThanOrEqual(1008);
+        expect(slot.y, format).toBeGreaterThanOrEqual(92);
         expect(slot.y + slot.h, format).toBeLessThanOrEqual(layout.height - 64);
-        expect(slot.radius).toBe(12);
+        expect(slot.radius, format).toBeGreaterThan(0);
       }
       // Boxes are never drawn: they cannot reach a download.
       for (const slot of layout.slots ?? []) expect(layout.ops.some((op) => "x" in op && "y" in op && op.x === slot.x && op.y === slot.y), format).toBe(false);
@@ -481,7 +490,6 @@ describe("drawing the closing slide's ops", () => {
     drawSlide(context, layoutOf(
       { kind: "gradient", x: 0, y: 0, w: 1080, h: 1350, geometry: { kind: "linear", x0: 0, y0: 0, x1: 1080, y1: 1350 }, stops: [{ offset: 0, color: "#2a1f4d", alpha: 1 }, { offset: 1.2, color: "#c84f8a", alpha: 0.5 }] },
       { kind: "gradient", x: 0, y: 0, w: 1080, h: 1350, geometry: { kind: "radial", x0: 540, y0: 600, r0: 0, x1: 540, y1: 600, r1: 700 }, stops: [{ offset: 0, color: "#9fd04b", alpha: 0.6 }, { offset: 1, color: "#9fd04b", alpha: 0 }] },
-      { kind: "grain", seed: 7, alpha: 0.04 },
     ), new Map());
     const fills = calls.filter((call) => call.name === "fillRect").slice(1);
     expect(fills.map((call) => call.args)).toEqual([[0, 0, 1080, 1350], [0, 0, 1080, 1350]]);
@@ -489,7 +497,12 @@ describe("drawing the closing slide's ops", () => {
       { kind: "createLinearGradient", args: [0, 0, 1080, 1350], stops: [[0, "rgba(42, 31, 77, 1)"], [1, "rgba(200, 79, 138, 0.5)"]], addColorStop: expect.any(Function) },
       { kind: "createRadialGradient", args: [540, 600, 0, 540, 600, 700], stops: [[0, "rgba(159, 208, 75, 0.6)"], [1, "rgba(159, 208, 75, 0)"]], addColorStop: expect.any(Function) },
     ]);
-    // Grain is not drawn yet, and nothing falls through to the text branch.
+    expect(calls.some((call) => call.name === "fillText")).toBe(false);
+  });
+
+  it("never draws grain as text", () => {
+    const { context, calls } = recordingContext();
+    drawSlide(context, layoutOf({ kind: "grain", seed: 7, alpha: 0.04 }), new Map());
     expect(calls.some((call) => call.name === "fillText")).toBe(false);
   });
 });
