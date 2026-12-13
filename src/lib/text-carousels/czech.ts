@@ -93,6 +93,9 @@ const UNITS = new Set([
   "ks", "tis.", "mil.", "mld.", "bil.", "km/h", "m/s",
 ]);
 
+/** The same signs as text typed in capitals writes them: KČ, KW, HZ. */
+const UPPER_UNITS = new Set([...UNITS].map((unit) => unit.toLocaleUpperCase("cs")));
+
 /** Nouns that carry a number after them (strana 2, tabulka 3, v roce 1953). */
 const NUMBERED_NOUNS = new Set([
   "strana", "straně", "stranu", "strany", "tabulka", "tabulce", "tabulku", "obrázek", "obrázku", "kapitola", "kapitole", "kapitolu", "díl", "dílu", "díle",
@@ -111,8 +114,10 @@ const NOT_COUNTED = new Set([
 
 const MONTHS = new Set(["ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října", "listopadu", "prosince"]);
 
-const NUMBER = /^[+−-]?\d[\d.,:/×]*$/u;
-const DIGIT_GROUP_START = /^[+−-]?\d{1,4}$/u;
+/** A number, a range of two (5–10, 5-10) or a sum written with a dash for the hellers (100,-). */
+const NUMBER = /^[+−±-]?\d[\d.,:/×]*(?:[–-]\d[\d.,:/×]*)?(?:,[–-])?$/u;
+/** The first group of a number written in groups. The first number of a range may stand before it: 1 500–2 000. */
+const DIGIT_GROUP_START = /^(?:[+−-]?|[\d.,]*\d[–-])\d{1,4}$/u;
 const DIGIT_GROUP_NEXT = /^\d{2,3}(?:\D|$)/u;
 const ORDINAL = /^\d{1,4}\.$/u;
 const DAY_OR_MONTH = /^\d{1,2}\.$/u;
@@ -213,7 +218,16 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
   if (ELLIPSIS.test(next)) return ENDS_SENTENCE.test(word) ? "free" : "tie";
   if (ELLIPSIS.test(word)) return sentenceStart(options.previous) ? "tie" : "free";
 
-  if (ONE_LETTER.has(firstLower)) return "tie";
+  if (ONE_LETTER.has(firstLower)) {
+    // plán A selhal, díl V vyjde: a capital inside a clause names a thing and is no conjunction or preposition.
+    // An A is read so after any lower-case word, a V or an I only after a noun that carries a number.
+    if (word === "A" || word === "I" || word === "V") {
+      readPrevious = true;
+      const previous = options.previous;
+      if (previous !== undefined && /\p{Ll}/u.test(previous) && bare(previous) === core(previous) && (word === "A" || NUMBERED_NOUNS.has(lower(core(previous))))) return "free";
+    }
+    return "tie";
+  }
 
   // Scales and sums: 1 : 50 000, 3 × 200, 10 : 2 = 5.
   if (MATH_SIGN.test(next) && (/\d$/u.test(first) || UNITS.has(first))) return "tie";
@@ -239,13 +253,25 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
       return counted(nextBare, nextCore) ? "strong" : "free";
     }
     if (/[.,:]$/u.test(first)) return "free";
-    // 100 Kč, 5 km; a footnote star after the unit does not hide it.
-    if (UNITS.has(nextNoStop.replace(/\*+$/u, "")) || UNITS.has(nextCore.replace(/\*+$/u, ""))) return "tie";
+    // v roce 2019 s kamarády: a bare "s" after a whole number is the preposition far more often than seconds.
+    // A decimal (9,58 s) and a closed clause (12 s.) are seconds. So is a bare s that ends the paragraph, which
+    // the typesetter ties itself: only it knows where the paragraph ends.
+    const preposition = nextBare === "s" && !/,\d/u.test(first);
+    // 100 Kč, 5 km; a footnote star after the unit does not hide it, nor does what the price is for (299 Kč/měsíc).
+    if (!preposition && (UNITS.has(nextNoStop.replace(/\*+$/u, "")) || UNITS.has(nextCore.replace(/\*+$/u, "")) || UNITS.has(nextCore.split("/")[0]))) return "tie";
     // A title set in capitals: 5 KM, 100 KČ.
-    if (/^\p{Lu}{2,}$/u.test(nextCore) && UNITS.has(lower(nextCore))) return "tie";
-    // 500 lidí, 365 dní. A lone year is followed by anything ("v roce 2024 jsme"), so it holds less.
-    if (counted(nextBare, nextCore)) return YEAR_LIKE.test(first) ? "weak" : "strong";
+    if (/^\p{Lu}{2,}$/u.test(nextCore) && UPPER_UNITS.has(nextCore)) return "tie";
+    // 500 lidí, 365 dní. A lone year is followed by anything ("v roce 2024 jsme"), so it holds less; so does a
+    // range that ends in a year (1990–2000).
+    if (counted(nextBare, nextCore)) return YEAR_LIKE.test(first.replace(/^.*[–-]/u, "")) ? "weak" : "strong";
     return "free";
+  }
+
+  // 2 mil. Kč, 5 tis. km, also where the unit ends the sentence (2 mil. Kč.) or says what the sum is for
+  // (2 mil. Kč/rok). A one-letter sign is left out: after "mil." an A or an s is more often the next word.
+  if (/^(?:tis|mil|mld|bil)\.$/u.test(first)) {
+    const unit = UNITS.has(nextNoStop) ? nextNoStop : nextCore.split("/")[0];
+    if (UNITS.has(unit) && !/^\p{L}$/u.test(unit)) return "tie";
   }
 
   // 2 h 40 min: a unit between two numbers holds the second one.
