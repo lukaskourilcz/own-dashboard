@@ -4,8 +4,9 @@ import { plainText } from "./inline";
 
 /**
  * Text carousels of the Design studio (owner request, 13 December 2026): a long story split across slides for
- * Instagram and Threads. A cover slide carries the title and subtitle; every other slide carries formatted body text
- * on a band over a photo and, optionally, a large pull quote. The deck is stored as one JSON document per carousel
+ * Instagram and Threads. A cover slide carries the title and subtitle; a text slide carries formatted body text on a
+ * band over a photo and, optionally, a large pull quote; a closing slide, always the last, shows the book and
+ * audiobook covers and the shops that sell them. The deck is stored as one JSON document per carousel
  * (`design_carousels.deck`); slides are drawn in the browser, so what the editor shows is what is exported.
  */
 
@@ -157,9 +158,97 @@ export const TextSlideSchema = z.object({
    */
   continues: z.boolean().optional(),
 });
-export const SlideSchema = z.discriminatedUnion("kind", [CoverSlideSchema, TextSlideSchema]);
+
+export const MAX_LOGOS = 12;
+export const CLOSING_HEADING_MAX = 80;
+export const CLOSING_CAPTION_MAX = 120;
+export const LOGO_NAME_MAX = 40;
+/** The longer side of a stored cover or logo can be at most this many pixels. */
+export const PICTURE_SIDE_MAX = 4096;
+/** The two covers of the closing slide. */
+export const CLOSING_COVERS = ["book", "audiobook"] as const;
+export type ClosingCover = (typeof CLOSING_COVERS)[number];
+
+/** A picture the closing slide shows whole and never crops: a cover or a logo. Width and height are the stored file's. */
+export const PictureSchema = z.object({
+  path: z.string().regex(UPLOAD_PATH),
+  width: z.number().int().min(1).max(PICTURE_SIDE_MAX),
+  height: z.number().int().min(1).max(PICTURE_SIDE_MAX),
+  /**
+   * True for a PNG with see-through parts, such as a book cut out of its plain backdrop. Such a picture is drawn
+   * once, with a shadow that follows its shape, and without rounded corners or an edge line.
+   */
+  alpha: z.boolean().optional(),
+});
+export type Picture = z.infer<typeof PictureSchema>;
+
+/** A shop or app on the closing slide: its name, and the logo file the owner uploaded, if any. */
+export const LogoSchema = z.object({
+  name: z.string().max(LOGO_NAME_MAX).regex(/\S/u),
+  picture: PictureSchema.optional(),
+});
+export type Logo = z.infer<typeof LogoSchema>;
+
+/**
+ * Where the closing slide's background comes from: drawn from a palette ("generated"), the slide's photo under a
+ * veil of the band colour ("photo"), or the band colour alone ("plain").
+ */
+export const BACKGROUND_KINDS = ["generated", "photo", "plain"] as const;
+export type BackgroundKind = (typeof BACKGROUND_KINDS)[number];
+/**
+ * How a generated background is drawn: a glow behind the covers, a linear gradient, soft blobs of colour, the
+ * cover blurred over the whole slide, or one colour.
+ */
+export const BACKGROUND_STYLES = ["glow", "linear", "mist", "blur", "solid"] as const;
+export type BackgroundStyle = (typeof BACKGROUND_STYLES)[number];
+export const MAX_PALETTE = 5;
+/** "Other colours" steps the variant up to this number and then starts again at 0. */
+export const BACKGROUND_VARIANT_MAX = 999;
+
+/** Colours taken from the covers, most used first. */
+export const PaletteSchema = z.array(HEX).max(MAX_PALETTE);
+export type Palette = z.infer<typeof PaletteSchema>;
+
+/**
+ * The closing slide's background. Style, palette and variant stay stored while the photo or the band colour is
+ * chosen, so going back to a generated background brings the same one back.
+ */
+export const ClosingBackgroundSchema = z.object({
+  kind: z.enum(BACKGROUND_KINDS),
+  style: z.enum(BACKGROUND_STYLES),
+  /**
+   * Taken in the browser from the covers when one is set, so the layout stays pure and a download draws what the
+   * preview shows. Empty while there is no cover: the carousel's band colour and accent stand in.
+   */
+  palette: PaletteSchema,
+  /** Another angle, order or place of the colours, for the same palette. */
+  variant: z.number().int().min(0).max(BACKGROUND_VARIANT_MAX),
+});
+export type ClosingBackground = z.infer<typeof ClosingBackgroundSchema>;
+/** A new closing slide's background: a glow, in the carousel's colours until a cover gives its own. */
+export const DEFAULT_CLOSING_BACKGROUND: Readonly<ClosingBackground> = { kind: "generated", style: "glow", palette: [], variant: 0 };
+
+/**
+ * The last slide (owner request, 13 December 2026): the book cover and the audiobook cover, a line under them and
+ * the shops and apps that sell them. It stays last in the carousel.
+ */
+export const ClosingSlideSchema = z.object({
+  ...SlideBase,
+  kind: z.literal("closing"),
+  heading: z.string().max(CLOSING_HEADING_MAX),
+  caption: z.string().max(CLOSING_CAPTION_MAX),
+  book: PictureSchema.nullable(),
+  audiobook: PictureSchema.nullable(),
+  logos: z.array(LogoSchema).max(MAX_LOGOS),
+  /** Logos sit on white plates; off for white logos made for a dark ground. */
+  plates: z.boolean(),
+  background: ClosingBackgroundSchema,
+});
+
+export const SlideSchema = z.discriminatedUnion("kind", [CoverSlideSchema, TextSlideSchema, ClosingSlideSchema]);
 export type CoverSlide = z.infer<typeof CoverSlideSchema>;
 export type TextSlide = z.infer<typeof TextSlideSchema>;
+export type ClosingSlide = z.infer<typeof ClosingSlideSchema>;
 export type Slide = z.infer<typeof SlideSchema>;
 
 export const DeckSchema = z.object({
@@ -199,19 +288,47 @@ export function slidePhoto(deck: Deck, slide: Slide): Photo | null {
   return slide.photo === undefined ? deck.photo : slide.photo;
 }
 
+/** Every picture a closing slide shows: covers first, then logo files. Other slides have none. */
+export function closingPictures(slide: Slide): Picture[] {
+  if (slide.kind !== "closing") return [];
+  return [slide.book, slide.audiobook, ...slide.logos.map((logo) => logo.picture)].filter((picture): picture is Picture => Boolean(picture));
+}
+
+/** A picture in the shape the photo cache loads: an upload, never cropped or adjusted. */
+export function picturePhoto(picture: Picture): Photo {
+  return { kind: "upload", path: picture.path, focus: { x: 0.5, y: 0.5 } };
+}
+
+/**
+ * The key a loaded picture is found by, the same as `photoKey(picturePhoto(picture))` in canvas.ts. It lives here
+ * so closing.ts and canvas.ts do not import each other.
+ */
+export function pictureKey(picture: Picture): string {
+  return `upload:${picture.path}`;
+}
+
 /** Every uploaded file the deck still uses, so replaced uploads can be removed from storage. */
 export function uploadPaths(deck: Deck): Set<string> {
   const paths = new Set<string>();
   const add = (photo: Photo | null | undefined) => { if (photo?.kind === "upload") paths.add(photo.path); };
   add(deck.photo);
   for (const photo of deck.library) add(photo);
-  for (const slide of deck.slides) add(slide.photo);
+  for (const slide of deck.slides) {
+    add(slide.photo);
+    // Covers and logo files are uploads too: without them here, closing the editor would delete them.
+    for (const picture of closingPictures(slide)) paths.add(picture.path);
+  }
   return paths;
 }
 
 /** Plain text of a slide for the canvas's accessible name and the slide list. */
 export function slideText(slide: Slide): string {
-  const parts = slide.kind === "cover" ? [slide.title, slide.subtitle] : [plainText(slide.body), plainText(slide.quote)];
+  const parts =
+    slide.kind === "cover"
+      ? [slide.title, slide.subtitle]
+      : slide.kind === "closing"
+        ? [slide.heading, slide.caption, slide.logos.map((logo) => logo.name.trim()).join(", ")]
+        : [plainText(slide.body), plainText(slide.quote)];
   // Each part ends a sentence for a screen reader, without doubling punctuation the owner already wrote.
   return parts.map((part) => part.trim()).filter(Boolean).map((part, index, all) => (index < all.length - 1 && !/[.!?…:]$/u.test(part) ? `${part}.` : part)).join(" ");
 }

@@ -10,6 +10,7 @@ import {
   slidePhoto,
   textStyle,
   type Accent,
+  type ClosingSlide,
   type CoverSlide,
   type Deck,
   type Photo,
@@ -435,8 +436,48 @@ export function layoutText(slide: TextSlide, deck: Deck, measureFor: MeasureFor)
   return { width: SLIDE_WIDTH, height, ops, warnings };
 }
 
+/** The closing slide's photo shows under a veil of the band colour at least this opaque. */
+const CLOSING_VEIL = 0.8;
+
+/** WCAG relative luminance of a #rrggbb colour, from 0 for black to 1 for white. */
+function luminanceOf(hex: string): number {
+  const channel = (index: number) => {
+    const value = Number.parseInt(hex.slice(1 + 2 * index, 3 + 2 * index), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
+}
+
+/** The ground colour the closing slide's background starts from. */
+function closingGround(slide: ClosingSlide, deck: Deck): string {
+  const band = textStyle(deck).bandColor;
+  if (slide.background.kind !== "generated" || !slide.background.palette.length) return band;
+  return slide.background.palette.reduce((darkest, color) => (luminanceOf(color) < luminanceOf(darkest) ? color : darkest));
+}
+
+/**
+ * The closing slide. So far it draws only its background, and a generated background as its darkest colour. The
+ * heading, the covers, the line and the logos are not laid out yet.
+ */
+export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: MeasureFor): SlideLayout {
+  // Not used yet: the heading, the line and the logo names will be measured with it.
+  void measureFor;
+  const height = slideHeight(deck);
+  const look = textStyle(deck);
+  const ground = closingGround(slide, deck);
+  const ops: DrawOp[] = [];
+  if (slide.background.kind === "photo") {
+    const photo = slidePhoto(deck, slide);
+    ops.push({ kind: "photo", photo, ground: GROUND_COLOR });
+    ops.push({ kind: "rect", x: 0, y: 0, w: SLIDE_WIDTH, h: height, color: look.bandColor, alpha: photo ? Math.max(look.bandOpacity, CLOSING_VEIL) : 1 });
+  } else {
+    ops.push({ kind: "photo", photo: null, ground });
+  }
+  return { width: SLIDE_WIDTH, height, ops, warnings: [] };
+}
+
 export function layoutSlide(slide: Slide, deck: Deck, measureFor: MeasureFor, position?: SlidePosition): SlideLayout {
-  const layout = slide.kind === "cover" ? layoutCover(slide, deck, measureFor) : layoutText(slide, deck, measureFor);
+  const layout = slide.kind === "cover" ? layoutCover(slide, deck, measureFor) : slide.kind === "closing" ? layoutClosing(slide, deck, measureFor) : layoutText(slide, deck, measureFor);
   const corners = cornerOps(deck, slide, measureFor, position);
   return corners.length ? { ...layout, ops: [...layout.ops, ...corners] } : layout;
 }

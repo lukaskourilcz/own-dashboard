@@ -649,7 +649,7 @@ export function findInDeck(deck: Deck, query: string, matchCase = false): Match[
   if (!pattern) return [];
   const matches: Match[] = [];
   for (const slide of deck.slides) {
-    const fields: Array<[Match["field"], string]> = slide.kind === "cover" ? [["title", slide.title], ["subtitle", slide.subtitle]] : [["body", slide.body], ["quote", slide.quote]];
+    const fields: Array<[Match["field"], string]> = slide.kind === "closing" ? [["title", slide.heading], ["body", slide.caption]] : slide.kind === "cover" ? [["title", slide.title], ["subtitle", slide.subtitle]] : [["body", slide.body], ["quote", slide.quote]];
     for (const [field, value] of fields) {
       const count = value.match(pattern)?.length ?? 0;
       if (count) matches.push({ slideId: slide.id, field, count });
@@ -678,6 +678,7 @@ export function replaceInDeck(deck: Deck, query: string, replacement: string, ma
     ...deck,
     slides: deck.slides.map((slide) => {
       if (set && !set.has(slide.id)) return slide;
+      if (slide.kind === "closing") return { ...slide, heading: swap(slide.heading, 80), caption: swap(slide.caption, 120) };
       if (slide.kind === "cover") return { ...slide, title: swap(slide.title, 80), subtitle: swap(slide.subtitle, 80) } satisfies CoverSlide;
       return { ...slide, body: swap(slide.body, 2_000), quote: swap(slide.quote, 200) } satisfies TextSlide;
     }),
