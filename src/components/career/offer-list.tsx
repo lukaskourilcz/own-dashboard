@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { CompanyLogo } from "@/components/career/company-logo";
 import { MarkAppliedDialog } from "@/components/career/mark-applied-dialog";
+import { useCoverLetterLinks } from "@/components/career/use-career-library";
 import { useOfferVisibility } from "@/components/career/use-offer-visibility";
+import type { LetterIntent } from "@/components/panels/cover-letters-panel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -21,7 +23,7 @@ export const OFFER_PAGE = 10;
 
 /**
  * The first card of Dev jobs: the saved offers the owner has not applied for, best chance first, each with its
- * logo, the ad link, the chance and the two decisions that remove it from the list.
+ * logo, the ad link, the chance, its letter and the two decisions that remove it from the list.
  */
 export function OfferList({
   offers,
@@ -29,6 +31,8 @@ export function OfferList({
   onRetry,
   setSavedPositions,
   setApplications,
+  isPreview = false,
+  onOpenLetters,
 }: {
   /** Already filtered and sorted by `unansweredOffers`. */
   offers: SavedJobPosition[];
@@ -36,12 +40,30 @@ export function OfferList({
   onRetry: () => void;
   setSavedPositions: Updater<SavedJobPosition[]>;
   setApplications: Updater<JobApplication[]>;
+  isPreview?: boolean;
+  /** Opens Cover letters; without it the rows show no letter control of their own. */
+  onOpenLetters?: (intent: LetterIntent) => void;
 }) {
   const { lang } = useLang();
   const t = devJobs[lang];
   const [expanded, setExpanded] = useState(false);
   const [markFor, setMarkFor] = useState<SavedJobPosition | null>(null);
   const visibility = useOfferVisibility(setSavedPositions);
+  // Only which offers have letters, never the letters' text (owner's letters stay in Cover letters).
+  const links = useCoverLetterLinks(isPreview);
+  const lettersByOffer = useMemo(() => {
+    const map = new Map<string, { count: number; newest: { id: string; updated_at: string } }>();
+    for (const link of links) {
+      if (!link.saved_position_id) continue;
+      const entry = map.get(link.saved_position_id);
+      if (!entry) map.set(link.saved_position_id, { count: 1, newest: link });
+      else {
+        entry.count += 1;
+        if (link.updated_at > entry.newest.updated_at) entry.newest = link;
+      }
+    }
+    return map;
+  }, [links]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   // Where focus goes once a row leaves the list: the row that takes its place, else the heading.
@@ -83,6 +105,8 @@ export function OfferList({
                 key={offer.id}
                 offer={offer}
                 dismissing={visibility.isPending && visibility.variables?.offer.id === offer.id}
+                letters={lettersByOffer.get(offer.id)}
+                onOpenLetters={onOpenLetters}
                 onMarkApplied={() => setMarkFor(offer)}
                 onDismiss={() => {
                   // Set before the write: the list can re-render before a per-call success callback runs.
@@ -121,11 +145,16 @@ export function OfferList({
 function OfferRow({
   offer,
   dismissing,
+  letters,
+  onOpenLetters,
   onMarkApplied,
   onDismiss,
 }: {
   offer: SavedJobPosition;
   dismissing: boolean;
+  /** The offer's letters in Cover letters: how many, and the newest to open. */
+  letters?: { count: number; newest: { id: string } };
+  onOpenLetters?: (intent: LetterIntent) => void;
   onMarkApplied: () => void;
   onDismiss: () => void;
 }) {
@@ -166,14 +195,23 @@ function OfferRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pl-11 sm:shrink-0 sm:flex-col sm:items-end sm:pl-0">
         <Chance score={score} className="hidden sm:block" />
         <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-          {driveLetter && (
+          {/* One letter control: letters in Cover letters, else the Drive link, else Write letter. */}
+          {letters && onOpenLetters ? (
+            <Button variant="ghost" size="sm" onClick={() => onOpenLetters({ open: letters.newest.id })} aria-label={t.linkedLettersLabel(letters.count, offer.title)}>
+              {t.linkedLetters(letters.count)}
+            </Button>
+          ) : driveLetter ? (
             <Button asChild variant="ghost" size="sm">
               <a href={driveLetter} target="_blank" rel="noreferrer" aria-label={t.driveLetterLabel(offer.title)}>
                 {t.driveLetter}
                 <ExternalLink aria-hidden />
               </a>
             </Button>
-          )}
+          ) : onOpenLetters ? (
+            <Button variant="ghost" size="sm" onClick={() => onOpenLetters({ compose: offer.id })} aria-label={t.writeLetterLabel(offer.title)}>
+              {t.writeLetter}
+            </Button>
+          ) : null}
           <Button variant="outline" size="sm" onClick={onMarkApplied} aria-label={t.markAppliedLabel(offer.title)}>
             {t.markApplied}
           </Button>

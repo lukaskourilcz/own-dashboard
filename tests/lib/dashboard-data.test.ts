@@ -89,6 +89,11 @@ describe("dashboard route data boundaries", () => {
 
   it("seeds Dev jobs' offers and applications with the route and loads the rest after the check; Opportunities reads its own contact pages", () => {
     expect([...dashboardDataKeysForTab("career")]).toEqual(["savedJobPositions", "jobApplications"]);
+    // Cover letters needs the offers and applications for its composer; CV reads only its own query.
+    expect([...dashboardDataKeysForTab("cover-letters")]).toEqual(["savedJobPositions", "jobApplications"]);
+    expect([...dashboardDataKeysForTab("cv")]).toEqual([]);
+    expect(onDemandDataKeys("cover-letters")).toEqual([]);
+    expect(onDemandDataKeys("cv")).toEqual([]);
     expect(tabNeedsDashboardData("career", "jobLastRun")).toBe(false);
     expect(tabNeedsDashboardData("career", "jobLastRun", true)).toBe(true);
     expect([...dashboardDataKeysForTab("opportunities")]).toEqual([]);

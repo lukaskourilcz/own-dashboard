@@ -12,7 +12,9 @@ import {
   CodeXml,
   CreditCard,
   FolderInput,
+  FilePenLine,
   FileText,
+  FileUser,
   FolderKanban,
   GalleryHorizontalEnd,
   Gift,
@@ -100,7 +102,11 @@ const ALL_NAV_GROUPS: NavGroup[] = [
   // Career (owner request, 13 December 2026): Dev jobs, the offers not applied for and the sent applications.
   {
     id: "career",
-    items: [{ value: "career", icon: CodeXml }],
+    items: [
+      { value: "career", icon: CodeXml },
+      { value: "cover-letters", icon: FilePenLine },
+      { value: "cv", icon: FileUser },
+    ],
   },
   {
     id: "money",

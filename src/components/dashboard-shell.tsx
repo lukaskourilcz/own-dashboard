@@ -100,6 +100,7 @@ import { qk } from "@/lib/queries/keys";
 import { useDisplayCurrency, useNavCollapsed } from "@/lib/use-prefs";
 import { cn } from "@/lib/utils";
 import { useDict } from "@/lib/i18n";
+import type { LetterIntent } from "@/components/panels/cover-letters-panel";
 import type {
   Account, AiCategory, AiLink, AppNotification, Competitor, CoverLetterTemplate, Cron,
   ImportantDate, InboxItem, Invoice, InvoiceItem, InvoiceSettings,
@@ -110,6 +111,9 @@ import type {
 
 // The Design studio draws on canvases and loads its fonts only when the section opens.
 const DesignStudioPanel = dynamic(() => import("@/components/panels/design-studio-panel").then((module) => module.DesignStudioPanel));
+// Cover letters and CV load their code when the section opens.
+const CoverLettersPanel = dynamic(() => import("@/components/panels/cover-letters-panel").then((module) => module.CoverLettersPanel));
+const CvPanel = dynamic(() => import("@/components/panels/cv-panel").then((module) => module.CvPanel));
 
 type Props = {
   isPreview?: boolean;
@@ -297,6 +301,14 @@ export function DashboardShell(props: Props) {
   const [jobUserStates, setJobUserStates] = useEntityStore(qk.jobUserStates, props.initialJobUserStates, fetchJobUserStates, dataOptions("jobUserStates"));
   const [savedJobPositions, setSavedJobPositions, savedPositionsStatus] = useEntityStore(qk.savedJobPositions, props.initialSavedJobPositions, fetchSavedJobPositions, dataOptions("savedJobPositions"));
   const [jobApplications, setJobApplications, applicationsStatus] = useEntityStore(qk.jobApplications, props.initialJobApplications, fetchJobApplications, dataOptions("jobApplications"));
+  const careerStatus = { ready: savedPositionsStatus.ready && applicationsStatus.ready, failed: savedPositionsStatus.failed || applicationsStatus.failed };
+  // What Dev jobs asks Cover letters to open with; the panel uses it once.
+  const [letterIntent, setLetterIntent] = useState<LetterIntent | null>(null);
+  const openLetters = useCallback((intent: LetterIntent) => {
+    setLetterIntent(intent);
+    setTab("cover-letters");
+  }, [setTab]);
+  const clearLetterIntent = useCallback(() => setLetterIntent(null), []);
   const [jobApplicationEvents] = useEntityStore(qk.jobApplicationEvents, props.initialJobApplicationEvents, fetchJobApplicationEvents, dataOptions("jobApplicationEvents"));
   const [coverLetterTemplates, setCoverLetterTemplates] = useEntityStore(qk.coverLetterTemplates, props.initialCoverLetterTemplates, fetchCoverLetterTemplates, dataOptions("coverLetterTemplates"));
   const [jobLastRun] = useEntityStore<JobScrapeRun | null>(qk.jobLastRun, props.initialJobLastRun, fetchJobLastRun, dataOptions("jobLastRun"));
@@ -372,14 +384,16 @@ export function DashboardShell(props: Props) {
         <MobileNav tab={tab} setTab={setTab} />
         <div key={tab}>
           {isHiddenNavTab(tab) && <p className="mb-3 text-xs text-foreground-subtle">{t.nav.hiddenFromNavigation}</p>}
-          {tab === "home" && <ExecutionHome isPreview={props.isPreview} positions={savedJobPositions} applications={jobApplications} careerStatus={{ ready: savedPositionsStatus.ready && applicationsStatus.ready, failed: savedPositionsStatus.failed || applicationsStatus.failed }} onBacklog={() => setTab("backlog")} onGrowth={() => setTab("growth")} onCareer={() => setTab("career")} />}
+          {tab === "home" && <ExecutionHome isPreview={props.isPreview} positions={savedJobPositions} applications={jobApplications} careerStatus={careerStatus} onBacklog={() => setTab("backlog")} onGrowth={() => setTab("growth")} onCareer={() => setTab("career")} />}
           {tab === "inbox" && <InboxPanel items={inboxItems} setItems={setInboxItems} notifications={notifications} setNotifications={setNotifications} />}
           {tab === "work" && <WorkOverviewPanel projects={activeProjects} organizations={organizations} invoices={invoices} jobApplications={jobApplications} importantDates={importantDates} todos={operationalTodos} costs={projectCosts} crons={crons} reviews={weeklyReviews} setReviews={setWeeklyReviews} reviewsStatus={weeklyReviewsStatus} lastWeekCalendar={lastWeekCalendar} lastWeekCalendarStatus={lastWeekCalendarStatus} isPreview={props.isPreview} previewMarketingCalendars={props.previewMarketingCalendars} />}
           {tab === "projects" && <ProjectsPanel projects={projects} setProjects={setProjects} costs={projectCosts} setCosts={setProjectCosts} crons={crons} setCrons={setCrons} displayCurrency={displayCurrency} setDisplayCurrency={setDisplayCurrency} initialVisibleIds={props.repoVisibleIds} selectedProjectId={selectedProjectId ?? undefined} onOpenProject={openProject} todos={todos} notes={notes} setNotes={setNotes} invoices={invoices} invoiceItems={invoiceItems} subscriptions={subscriptions} subscriptionAllocations={subscriptionAllocations} transactions={transactions} organizations={organizations} importantDates={importantDates} prompts={prompts} inboxItems={inboxItems} repoNotes={repoNotes} setRepoNotes={setRepoNotes} repoLinks={repoLinks} setRepoLinks={setRepoLinks} communications={projectCommunications} setCommunications={setProjectCommunications} aiLinks={aiLinks} aiCategories={aiCategories} projectLinks={projectLinks} setProjectLinks={setProjectLinks} promptLinks={promptLinks} competitors={competitors} setCompetitors={setCompetitors} syncRepositories={!props.isPreview} isPreview={props.isPreview} />}
           {tab === "competition" && <CompetitionPanel projects={projects} competitors={competitors} setCompetitors={setCompetitors} onOpenProject={openProject} />}
           {tab === "opportunities" && <OpportunitiesPanel isPreview={props.isPreview} />}
           {tab === "clients" && <ClientsPanel organizations={organizations} setOrganizations={setOrganizations} projects={activeProjects} invoices={invoices} invoiceItems={invoiceItems} todos={operationalTodos} notes={notes} importantDates={importantDates} displayCurrency={displayCurrency} />}
-          {tab === "career" && <JobsPanel activated={activatedTabs.has("career")} onActivate={() => activateTab("career")} isPreview={props.isPreview} listings={jobListings} userStates={jobUserStates} setUserStates={setJobUserStates} savedPositions={savedJobPositions} setSavedPositions={setSavedJobPositions} careerStatus={{ ready: savedPositionsStatus.ready && applicationsStatus.ready, failed: savedPositionsStatus.failed || applicationsStatus.failed }} applications={jobApplications} setApplications={setJobApplications} events={jobApplicationEvents} templates={coverLetterTemplates} setTemplates={setCoverLetterTemplates} lastRun={jobLastRun} userId={user.id} />}
+          {tab === "career" && <JobsPanel activated={activatedTabs.has("career")} onActivate={() => activateTab("career")} isPreview={props.isPreview} listings={jobListings} userStates={jobUserStates} setUserStates={setJobUserStates} savedPositions={savedJobPositions} setSavedPositions={setSavedJobPositions} careerStatus={careerStatus} applications={jobApplications} setApplications={setJobApplications} events={jobApplicationEvents} templates={coverLetterTemplates} setTemplates={setCoverLetterTemplates} lastRun={jobLastRun} userId={user.id} onOpenLetters={openLetters} />}
+          {tab === "cover-letters" && <CoverLettersPanel isPreview={props.isPreview} savedPositions={savedJobPositions} applications={jobApplications} careerStatus={careerStatus} intent={letterIntent} onIntentHandled={clearLetterIntent} />}
+          {tab === "cv" && <CvPanel isPreview={props.isPreview} />}
           {tab === "invoices" && <InvoicesPanel invoices={invoices} setInvoices={setInvoices} items={invoiceItems} setItems={setInvoiceItems} settings={invoiceSettings} setSettings={setInvoiceSettings} userId={user.id} displayCurrency={displayCurrency} organizations={organizations} projects={activeProjects} transactions={transactions} />}
           {tab === "money" && <DevFinancePanel isPreview={props.isPreview} subscriptions={subscriptions} allocations={subscriptionAllocations} transactions={transactions} projects={projects} projectCosts={projectCosts} crons={crons} displayCurrency={displayCurrency} setDisplayCurrency={setDisplayCurrency} onOpenSubscriptions={() => setTab("subscriptions")} onOpenProject={openProject} />}
           {(tab === "accounts" || tab === "transactions" || tab === "categories") && financePanel}

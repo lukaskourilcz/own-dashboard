@@ -28,7 +28,8 @@ export function useCoverLetters(isPreview: boolean) {
   const client = useQueryClient();
   const query = useQuery({
     queryKey: qk.coverLetters,
-    queryFn: isPreview ? () => previewCoverLetters : fetchCoverLetters,
+    // A refetch on the preview keeps what was changed there instead of going back to the synthetic rows.
+    queryFn: isPreview ? () => client.getQueryData<CoverLetter[]>(qk.coverLetters) ?? previewCoverLetters : fetchCoverLetters,
     initialData: isPreview ? previewCoverLetters : undefined,
     staleTime: isPreview ? Infinity : 60_000,
   });
@@ -92,7 +93,7 @@ export function useCvVersions(isPreview: boolean) {
   const client = useQueryClient();
   const query = useQuery({
     queryKey: qk.cvVersions,
-    queryFn: isPreview ? () => previewCvVersions : fetchCvVersions,
+    queryFn: isPreview ? () => client.getQueryData<CvVersion[]>(qk.cvVersions) ?? previewCvVersions : fetchCvVersions,
     initialData: isPreview ? previewCvVersions : undefined,
     staleTime: isPreview ? Infinity : 60_000,
   });

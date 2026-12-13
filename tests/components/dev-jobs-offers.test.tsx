@@ -9,10 +9,16 @@ import type { JobApplication, SavedJobPosition } from "@/lib/types";
 type Call = { table?: string; rpc?: string; payload: unknown; filters: [string, unknown][] };
 const calls: Call[] = [];
 let failNext = false;
+// Rows a read of `cover_letters` returns (synthetic).
+let letterRows: Record<string, unknown>[] = [];
 
 function builder(call: Call, result: () => { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {};
   chain.eq = (column: string, value: unknown) => { call.filters.push([column, value]); return chain; };
+  chain.ilike = (column: string, value: unknown) => { call.filters.push([`ilike:${column}`, value]); return chain; };
+  chain.not = (column: string, operator: string, value: unknown) => { call.filters.push([`not:${column}:${operator}`, value]); return chain; };
+  chain.order = () => chain;
+  chain.limit = () => chain;
   chain.select = () => chain;
   chain.single = () => Promise.resolve(result());
   chain.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve(result()).then(resolve, reject);
@@ -29,6 +35,7 @@ function outcome(data: unknown) {
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     from: (table: string) => ({
+      select: () => builder({ table, payload: "select", filters: [] }, () => ({ data: letterRows, error: null })),
       update: (payload: Record<string, unknown>) => {
         const call: Call = { table, payload, filters: [] };
         calls.push(call);
@@ -154,6 +161,7 @@ async function submit(form: HTMLFormElement) {
 beforeEach(() => {
   calls.length = 0;
   failNext = false;
+  letterRows = [];
   document.documentElement.lang = "en";
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   container = document.createElement("div");
@@ -242,6 +250,26 @@ describe("Dev jobs offers not applied for", () => {
     expect(calls[0].filters).toEqual([["id", "a"]]);
     expect(rows().map((row) => row.querySelector("a[data-offer-title]")?.textContent)).toEqual(["AI Product Engineer", "React Engineer"]);
     expect(document.activeElement?.textContent).toBe("AI Product Engineer");
+  });
+
+  it("offers each offer its letter: the letters in Cover letters, the Drive letter, or Write letter", async () => {
+    letterRows = [
+      { id: "letter-old", saved_position_id: "b", updated_at: "2026-12-02T10:00:00Z" },
+      { id: "letter-new", saved_position_id: "b", updated_at: "2026-12-05T10:00:00Z" },
+    ];
+    const onOpenLetters = vi.fn();
+    render(<OfferList offers={[EXAMPLE, LUMEN, QUIET]} status={READY} onRetry={() => undefined} setSavedPositions={() => undefined} setApplications={() => undefined} onOpenLetters={onOpenLetters} />);
+    await until(() => !!button(rows()[1], "Letter (2): AI Product Engineer"));
+    const [first, second, third] = rows();
+    // A Drive letter stays the control when no letter in Cover letters is linked.
+    expect(first.querySelector("a[aria-label^='Letter in Drive']")).not.toBeNull();
+    expect(button(first, "Write letter: Senior Frontend Engineer")).toBeUndefined();
+    act(() => button(second, "Letter (2): AI Product Engineer")!.click());
+    expect(onOpenLetters).toHaveBeenLastCalledWith({ open: "letter-new" });
+    expect(button(second, "Letter (2): AI Product Engineer")?.textContent).toBe("Letter (2)");
+    act(() => button(third, "Write letter: React Engineer")!.click());
+    expect(onOpenLetters).toHaveBeenLastCalledWith({ compose: "c" });
+    expect(third.querySelectorAll("button")).toHaveLength(3);
   });
 
   it("keeps the offer when dismissing fails", async () => {

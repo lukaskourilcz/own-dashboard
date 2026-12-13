@@ -80,6 +80,7 @@ import {
   type MoreView,
 } from "@/components/career/dev-jobs-more";
 import type { Availability } from "@/lib/jobs/availability";
+import type { LetterIntent } from "@/components/panels/cover-letters-panel";
 import type { LetterLanguage } from "@/lib/jobs/letter-helper";
 
 // Fit-level → badge tone. Warmer/greener = stronger match.
@@ -120,6 +121,8 @@ type Props = {
   setTemplates: Updater<CoverLetterTemplate[]>;
   lastRun: JobScrapeRun | null;
   userId: string;
+  /** Open Cover letters: the composer for an offer, or one letter. */
+  onOpenLetters: (intent: LetterIntent) => void;
 };
 
 /**
@@ -143,6 +146,7 @@ export function JobsPanel({
   setTemplates,
   lastRun,
   userId,
+  onOpenLetters,
 }: Props) {
   const tj = useDict().jobs;
   const { lang } = useLang();
@@ -302,6 +306,8 @@ export function JobsPanel({
             onRetry={retryLists}
             setSavedPositions={setSavedPositions}
             setApplications={setApplications}
+            isPreview={isPreview}
+            onOpenLetters={onOpenLetters}
           />
           <SentApplications
             applications={applications}
