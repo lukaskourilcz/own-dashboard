@@ -300,3 +300,24 @@ describe("2026-12-13 Dev jobs offer fields", () => {
     expect(guide).toMatch(/Dev jobs: score, logo and dismissal on saved offers, 13 December 2026 \(unapplied\)/);
   });
 });
+
+describe("2026-12-13 Cover letters and CV versions", () => {
+  it("adds two own-only tables, checks the linked offer's owner and copies or deletes nothing", () => {
+    const sql = code("20261213205804_cover_letters_and_cv_versions.sql");
+    for (const table of ["cover_letters", "cv_versions"]) {
+      expect(sql).toContain(`create table public.${table}`);
+      expect(sql).toMatch(new RegExp(`alter table public\\.${table} enable row level security`));
+      expect(sql).toMatch(new RegExp(`revoke all on public\\.${table} from public, anon, authenticated`));
+      expect(sql).toMatch(new RegExp(`user_id uuid not null default auth\\.uid\\(\\) references auth\\.users`));
+      for (const action of ["select", "insert", "update", "delete"]) expect(sql).toMatch(new RegExp(`${table}_${action}_own[^;]*\\(select auth\\.uid\\(\\)\\) = user_id`));
+      expect(sql).toMatch(new RegExp(`create trigger ${table}_touch before insert or update on public\\.${table}`));
+    }
+    expect(sql).toMatch(/saved_position_id uuid references public\.saved_job_positions\(id\) on delete set null/);
+    for (const action of ["insert", "update"]) expect(sql).toMatch(new RegExp(`cover_letters_${action}_own[^;]*exists \\(\\s*select 1 from public\\.saved_job_positions s where s\\.id = saved_position_id and s\\.user_id = \\(select auth\\.uid\\(\\)\\)`));
+    expect(sql).toMatch(/language in \('en', 'cs'\)/);
+    expect(sql).toMatch(/doc_url ~ '\^https:\/\/docs\\\.google\\\.com\/document\/d\/\[A-Za-z0-9_-\]\{20,\}\/'/);
+    expect(sql).toMatch(/create unique index cv_versions_owner_role_language on public\.cv_versions \(user_id, lower\(btrim\(role\)\), language\)/);
+    expect(sql).not.toMatch(/drop table|delete from|drop column|disable row level security|insert into|update public\./i);
+    expect(guide).toMatch(/Cover letters and CV, 13 December 2026 \(unapplied\)/);
+  });
+});
