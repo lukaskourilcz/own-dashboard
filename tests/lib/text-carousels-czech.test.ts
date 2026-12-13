@@ -140,10 +140,10 @@ describe("tidying pasted text", () => {
   });
 
   it("drops characters that take no room", () => {
-    expect(plainSpaces("a​b c d﻿")).toBe("ab c d");
-    expect(tidyParagraph("slo­vo​ a druhé")).toBe("slovo a druhé");
+    expect(plainSpaces("a\u200bb\u00a0c\u2009d\ufeff")).toBe("ab c d");
+    expect(tidyParagraph("slo\u00advo\u200b a\u00a0druhé")).toBe("slovo a druhé");
     // The joiner inside an emoji stays.
-    expect(plainSpaces("👨‍👩‍👧")).toBe("👨‍👩‍👧");
+    expect(plainSpaces("👨\u200d👩\u200d👧")).toBe("👨\u200d👩\u200d👧");
   });
 
   it("keeps the editor's own marks", () => {

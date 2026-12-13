@@ -50,7 +50,7 @@ describe("normalizeStoryText", () => {
   });
 
   it("drops soft hyphens, tabs and repeated spaces", () => {
-    expect(normalizeStoryText("Jedna­dva\t tři   čtyři.")).toEqual(["Jednadva tři čtyři."]);
+    expect(normalizeStoryText("Jedna\u00addva\t tři   čtyři.")).toEqual(["Jednadva tři čtyři."]);
   });
 
   it.each([
