@@ -6,11 +6,11 @@
  */
 
 /** Characters that take no room and only confuse measuring: zero-width spaces, joiners between words, direction marks. */
-const INVISIBLE = /[​‌⁠﻿­‎‏‪-‮]/gu;
+const INVISIBLE = /[\u200b\u200c\u2060\ufeff\u00ad\u200e\u200f\u202a-\u202e]/gu;
 
 /** Removes invisible characters and turns every kind of space into a plain one. Emoji joiners (U+200D) stay. */
 export function plainSpaces(text: string): string {
-  return text.replace(INVISIBLE, "").replace(/[\t   -   　]+/gu, " ");
+  return text.replace(INVISIBLE, "").replace(/[\t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+/gu, " ");
 }
 
 const URL_LIKE = /^(?:https?:\/\/|www\.)|@\S+\.\S/iu;
@@ -87,7 +87,7 @@ const FENCE = /^(?:```|~~~)/u;
 const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}\s*[:.)–—-]?\s*(.*)$/iu;
 const HEADING = /^#{1,6}\s+(.+?)\s*#*$/u;
 const BOLD_LINE = /^\*\*([^*]+)\*\*:?$/u;
-const BULLET = /^([-–—*+•·▪◦‣])\s+(?:\[[ xX]\]\s+)?(.+)$/u;
+const BULLET = /^([-–—*+•·\u25aa\u25e6\u2023])\s+(?:\[[ xX]\]\s+)?(.+)$/u;
 const NUMBERED = /^(\d{1,2})([.)])\s+(.+)$/u;
 const BLOCKQUOTE = /^>+\s?(.*)$/u;
 

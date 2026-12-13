@@ -13,7 +13,7 @@ const SENTENCE_START = /^["'„“«([–—-]?\s?[\p{Lu}\d]/u;
 const WORD_HYPHEN_END = /\p{L}-$/u;
 
 function cleanLine(line: string): string {
-  return line.replace(/­/g, "").replace(/[\t    ]+/g, " ").trim();
+  return line.replace(/\u00ad/g, "").replace(/[\t\u00a0\u2007\u202f ]+/g, " ").trim();
 }
 
 /**
