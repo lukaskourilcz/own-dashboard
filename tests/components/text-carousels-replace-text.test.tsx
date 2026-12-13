@@ -39,7 +39,7 @@ function carouselOf(text: string, withCover = true): Carousel {
   let first = true;
   const slides = made.slides.flatMap((slide): Slide[] => {
     if (slide.kind === "cover") return withCover ? [slide] : [];
-    if (!first) return [slide];
+    if (slide.kind !== "text" || !first) return [slide];
     first = false;
     return [{ ...slide, photo: PHOTO, band: "top" }];
   });

@@ -139,11 +139,11 @@ type FocusRequest =
 
 /**
  * Every slide's text in one scrolling column, to write and cut a story without opening slides one by one. The
- * cover is a read-only row with its title; each text slide is a field that grows with its text, with its issue
- * and length under it and buttons to split it at the cursor, join it with the slide above or delete it.
- * Formatting marks stay as typed. After a split the cursor moves into the new slide, after a join into the
- * joined one, after a delete into a neighbour. A long paste, or one with line breaks, is handed to the editor,
- * which cleans it and lets it flow on to new slides as in the single slide's field.
+ * cover and the closing slide are read-only rows with their title or heading; each text slide is a field that
+ * grows with its text, with its issue and length under it and buttons to split it at the cursor, join it with the
+ * slide above or delete it. Formatting marks stay as typed. After a split the cursor moves into the new slide,
+ * after a join into the joined one, after a delete into a neighbour. A long paste, or one with line breaks, is
+ * handed to the editor, which cleans it and lets it flow on to new slides as in the single slide's field.
  */
 export function OutlineEditor({ deck, activeId, issues, onActivate, onChangeBody, onPasteText, onSplit, onMergeUp, onRemove, t }: {
   deck: Deck;
@@ -228,13 +228,14 @@ export function OutlineEditor({ deck, activeId, issues, onActivate, onChangeBody
         {slides.map((slide, index) => {
           const active = slide.id === activeId;
           const issue = issues.get(slide.id);
-          if (slide.kind === "cover") {
-            const title = slide.title.trim();
+          if (slide.kind !== "text") {
+            // The cover shows its title; the closing slide its heading, or its line when it has no heading.
+            const title = slide.kind === "cover" ? slide.title.trim() : slide.heading.trim() || slide.caption.trim();
             return (
               <li key={slide.id} aria-current={active ? "true" : undefined} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1">
                 <Chip number={index + 1} active={active} className={slide.hidden ? "opacity-50" : undefined} />
                 <p className="min-w-0 truncate text-[13px]">
-                  <span className="text-foreground-muted">{t.editor.cover} · </span>
+                  <span className="text-foreground-muted">{slide.kind === "cover" ? t.editor.cover : t.closing.row} · </span>
                   <span className={title ? "font-medium text-foreground" : "text-foreground-subtle"}>{title || o.untitled}</span>
                 </p>
                 {issue && <p className={cn("text-xs", issue.level === "error" ? "text-destructive" : "text-foreground-muted")}>{issue.text}</p>}

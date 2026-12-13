@@ -1,3 +1,4 @@
+import { contrast } from "./color";
 import { styleSlides } from "./deck";
 import { ACCENT_LAYERS } from "./layout";
 import { coverStyle, DEFAULT_DECK_STYLE, DEFAULT_TEXT_STYLE, type Accent, type CoverSlide, type Deck, type DeckStyle, type TextSlide, type TextStyle } from "./model";
@@ -41,19 +42,8 @@ export function lookMarkColor(preset: LookPreset): string {
   return preset.style.markColor ?? ACCENT_LAYERS[preset.accent][0];
 }
 
-function luminance(hex: string): number {
-  const channel = (at: number) => {
-    const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-}
-
-/** WCAG contrast of two `#rrggbb` colours: 1 for the same colour, 21 for black on white. */
-export function contrast(a: string, b: string): number {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (light + 0.05) / (dark + 0.05);
-}
+/** WCAG contrast lives in color.ts, which layout.ts can import without a cycle; it stays available from here. */
+export { contrast };
 
 /** Below this a cover title is hard to read on its band (the WCAG minimum for large text). */
 const TITLE_CONTRAST = 3;

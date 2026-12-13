@@ -1,6 +1,6 @@
 import { cssFamily, facesFor, type FontFamily } from "./fonts";
-import { fontCss, layoutSlide, memoMeasureFor, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
-import { coverStyle, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
+import { fontCss, layoutSlide, memoMeasureFor, type DrawOp, type DrawShadow, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
+import { coverStyle, pictureKey, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
 /**
  * Browser-only drawing of slide layouts. The editor preview, the thumbnails and the exported pictures all go
@@ -169,6 +169,97 @@ function drawPhoto(context: CanvasRenderingContext2D, image: PhotoImage, photo: 
   }
 }
 
+type ImageOp = Extract<DrawOp, { kind: "image" }>;
+type GradientOp = Extract<DrawOp, { kind: "gradient" }>;
+
+/** A rounded box as the current path; a plain one where the canvas cannot round corners. */
+function boxPath(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number) {
+  context.beginPath();
+  if (radius > 0 && typeof context.roundRect === "function") context.roundRect(x, y, w, h, radius);
+  else context.rect(x, y, w, h);
+}
+
+/** Sets a shadow in slide pixels. Canvas shadows ignore the transform, so blur and offset are scaled here. */
+function castShadow(context: CanvasRenderingContext2D, shadow: DrawShadow, scale: number) {
+  context.shadowColor = shadow.color;
+  context.shadowBlur = shadow.blur * scale;
+  context.shadowOffsetX = 0;
+  context.shadowOffsetY = shadow.offsetY * scale;
+}
+
+/**
+ * A cover or a logo file, whole in its box; the layout gives the box the picture's own shape. While the picture is
+ * not loaded, or failed, a faint box in the placeholder colour stands in; a download stops before it would draw one.
+ *
+ * A picture with see-through parts is drawn once, with its shadow, so the shadow follows its shape. Drawn twice,
+ * its half see-through edges would come out darker. An opaque picture casts its shadow from its rounded box, is
+ * drawn clipped to that box and gets the edge line the layout asks for. Every shadow is set between save and
+ * restore, so nothing drawn after the picture gets one.
+ */
+function drawPicture(context: CanvasRenderingContext2D, op: ImageOp, photos: PhotoSource, scale: number) {
+  const image = photos.get(pictureKey(op.picture));
+  if (!image) {
+    context.globalAlpha = 0.12;
+    context.fillStyle = op.placeholder;
+    boxPath(context, op.x, op.y, op.w, op.h, op.radius);
+    context.fill();
+    return;
+  }
+  if (op.picture.alpha) {
+    context.save();
+    if (op.shadow) castShadow(context, op.shadow, scale);
+    context.drawImage(image, op.x, op.y, op.w, op.h);
+    context.restore();
+    return;
+  }
+  if (op.shadow) {
+    // The box is filled only to cast the shadow; the picture covers the fill.
+    context.save();
+    castShadow(context, op.shadow, scale);
+    context.fillStyle = "#000000";
+    boxPath(context, op.x, op.y, op.w, op.h, op.radius);
+    context.fill();
+    context.restore();
+  }
+  context.save();
+  boxPath(context, op.x, op.y, op.w, op.h, op.radius);
+  context.clip();
+  context.drawImage(image, op.x, op.y, op.w, op.h);
+  context.restore();
+  if (op.edge) {
+    // A 2 px line just inside the box, so it never shows beyond the picture.
+    context.strokeStyle = op.edge;
+    context.lineWidth = 2;
+    boxPath(context, op.x + 1, op.y + 1, op.w - 2, op.h - 2, Math.max(0, op.radius - 1));
+    context.stroke();
+  }
+}
+
+/** A #rrggbb colour at an opacity, as the canvas reads it. */
+function rgba(hex: string, alpha: number): string {
+  const channel = (index: number) => Number.parseInt(hex.slice(1 + 2 * index, 3 + 2 * index), 16);
+  return `rgba(${channel(0)}, ${channel(1)}, ${channel(2)}, ${alpha})`;
+}
+
+/**
+ * Fills the op's box with its gradient. A context that cannot make gradients draws nothing. A stop whose colour is
+ * not #rrggbb, or whose offset or opacity is not a number, is skipped: the canvas would throw on it and the rest of
+ * the slide would not be drawn. With no stop left the box stays as it is, which is what a browser draws.
+ */
+function drawGradient(context: CanvasRenderingContext2D, op: GradientOp) {
+  const stops = op.stops.filter((stop) => /^#[0-9a-f]{6}$/i.test(stop.color) && Number.isFinite(stop.offset) && Number.isFinite(stop.alpha));
+  if (!stops.length) return;
+  const shape = op.geometry;
+  const gradient = shape.kind === "linear"
+    ? context.createLinearGradient(shape.x0, shape.y0, shape.x1, shape.y1)
+    : context.createRadialGradient(shape.x0, shape.y0, shape.r0, shape.x1, shape.y1, shape.r1);
+  if (!gradient) return;
+  const clamp = (value: number) => Math.min(1, Math.max(0, value));
+  for (const stop of stops) gradient.addColorStop(clamp(stop.offset), rgba(stop.color, clamp(stop.alpha)));
+  context.fillStyle = gradient;
+  context.fillRect(op.x, op.y, op.w, op.h);
+}
+
 export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout, photos: PhotoSource, scale = 1) {
   context.save();
   context.setTransform(scale, 0, 0, scale, 0, 0);
@@ -210,6 +301,14 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
       context.lineTo(op.x + half, op.y);
       context.lineTo(op.x + half * 0.2, op.y + half * 0.7);
       context.stroke();
+    } else if (op.kind === "image") {
+      drawPicture(context, op, photos, scale);
+    } else if (op.kind === "gradient") {
+      drawGradient(context, op);
+    } else if (op.kind === "grain") {
+      // Not drawn, and the layout makes none. Measured on a JPG export at 0.92: the glow steps one level in 255 at
+      // a time. Noise broke up the flat steps but left the rings as strong, about one level, and they are hard to
+      // see at normal contrast, so grain would only add noise.
     } else {
       context.font = fontCss(op.font);
       context.fillStyle = op.color;

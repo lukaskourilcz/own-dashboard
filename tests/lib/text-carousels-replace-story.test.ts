@@ -35,6 +35,7 @@ function workedOn(text: string): Deck {
   let seen = -1;
   const slides = made.slides.map((slide): Slide => {
     if (slide.kind === "cover") return { ...slide, band: "top", titleSize: 120, style: { textColor: "#f0e0c0" } };
+    if (slide.kind !== "text") return slide;
     seen += 1;
     if (seen === 0) return { ...slide, photo: UPLOAD, style: { textColor: "#ffeecc", align: "left" }, band: "top", quote: "Mlha nad kolejemi", size: 30, hidden: true };
     if (seen === 1) return { ...slide, photo: null, band: "bottom" };

@@ -1,18 +1,26 @@
+import { averageColor, bestText, isLight, mix, NEAR_BLACK, readableOn, WHITE } from "./color";
+import { defaultPalette, generatedBackground, type Box, type GeneratedBackground } from "./closing-background";
 import { BODY_WEIGHTS, cssFamily, HEAVY_WEIGHTS, TITLE_WEIGHTS, type BodyFont, type FontFamily } from "./fonts";
 import { plainText, type InlineStyle } from "./inline";
 import {
   BODY_SIZE_MIN,
   coverStyle,
   DEFAULT_TEXT_STYLE,
+  INVISIBLE_CHARACTERS,
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
   slideHeight,
   slidePhoto,
   textStyle,
   type Accent,
+  type ClosingCover,
+  type ClosingSlide,
   type CoverSlide,
   type Deck,
+  type Format,
+  type Logo,
   type Photo,
+  type Picture,
   type Slide,
   type TextSlide,
   type TextStyle,
@@ -78,21 +86,63 @@ export const ACCENT_LAYERS: Record<Accent, readonly [string, string, string]> = 
 };
 
 export type TextAlign = "left" | "center" | "right";
+
+/** A shadow in slide pixels. The canvas scales blur and offset itself, since shadows ignore the transform. */
+export type DrawShadow = { color: string; blur: number; offsetY: number };
+/**
+ * One colour of a gradient: where it sits from 0 to 1, a #rrggbb colour and its opacity from 0 to 1. The canvas
+ * skips a stop with any other colour form, such as #rgb or rgba(), and clamps offset and opacity to 0 to 1.
+ */
+export type GradientStop = { offset: number; color: string; alpha: number };
+/** A linear gradient from one point to another, or a radial one between two circles, in slide pixels. */
+export type GradientGeometry =
+  | { kind: "linear"; x0: number; y0: number; x1: number; y1: number }
+  | { kind: "radial"; x0: number; y0: number; r0: number; x1: number; y1: number; r1: number };
+
 export type DrawOp =
+  /**
+   * The slide's ground colour, then the photo over it. The closing slide's blurred cover background is this op
+   * too: `picturePhoto(cover)` with `blur` and `darken` set, so it loads and draws like any photo.
+   */
   | { kind: "photo"; photo: Photo | null; ground: string }
   | { kind: "rect"; x: number; y: number; w: number; h: number; color: string; alpha: number; radius?: number }
   /** Rectangles filled together as one path: see-through ones that touch show no line where they meet. */
   | { kind: "shape"; rects: Array<{ x: number; y: number; w: number; h: number }>; color: string; alpha: number }
   | { kind: "text"; text: string; x: number; y: number; font: FontSpec; color: string; align: TextAlign; shadow?: boolean }
-  | { kind: "arrow"; x: number; y: number; size: number; color: string };
+  | { kind: "arrow"; x: number; y: number; size: number; color: string }
+  /**
+   * A cover or a logo file, shown whole in its box. `placeholder` fills the box while the picture is not loaded or
+   * failed; a download stops before it would draw one. A picture with `alpha` is drawn once with its shadow, which
+   * then follows its shape; the layout gives it radius 0 and no edge, as a rounded box would not fit its shape.
+   */
+  | { kind: "image"; picture: Picture; x: number; y: number; w: number; h: number; radius: number; shadow: DrawShadow | null; edge: string | null; placeholder: string }
+  /** A box filled with a gradient, for the closing slide's generated backgrounds. */
+  | { kind: "gradient"; x: number; y: number; w: number; h: number; geometry: GradientGeometry; stops: GradientStop[] }
+  /** Fine noise over the whole slide at a low opacity, the same for the same seed, so gradients do not band in a JPG. */
+  | { kind: "grain"; seed: number; alpha: number };
 
 export type SlideWarning =
   | { kind: "empty" }
   | { kind: "shrunk"; size: number }
   | { kind: "overflow" }
-  | { kind: "too-wide"; words: string[] };
+  | { kind: "too-wide"; words: string[] }
+  /** A closing slide with neither cover. */
+  | { kind: "covers-missing" }
+  /** A closing slide with one cover: the other one is missing. */
+  | { kind: "cover-missing"; cover: ClosingCover }
+  /** The closing slide's heading or line takes more than two lines, or its logos more than three rows. */
+  | { kind: "too-long"; part: "heading" | "caption" | "logos" }
+  /** A cover drawn taller than 0.8 of its own pixels may look blurry; `height` is the height to upload it at. */
+  | { kind: "soft"; cover: ClosingCover; height: number };
 
-export type SlideLayout = { width: number; height: number; ops: DrawOp[]; warnings: SlideWarning[] };
+/**
+ * Where a missing cover goes on a closing slide with no cover. The editor draws these boxes over the preview; they
+ * are never draw ops, so they never reach a download. `light` says the background under the box is light, so the
+ * box is drawn dark.
+ */
+export type ClosingSlot = { part: ClosingCover; x: number; y: number; w: number; h: number; radius: number; light: boolean };
+
+export type SlideLayout = { width: number; height: number; ops: DrawOp[]; warnings: SlideWarning[]; slots?: ClosingSlot[] };
 /** Where a slide sits in its carousel, for the slide number. */
 export type SlidePosition = { index: number; total: number };
 
@@ -435,8 +485,307 @@ export function layoutText(slide: TextSlide, deck: Deck, measureFor: MeasureFor)
   return { width: SLIDE_WIDTH, height, ops, warnings };
 }
 
+/**
+ * The closing slide's geometry in slide pixels. Everything stays inside x 72 to 1008 and y `top` to `bottom`:
+ * clear of the handle pill (40 + 52) and of the bottom edge. Text sizes are maxima; `one` is the smallest size a
+ * heading or line keeps on one line before it may take two. `cap` is the tallest a cover may be drawn. A logo
+ * plate is P tall: its logo file is 0.6 P tall and at most 4.5 P wide, a name is 0.4 P, with 0.35 P on each side.
+ */
+export const CLOSING = {
+  left: 72,
+  width: 936,
+  pairMax: 864,
+  audioScale: 0.8,
+  place: 0.45,
+  radius: 12,
+  veilMin: 0.8,
+  soft: 0.8,
+  step: 4,
+  headingLineHeight: 0.98,
+  captionLineHeight: 1.2,
+  plate: { inner: 0.6, text: 0.4, padX: 0.35, gap: 0.25, rowGap: 0.25, maxWide: 4.5 },
+  formats: {
+    "4:5": { top: 120, bottom: 1254, heading: { max: 88, one: 64, min: 48, gap: 48 }, coverGap: 48, cap: 640, caption: { max: 44, one: 36, min: 28, gap: 56 }, logos: { max: 84, min: 56, gap: 40 } },
+    "3:4": { top: 120, bottom: 1344, heading: { max: 88, one: 64, min: 48, gap: 56 }, coverGap: 48, cap: 700, caption: { max: 44, one: 36, min: 28, gap: 64 }, logos: { max: 84, min: 56, gap: 48 } },
+    "1:1": { top: 112, bottom: 1016, heading: { max: 72, one: 56, min: 44, gap: 36 }, coverGap: 40, cap: 480, caption: { max: 38, one: 32, min: 26, gap: 40 }, logos: { max: 72, min: 48, gap: 32 } },
+  },
+} as const;
+
+/** Text on a generated background reads at least this well (WCAG AA for body text). */
+const LEGIBLE = 4.5;
+/** On a plain or photo background the look's own text colour stays while it reaches this (WCAG AA for large text). */
+const LOOK_CONTRAST = 3;
+/**
+ * The soft box under a block of text that reads on nothing else: 0.55 opaque, more in steps of 0.05 until the text
+ * reads. Sizes are multiples of the font size.
+ */
+const SCRIM = { alpha: 0.55, step: 0.05, padX: 0.5, padY: 0.3, radius: 0.35 };
+/** Covers on a dark background cast a deep shadow; on a light one a soft shadow and a faint edge line. */
+const COVER_LOOK = {
+  dark: { shadow: { color: "rgba(0,0,0,0.5)", blur: 40, offsetY: 16 }, edge: null },
+  light: { shadow: { color: "rgba(17,17,17,0.22)", blur: 36, offsetY: 12 }, edge: "rgba(0,0,0,0.12)" },
+} as const;
+/** On a light background each white plate gets a faint line around it, 1 px out on each side. */
+const HAIRLINE = { color: "#000000", alpha: 0.12 };
+
+type ClosingFormat = (typeof CLOSING.formats)[Format];
+type ClosingText = { lines: string[]; size: number; height: number; width: number; fits: boolean };
+type LogoBox = { logo: Logo; w: number; inner: { w: number; h: number } | null };
+type LogoRows = { size: number; rows: LogoBox[][]; fits: boolean };
+
+/**
+ * A heading or a line in capitals: on one line from `max` down to `one`, else on two lines from `max` down to
+ * `min`. Text that still does not fit keeps its first two lines and `fits` is false. Null for no text, and for text
+ * of invisible characters only, which would take room and show nothing.
+ */
+function fitClosingText(text: string, font: Omit<FontSpec, "size">, sizes: { max: number; one: number; min: number }, lineHeight: number, measureFor: MeasureFor): ClosingText | null {
+  const typed = text.trim();
+  if (!typed.replace(INVISIBLE_CHARACTERS, "").trim()) return null;
+  const one = fitLines(typed, true, font, sizes.max, sizes.one, CLOSING.step, 1, CLOSING.width, measureFor);
+  const fitted = one.fits ? one : fitLines(typed, true, font, sizes.max, sizes.min, CLOSING.step, 2, CLOSING.width, measureFor);
+  const lines = fitted.lines.slice(0, 2);
+  const measure = measureFor({ ...font, size: fitted.size });
+  return { lines, size: fitted.size, height: lines.length * fitted.size * lineHeight, width: Math.max(...lines.map((line) => measure(line))), fits: fitted.fits };
+}
+
+/** Each logo's plate width at plate height `size`, and the box its logo file is shown in. */
+function logoBoxes(logos: ReadonlyArray<Logo>, size: number, font: Omit<FontSpec, "size">, measureFor: MeasureFor): LogoBox[] {
+  const plate = CLOSING.plate;
+  const measure = measureFor({ ...font, size: Math.round(plate.text * size) });
+  return logos.map((logo) => {
+    if (!logo.picture) return { logo, w: measure(logo.name.trim()) + 2 * plate.padX * size, inner: null };
+    const ratio = logo.picture.width / logo.picture.height;
+    const w = Math.min(ratio * plate.inner * size, plate.maxWide * size);
+    return { logo, w: w + 2 * plate.padX * size, inner: { w, h: w / ratio } };
+  });
+}
+
+/** Items in order, filled into rows no wider than `limit`; an item wider than that gets a row of its own. */
+function wrapRows(widths: ReadonlyArray<number>, gap: number, limit: number): number[][] {
+  const rows: number[][] = [];
+  let row: number[] = [];
+  let used = 0;
+  widths.forEach((width, index) => {
+    const needed = row.length ? used + gap + width : width;
+    if (row.length && needed > limit) {
+      rows.push(row);
+      row = [index];
+      used = width;
+    } else {
+      row.push(index);
+      used = needed;
+    }
+  });
+  if (row.length) rows.push(row);
+  return rows;
+}
+
+/** The same number of rows as a plain fill, made as even as they go: five names give rows of three and two. */
+function balancedRows(widths: ReadonlyArray<number>, gap: number, limit: number): number[][] {
+  const rows = wrapRows(widths, gap, limit);
+  if (rows.length < 2) return rows;
+  let low = Math.max(...widths);
+  let high = limit;
+  while (high - low > 0.5) {
+    const middle = (low + high) / 2;
+    if (wrapRows(widths, gap, middle).length <= rows.length) high = middle;
+    else low = middle;
+  }
+  return wrapRows(widths, gap, high);
+}
+
+/**
+ * The plate height and rows of the logos: the largest size from `max` down to `min` at which two rows hold them
+ * all, else three rows at `min`. More than three rows keeps the first three and `fits` is false. Null for none.
+ */
+function fitLogos(logos: ReadonlyArray<Logo>, sizes: { max: number; min: number }, font: Omit<FontSpec, "size">, measureFor: MeasureFor): LogoRows | null {
+  if (!logos.length) return null;
+  // Two pixels narrower than the text, so the hairline around a plate stays inside the margins too.
+  const limit = CLOSING.width - 2;
+  const rowsAt = (size: number) => {
+    const boxes = logoBoxes(logos, size, font, measureFor);
+    return balancedRows(boxes.map((box) => box.w), CLOSING.plate.gap * size, limit).map((row) => row.map((index) => boxes[index]));
+  };
+  for (let size = sizes.max; size >= sizes.min; size -= CLOSING.step) {
+    const rows = rowsAt(size);
+    if (rows.length <= 2) return { size, rows, fits: true };
+  }
+  const rows = rowsAt(sizes.min);
+  return { size: sizes.min, rows: rows.slice(0, 3), fits: rows.length <= 3 };
+}
+
+/** What the closing slide stands on, and how to judge text over it. */
+type ClosingGround = GeneratedBackground & { keepsLook: boolean };
+
+/**
+ * The background ops of the closing slide. "photo" is the slide's or carousel's photo under a veil of the band
+ * colour, "plain" the band colour; both keep the look's text colour while it reads. "generated" is drawn from the
+ * slide's palette, or from the carousel's band colour and accent before a cover gives one.
+ */
+function closingGround(slide: ClosingSlide, deck: Deck, focus: { x: number; y: number }): ClosingGround {
+  const look = textStyle(deck);
+  const height = slideHeight(deck);
+  const band = look.bandColor;
+  const flat = (ops: DrawOp[]): ClosingGround => ({ ops, under: () => [band], scrim: band, keepsLook: true });
+  if (slide.background.kind === "photo") {
+    const photo = slidePhoto(deck, slide);
+    return flat([
+      { kind: "photo", photo, ground: GROUND_COLOR },
+      { kind: "rect", x: 0, y: 0, w: SLIDE_WIDTH, h: height, color: band, alpha: photo ? Math.max(look.bandOpacity, CLOSING.veilMin) : 1 },
+    ]);
+  }
+  if (slide.background.kind === "plain") return flat([{ kind: "photo", photo: null, ground: band }]);
+  const { style, palette, variant } = slide.background;
+  const colors = palette.length ? palette : defaultPalette(band, ACCENT_LAYERS[deck.accent]);
+  return { ...generatedBackground({ style, palette: colors, variant }, { width: SLIDE_WIDTH, height, focus }, slide.audiobook ?? slide.book), keepsLook: false };
+}
+
+/** A picture's box on the slide, or the empty box of a missing cover. */
+type CoverPlace = { part: ClosingCover; picture: Picture | null; x: number; y: number; w: number; h: number };
+
+/**
+ * The closing slide (owner request, 13 December 2026): an optional heading, the book and audiobook covers side by
+ * side, a line under them and the shops' logos, stacked in that order inside the margins. The text blocks are
+ * measured first and the covers take the height left, up to a cap; the stack sits a little above the middle.
+ * Text takes a colour that reads on the background under it, on a soft scrim where no colour does.
+ */
+export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: MeasureFor): SlideLayout {
+  const height = slideHeight(deck);
+  const format: ClosingFormat = CLOSING.formats[deck.format];
+  const look = textStyle(deck);
+  const warnings: SlideWarning[] = [];
+
+  // The text blocks first: the covers take the height they leave.
+  const titleFont = { family: deck.style.titleFont, weight: TITLE_WEIGHTS[deck.style.titleFont] };
+  const boldFont = { family: look.bodyFont, weight: BODY_WEIGHTS[look.bodyFont].bold };
+  const heading = fitClosingText(slide.heading, titleFont, format.heading, CLOSING.headingLineHeight, measureFor);
+  const caption = fitClosingText(slide.caption, boldFont, format.caption, CLOSING.captionLineHeight, measureFor);
+  const logos = fitLogos(slide.logos, format.logos, boldFont, measureFor);
+  const logosHeight = logos ? logos.rows.length * logos.size + (logos.rows.length - 1) * CLOSING.plate.rowGap * logos.size : 0;
+  const fixed = (heading ? heading.height + format.heading.gap : 0) + (caption ? format.caption.gap + caption.height : 0) + (logos ? (caption ? format.logos.gap : format.caption.gap) + logosHeight : 0);
+  const room = format.bottom - format.top - fixed;
+
+  // The covers: a pair, the audiobook 0.8 as tall as the book, as large as the room, the cap and the pair's width
+  // allow. One cover alone is drawn larger. With neither, the pair's boxes show where they go.
+  const { book, audiobook } = slide;
+  if (!book && !audiobook) warnings.push({ kind: "covers-missing" });
+  else if (!book) warnings.push({ kind: "cover-missing", cover: "book" });
+  else if (!audiobook) warnings.push({ kind: "cover-missing", cover: "audiobook" });
+  const bookRatio = book ? book.width / book.height : 2 / 3;
+  const audioRatio = audiobook ? audiobook.width / audiobook.height : 1;
+  const pair = Boolean(book) === Boolean(audiobook);
+  const fit = pair
+    ? Math.min(room, format.cap, (CLOSING.pairMax - format.coverGap) / (bookRatio + CLOSING.audioScale * audioRatio))
+    : book
+      ? Math.min(room, format.cap, CLOSING.pairMax / bookRatio)
+      : Math.min(room, 0.85 * format.cap, CLOSING.pairMax / audioRatio);
+  const coverHeight = Math.max(1, Math.floor(fit));
+  const stackTop = format.top + Math.round((format.bottom - format.top - fixed - coverHeight) * CLOSING.place);
+  const coverTop = stackTop + (heading ? heading.height + format.heading.gap : 0);
+  const coverBottom = coverTop + coverHeight;
+  const bookSize = pair || book ? { w: Math.round(coverHeight * bookRatio), h: coverHeight } : null;
+  const audioHeight = pair ? Math.round(coverHeight * CLOSING.audioScale) : coverHeight;
+  const audioSize = pair || audiobook ? { w: Math.round(audioHeight * audioRatio), h: audioHeight } : null;
+  const groupWidth = (bookSize?.w ?? 0) + (bookSize && audioSize ? format.coverGap : 0) + (audioSize?.w ?? 0);
+  const covers: CoverPlace[] = [];
+  let left = Math.round((SLIDE_WIDTH - groupWidth) / 2);
+  if (bookSize) {
+    covers.push({ part: "book", picture: book, x: left, y: coverBottom - bookSize.h, ...bookSize });
+    left += bookSize.w + format.coverGap;
+  }
+  if (audioSize) covers.push({ part: "audiobook", picture: audiobook, x: left, y: coverBottom - audioSize.h, ...audioSize });
+  const coverArea: Box = { x: covers[0].x, y: coverTop, w: groupWidth, h: coverHeight };
+
+  // The background, then a text colour for each block that reads on what lies under it.
+  const ground = closingGround(slide, deck, { x: SLIDE_WIDTH / 2, y: coverTop + coverHeight / 2 });
+  const ops: DrawOp[] = [...ground.ops];
+  const scrims: DrawOp[] = [];
+  // On a plain or photo background the look's own text colour stays while it reads; else white or near-black.
+  const lookInk = (under: string[]) => (bestText([look.textColor], under).contrast >= LOOK_CONTRAST ? look.textColor : readableOn(under[0]));
+  const inkFor = (box: Box, size: number): string => {
+    const under = ground.under(box);
+    if (ground.keepsLook) return lookInk(under);
+    const best = bestText([WHITE, NEAR_BLACK], under);
+    if (best.contrast >= LEGIBLE) return best.color;
+    // Neither white nor near-black reads everywhere under the block, as on a busy mist: a soft scrim goes under it.
+    const padX = SCRIM.padX * size;
+    const padY = SCRIM.padY * size;
+    const x = Math.max(CORNER.margin, box.x - padX);
+    const w = Math.min(SLIDE_WIDTH - CORNER.margin, box.x + box.w + padX) - x;
+    const onScrim = (alpha: number) => bestText([WHITE, NEAR_BLACK], under.map((color) => mix(color, ground.scrim, alpha)));
+    let alpha = SCRIM.alpha;
+    while (alpha < 1 && onScrim(alpha).contrast < LEGIBLE) alpha = Math.min(1, Math.round((alpha + SCRIM.step) * 100) / 100);
+    scrims.push({ kind: "rect", x, y: box.y - padY, w, h: box.h + 2 * padY, color: ground.scrim, alpha, radius: SCRIM.radius * size });
+    return onScrim(alpha).color;
+  };
+  const textBox = (block: ClosingText, top: number): Box => ({ x: (SLIDE_WIDTH - block.width) / 2, y: top, w: block.width, h: block.height });
+  const captionTop = coverBottom + format.caption.gap;
+  const logosTop = caption ? captionTop + caption.height + format.logos.gap : coverBottom + format.caption.gap;
+  const headingInk = heading ? inkFor(textBox(heading, stackTop), heading.size) : look.textColor;
+  const captionInk = caption ? inkFor(textBox(caption, captionTop), caption.size) : look.textColor;
+  const coverUnder = ground.under(coverArea);
+  const coverLight = isLight(averageColor(coverUnder));
+  // The faint box a cover shows while it loads takes the same colour as text over the covers.
+  const coverInk = ground.keepsLook ? lookInk(coverUnder) : readableOn(averageColor(coverUnder));
+
+  // The logos: rows centred on the slide, each logo on its white plate unless plates are off.
+  const logoOps: DrawOp[] = [];
+  if (logos) {
+    const size = logos.size;
+    const gap = CLOSING.plate.gap * size;
+    const widths = logos.rows.map((row) => row.reduce((sum, item) => sum + item.w, 0) + (row.length - 1) * gap);
+    const area: Box = { x: (SLIDE_WIDTH - Math.max(...widths)) / 2, y: logosTop, w: Math.max(...widths), h: logosHeight };
+    const nameFont = { ...boldFont, size: Math.round(CLOSING.plate.text * size) };
+    const under = ground.under(area);
+    const light = isLight(averageColor(under));
+    // Names on plates are near-black on white. Without plates they take a colour that reads on the background.
+    const names = slide.plates ? NEAR_BLACK : slide.logos.some((logo) => !logo.picture) ? inkFor(area, nameFont.size) : readableOn(averageColor(under));
+    let top = logosTop;
+    logos.rows.forEach((row, index) => {
+      let x = (SLIDE_WIDTH - widths[index]) / 2;
+      for (const item of row) {
+        if (slide.plates) {
+          if (light) logoOps.push({ kind: "rect", x: x - 1, y: top - 1, w: item.w + 2, h: size + 2, color: HAIRLINE.color, alpha: HAIRLINE.alpha, radius: size / 4 + 1 });
+          logoOps.push({ kind: "rect", x, y: top, w: item.w, h: size, color: "#ffffff", alpha: 1, radius: size / 4 });
+        }
+        if (item.inner && item.logo.picture) {
+          logoOps.push({ kind: "image", picture: item.logo.picture, x: x + (item.w - item.inner.w) / 2, y: top + (size - item.inner.h) / 2, w: item.inner.w, h: item.inner.h, radius: 0, shadow: null, edge: null, placeholder: slide.plates ? NEAR_BLACK : names });
+        } else {
+          logoOps.push({ kind: "text", text: item.logo.name.trim(), x: x + item.w / 2, y: baseline(top, size, nameFont.size), font: nameFont, color: names, align: "center" });
+        }
+        x += item.w + gap;
+      }
+      top += size + CLOSING.plate.rowGap * size;
+    });
+  }
+
+  ops.push(...scrims);
+  if (heading) {
+    if (!heading.fits) warnings.push({ kind: "too-long", part: "heading" });
+    ops.push(...textLines(heading.lines, stackTop, heading.size, CLOSING.headingLineHeight, { ...titleFont, size: heading.size }, SLIDE_WIDTH / 2, "center", headingInk));
+  }
+  const coverLook = coverLight ? COVER_LOOK.light : COVER_LOOK.dark;
+  for (const cover of covers) {
+    if (!cover.picture) continue;
+    const { picture } = cover;
+    // A see-through picture is drawn in its own shape: no rounded corners and no edge line around a box.
+    ops.push({ kind: "image", picture, x: cover.x, y: cover.y, w: cover.w, h: cover.h, radius: picture.alpha ? 0 : CLOSING.radius, shadow: { ...coverLook.shadow }, edge: picture.alpha ? null : coverLook.edge, placeholder: coverInk });
+    if (picture.height < CLOSING.soft * cover.h) warnings.push({ kind: "soft", cover: cover.part, height: Math.ceil(cover.h) });
+  }
+  if (caption) {
+    if (!caption.fits) warnings.push({ kind: "too-long", part: "caption" });
+    ops.push(...textLines(caption.lines, captionTop, caption.size, CLOSING.captionLineHeight, { ...boldFont, size: caption.size }, SLIDE_WIDTH / 2, "center", captionInk));
+  }
+  if (logos && !logos.fits) warnings.push({ kind: "too-long", part: "logos" });
+  ops.push(...logoOps);
+
+  const layout: SlideLayout = { width: SLIDE_WIDTH, height, ops, warnings };
+  if (book || audiobook) return layout;
+  return { ...layout, slots: covers.map((cover) => ({ part: cover.part, x: cover.x, y: cover.y, w: cover.w, h: cover.h, radius: CLOSING.radius, light: coverLight })) };
+}
+
 export function layoutSlide(slide: Slide, deck: Deck, measureFor: MeasureFor, position?: SlidePosition): SlideLayout {
-  const layout = slide.kind === "cover" ? layoutCover(slide, deck, measureFor) : layoutText(slide, deck, measureFor);
+  const layout = slide.kind === "cover" ? layoutCover(slide, deck, measureFor) : slide.kind === "closing" ? layoutClosing(slide, deck, measureFor) : layoutText(slide, deck, measureFor);
   const corners = cornerOps(deck, slide, measureFor, position);
   return corners.length ? { ...layout, ops: [...layout.ops, ...corners] } : layout;
 }

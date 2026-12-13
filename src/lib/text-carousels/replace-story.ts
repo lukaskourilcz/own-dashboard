@@ -1,3 +1,4 @@
+import { pinClosingLast } from "./closing";
 import { askedSizeOf, createDeck, withAsked } from "./deck";
 import { plainText } from "./inline";
 import { contentMax, splitHeight, type MeasureFor } from "./layout";
@@ -44,7 +45,10 @@ export type ReplaceStoryResult = {
   asked: number;
 };
 
-/** How many text slides the carousel has room for: 19 beside one cover, as a new carousel, and fewer beside more. */
+/**
+ * How many text slides the carousel has room for: 19 beside one cover, as a new carousel, and one fewer for every
+ * other slide that is not a text slide, such as the closing slide.
+ */
 export function textRoom(deck: Deck): number {
   return Math.min(MAX_SLIDES - 1, MAX_SLIDES - deck.slides.filter((slide) => slide.kind !== "text").length);
 }
@@ -107,8 +111,9 @@ function storyOf(text: string, title: string, subtitle: string): string {
  *
  * The carousel keeps its format, accent, style, photo library, carousel photo and caption. Every slide that is not
  * a text slide (the cover) keeps its look and its side of the text: one before the text stays first, one after it
- * stays last, one between text slides stays after as many of them as before. The first cover takes the title and
- * subtitle given. A carousel without a cover gets none, and no line of its text is taken for a title.
+ * stays last, one between text slides stays after as many of them as before. The closing slide always ends up last,
+ * also in a carousel that had no text slide. The first cover takes the title and subtitle given. A carousel
+ * without a cover gets none, and no line of its text is taken for a title.
  *
  * New text slide i keeps from old text slide i its id, its own photo with its framing, its own look and its band
  * place. Its text, pull quote, own size and hidden state come from the new split: empty quote, no own size, shown.
@@ -179,7 +184,7 @@ export function replaceStory(deck: Deck, input: StoryInput, measureFor: MeasureF
   }
 
   return {
-    deck: withAsked({ ...deck, bodySize: split.size, source: input.text.slice(0, MAX_SOURCE_CHARS), slides: ordered }, asked),
+    deck: withAsked({ ...deck, bodySize: split.size, source: input.text.slice(0, MAX_SOURCE_CHARS), slides: pinClosingLast(ordered) }, asked),
     truncated: split.truncated,
     rest: split.rest,
     ...(split.count ? { count: split.count } : {}),
