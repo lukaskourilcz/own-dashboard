@@ -205,6 +205,8 @@ for (const lang of ["en", "cs"] as const) {
     // over the page, where its buttons would count as covering whatever lies under them, so it is scanned on its own
     // and the page is scanned once the ticks are cleared.
     const scan = async (include: string) => {
+      // From the top of the page, so no control sits under the sticky editor header, which axe counts as a covered target.
+      await page.evaluate(() => window.scrollTo(0, 0));
       const result = await new AxeBuilder({ page: page as unknown as AxePage }).include(include).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
       return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(" | ")}`);
     };
