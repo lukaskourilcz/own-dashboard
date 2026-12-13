@@ -323,7 +323,17 @@ export function replaceInDeck(deck: Deck, query: string, replacement: string, ma
   const pattern = finder(query, matchCase);
   if (!pattern) return deck;
   const set = ids ? new Set(ids) : null;
-  const swap = (value: string, max: number) => value.replace(pattern, () => replacement).slice(0, max);
+  // Without "match case" the replacement follows the found word's case: "vlak" for "Vlak" becomes "Rychlík", for
+  // "VLAK" it becomes "RYCHLÍK".
+  const cased = (found: string) => {
+    if (matchCase || !replacement) return replacement;
+    const letters = found.replace(/[^\p{L}]/gu, "");
+    if (letters.length > 1 && letters === letters.toLocaleUpperCase("cs") && letters !== letters.toLocaleLowerCase("cs")) return replacement.toLocaleUpperCase("cs");
+    const first = found.charAt(0);
+    if (first !== first.toLocaleLowerCase("cs")) return replacement.charAt(0).toLocaleUpperCase("cs") + replacement.slice(1);
+    return replacement;
+  };
+  const swap = (value: string, max: number) => value.replace(pattern, (found) => cased(found)).slice(0, max);
   return {
     ...deck,
     slides: deck.slides.map((slide) => {

@@ -190,4 +190,14 @@ describe("slides", () => {
     expect(plainText(texts(some)[0].body)).toBe("První 0dstavec 0 vlaku.");
     expect(texts(some)[1].body).toBe("Druhý odstavec o lese.");
   });
+
+  it("keeps the found word's capitals unless the case must match", () => {
+    const deck = story();
+    const cover = (value: Deck) => value.slides[0] as Extract<Deck["slides"][number], { kind: "cover" }>;
+    const swapped = replaceInDeck(deck, "vlak", "rychlík");
+    expect(cover(swapped).title).toBe("Rychlík");
+    expect(texts(swapped)[0].body).toBe("První odstavec o rychlíku.");
+    expect(cover(replaceInDeck({ ...deck, slides: [{ ...cover(deck), title: "VLAK" }, ...deck.slides.slice(1)] }, "vlak", "rychlík")).title).toBe("RYCHLÍK");
+    expect(cover(replaceInDeck(deck, "Vlak", "rychlík", true)).title).toBe("rychlík");
+  });
 });
