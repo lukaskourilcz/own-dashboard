@@ -292,8 +292,10 @@ function tidyWord(word: string): string {
     // would be a form the language institute calls wrong.
     .replace(/(?<![\d.])([1-9]\d?)\.([1-9]\d?)\.(\d{4})(?!\d|\.\d)/gu, "$1. $2. $3")
     // Dimensions take the multiplication sign between spaces (1920 × 1080), "three times" takes it attached (3×).
-    .replace(/(?<!\b0)(?<=\d)[x×](?=\d)/gu, " × ")
-    .replace(/(?<=\d)x(?=[.,;!?)]*$)/gu, "×")
+    // A file name or an address keeps its "x": foto_1920x1080.jpg, example.com/1920x1080.jpg.
+    .replace(/(?<!\b0)(?<=\d)[x×](?=\d)/gu, /[_/\\]|\.\p{Ll}[\p{Ll}\d]{1,3}[.,;:!?)“]*$/u.test(word) ? "$&" : " × ")
+    // "Times" stands at the end of the word, before the marks that close it, or before the second half of "2x-3x".
+    .replace(/(?<=\d)x(?=[.,;:!?)“\u2018]*$|[-–]\d+x)/gu, "×")
     .replace(SPACED_ABBREVIATION, (match) => match.replace(/\.(?=\p{L})/gu, ". "))
     // A number and its unit are two words. Only these units: anything else after a digit may be a name or a code.
     .replace(/(?<=\d)(km|kg|cm|mm|ml|Kč)(?![\p{L}\p{N}])/gu, " $1")

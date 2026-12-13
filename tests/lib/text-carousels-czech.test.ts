@@ -139,6 +139,15 @@ describe("tidying pasted text", () => {
     expect(tidyParagraph("Dne 13.12.2026 to bylo 3x lepší, rozlišení 1920x1080.")).toBe("Dne 13. 12. 2026 to bylo 3× lepší, rozlišení 1920 × 1080.");
     expect(tidyParagraph("Pokoj 3x4 m, fotka 10×15 a už 1920 × 1080.")).toBe("Pokoj 3 × 4 m, fotka 10 × 15 a už 1920 × 1080.");
     expect(tidyParagraph("verze 1.2.3 a 0x10")).toBe("verze 1.2.3 a 0x10");
+    expect(tidyParagraph("Formát 10x15 cm, (10x15) a 50x70, krychle 3x3x3 a 0x1F.")).toBe("Formát 10 × 15 cm, (10 × 15) a 50 × 70, krychle 3 × 3 × 3 a 0x1F.");
+    // A file name and an address keep their "x".
+    const names = "Fotka foto_1920x1080.jpg je na example.com/1920x1080.jpg, mapa-10x15.png a plakat.50x70.pdf.";
+    expect(tidyParagraph(names)).toBe(names);
+    // "Times" also before a closing quotation mark and a colon, and on both ends of a range.
+    expect(tidyParagraph("Cvičím 2x-3x týdně.")).toBe("Cvičím 2×-3× týdně.");
+    expect(tidyParagraph("„Byl jsem tam 3x“ řekl.")).toBe("„Byl jsem tam 3×“ řekl.");
+    expect(tidyParagraph("Řekl \u201a3x\u2018 a dost.")).toBe("Řekl \u201a3×\u2018 a dost.");
+    expect(tidyParagraph("Bylo to 3x: ráno, v poledne a večer.")).toBe("Bylo to 3×: ráno, v poledne a večer.");
     expect(tidyParagraph("Od 1.2.2007 do 5.11.2008.")).toBe("Od 1. 2. 2007 do 5. 11. 2008.");
     // A date with leading zeros is the form of official letters. It never gets spaces: "01. 02. 2007" is wrong.
     expect(tidyParagraph("Splatnost 01.02.2007 a 09.11.2026.")).toBe("Splatnost 01.02.2007 a 09.11.2026.");
