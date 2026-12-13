@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Download, EyeOff, Info, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -84,7 +84,7 @@ export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRend
 }
 
 /** One slide of the download dialog's picker: a small picture that ticks or unticks the slide. */
-function PickThumb({ slide, deck, renderer, position, number, picked, onToggle, t }: {
+function PickThumb({ slide, deck, renderer, position, number, picked, tabStop, onToggle, onFocus, t }: {
   slide: Slide;
   deck: Deck;
   renderer: StudioRenderer;
@@ -92,7 +92,10 @@ function PickThumb({ slide, deck, renderer, position, number, picked, onToggle, 
   /** The slide's number in the strip. */
   number: number;
   picked: boolean;
+  /** Whether Tab stops here; the arrow keys reach the other slides. */
+  tabStop: boolean;
   onToggle: () => void;
+  onFocus: () => void;
   t: Strings;
 }) {
   const layout = useSlideLayout(slide, deck, renderer, position);
@@ -103,7 +106,9 @@ function PickThumb({ slide, deck, renderer, position, number, picked, onToggle, 
       aria-pressed={picked}
       aria-label={hidden ? t.exporter.pickHidden(number) : t.exporter.pickSlide(number)}
       disabled={hidden}
+      tabIndex={tabStop ? 0 : -1}
       onClick={onToggle}
+      onFocus={onFocus}
       className={cn("relative block rounded-md border-2 p-0.5 focus-ring disabled:cursor-not-allowed", picked ? "border-primary" : "border-border hover:border-border-strong", hidden && "opacity-50")}
     >
       <CarouselCanvas layout={layout} renderer={renderer} label="" width={PICK_WIDTH} format={deck.format} decorative tier="thumb" />
@@ -141,6 +146,8 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   // The three buttons fill `picked`; ticking a thumbnail by hand leaves no button pressed.
   const [scope, setScope] = useState<ExportScope | "custom">(initialScope);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(scopeSlideIds(deck, initialScope, activeId, selected)));
+  /** The slide of the picker that Tab stops at: the one focused last. */
+  const [cursor, setCursor] = useState<string | null>(null);
   const [type, setType] = useState<ExportType>(savedType);
   const [withCaption, setWithCaption] = useState(true);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -163,6 +170,18 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   const toggle = (slideId: string) => {
     setScope("custom");
     setPicked((current) => togglePicked(deck, current, slideId));
+  };
+  // The picker is one stop for Tab, however many slides it holds; the arrow keys, Home and End move inside it.
+  const tabStop = visible.some((slide) => slide.id === cursor) ? cursor : visible[0]?.id;
+  const onPickKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!step && event.key !== "Home" && event.key !== "End") return;
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+    const at = buttons.findIndex((button) => button === document.activeElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const to = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : Math.min(buttons.length - 1, Math.max(0, at + step));
+    buttons[to].focus();
   };
   const issues = useMemo(() => (open ? checkDeck(deck, chosen, renderer, t) : []), [open, deck, chosen, renderer, t]);
   const blocking = issues.some((issue) => issue.level === "error");
@@ -315,9 +334,21 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
                 </Button>
               ))}
             </div>
-            <div role="group" aria-label={e.pick} className="mt-2 flex flex-wrap gap-1.5">
+            <div role="toolbar" aria-label={e.pick} className="mt-2 flex flex-wrap gap-1.5" onKeyDown={onPickKey}>
               {deck.slides.map((slide, index) => (
-                <PickThumb key={slide.id} slide={slide} deck={deck} renderer={renderer} position={positions.get(slide.id)} number={index + 1} picked={picked.has(slide.id)} onToggle={() => toggle(slide.id)} t={t} />
+                <PickThumb
+                  key={slide.id}
+                  slide={slide}
+                  deck={deck}
+                  renderer={renderer}
+                  position={positions.get(slide.id)}
+                  number={index + 1}
+                  picked={picked.has(slide.id)}
+                  tabStop={slide.id === tabStop}
+                  onToggle={() => toggle(slide.id)}
+                  onFocus={() => setCursor(slide.id)}
+                  t={t}
+                />
               ))}
             </div>
             {hiddenCount > 0 && <p className="mt-1 text-xs text-foreground-muted">{e.hiddenSkipped(hiddenCount)}</p>}
