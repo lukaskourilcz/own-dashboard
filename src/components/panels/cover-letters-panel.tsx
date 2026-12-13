@@ -106,7 +106,7 @@ export function CoverLettersPanel({
   };
 
   const header = view.kind === "list" && !library.loading && !library.failed ? (
-    <div className="flex flex-col gap-2 sm:flex-row">
+    <div className="flex flex-col-reverse gap-2 sm:flex-row">
       <Button variant="outline" onClick={() => setView({ kind: "edit", id: null, form: emptyLetterForm(lang), restored: false })}>
         <Plus aria-hidden />
         {t.add}
@@ -308,8 +308,8 @@ function LettersList({
           <Input id={`${ids}-search`} type="search" placeholder={t.searchPlaceholder} value={query} onChange={(event) => setQuery(event.target.value)} className="text-base md:text-[13px]" />
         </div>
         <div className="space-y-1.5">
-          <p id={`${ids}-language`} className="text-[13px] font-medium leading-none">{t.languageFilter}</p>
-          <div role="group" aria-labelledby={`${ids}-language`} className="flex rounded-md border border-border bg-surface p-0.5">
+          <p id={`${ids}-language`} className="text-xs font-medium leading-none text-foreground-muted">{t.languageFilter}</p>
+          <div role="group" aria-labelledby={`${ids}-language`} className="flex h-11 rounded-md border border-border bg-surface p-0.5 md:h-8">
             {filters.map(([value, label]) => (
               <button
                 key={value}
@@ -317,7 +317,7 @@ function LettersList({
                 aria-pressed={language === value}
                 onClick={() => setLanguage(value)}
                 className={cn(
-                  "min-h-11 flex-1 rounded px-3 text-sm font-medium transition-colors focus-ring md:min-h-7 sm:flex-none",
+                  "flex-1 rounded px-3 text-sm font-medium transition-colors focus-ring sm:flex-none md:text-[13px]",
                   language === value ? "bg-accent text-foreground" : "text-foreground-muted hover:text-foreground",
                 )}
               >
@@ -359,9 +359,11 @@ function LetterMeta({ letter, offer }: { letter: CoverLetter; offer?: SavedJobPo
   const { lang } = useLang();
   const t = strings[lang];
   const subtitle = [letter.company, letter.role].filter(Boolean).join(" · ");
+  // A title made of the company and role is not repeated under itself.
+  const showSubtitle = !!subtitle && subtitle !== letter.title;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-muted">
-      {subtitle && <span className="break-words">{subtitle}</span>}
+      {showSubtitle && <span className="break-words">{subtitle}</span>}
       <span className="rounded border border-border px-1.5 py-px font-medium tabular-nums text-foreground" title={t.languageNames[letter.language]}>
         <span aria-hidden>{t.languageBadge[letter.language]}</span>
         <span className="sr-only">{t.languageNames[letter.language]}</span>
@@ -498,8 +500,11 @@ function StoredLetters({
                       </Button>
                     )}
                   </div>
-                  <details className="text-sm">
-                    <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center rounded-sm text-xs font-medium text-foreground-muted md:min-h-0">{t.showText}</summary>
+                  <details className="group text-sm">
+                    <summary className="focus-ring inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-sm text-xs font-medium text-foreground-muted md:min-h-0 [&::-webkit-details-marker]:hidden">
+                      <span aria-hidden className="text-foreground-subtle transition-transform group-open:rotate-90 motion-reduce:transition-none">›</span>
+                      {t.showText}
+                    </summary>
                     <p className="mt-2 max-w-prose whitespace-pre-wrap break-words leading-relaxed">{item.body}</p>
                   </details>
                 </li>

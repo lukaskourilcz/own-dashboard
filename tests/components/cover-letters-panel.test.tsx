@@ -151,6 +151,8 @@ describe("Cover letters", () => {
     expect(rowsText[0]).toContain("Not sent");
     expect(rowsText[0]).toContain("For an offer: Frontend Developer");
     expect(rowsText[1]).toContain("Sent 18 Nov");
+    // A title made of the company and role is not repeated under itself.
+    expect(rowsText[1].split("Northwind Labs · Frontend Engineer").length).toBe(2);
     act(() => setValue(field("Search letters"), "react"));
     expect(rowTitles()).toEqual(["Northwind Labs · Frontend Engineer"]);
     act(() => setValue(field("Search letters"), ""));
