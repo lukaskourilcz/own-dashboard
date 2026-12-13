@@ -162,6 +162,8 @@ function readPreviewSize(): PreviewSize {
 /** Keys with their own meaning in the focused control, so one-key shortcuts and slide arrows leave them alone. */
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="tablist"], [role="slider"], [role="radiogroup"], [role="listbox"]';
 const PRESSABLE = 'button, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"]';
+/** Text in a field is 16 px on a phone: iOS zooms the page in on a field with smaller text. */
+const PHONE_TEXT = "max-md:text-base";
 /** An open dialog; the app's dialogs leave the page when they close. */
 const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
@@ -662,7 +664,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           value={title}
           maxLength={200}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-border focus-visible:border-border sm:max-w-sm md:h-8"
+          className="h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-border focus-visible:border-border max-md:text-base sm:max-w-sm md:h-8"
         />
         {/* Autosave runs all the time, so its status is shown but not read out; only a save that failed is announced. */}
         {saveState === "failed" ? (
@@ -810,11 +812,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                     <>
                       <div className="space-y-1">
                         <Label htmlFor={`${fieldId}-title`}>{e.titleLabel}</Label>
-                        <Input id={`${fieldId}-title`} value={coverSlide.title} maxLength={80} onChange={(event) => changeSlide({ title: event.target.value }, "title")} />
+                        <Input id={`${fieldId}-title`} value={coverSlide.title} maxLength={80} className={PHONE_TEXT} onChange={(event) => changeSlide({ title: event.target.value }, "title")} />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`${fieldId}-subtitle`}>{e.subtitleLabel}</Label>
-                        <Input id={`${fieldId}-subtitle`} value={coverSlide.subtitle} maxLength={80} onChange={(event) => changeSlide({ subtitle: event.target.value }, "subtitle")} />
+                        <Input id={`${fieldId}-subtitle`} value={coverSlide.subtitle} maxLength={80} className={PHONE_TEXT} onChange={(event) => changeSlide({ subtitle: event.target.value }, "subtitle")} />
                       </div>
                     </>
                   ) : textSlide ? (
@@ -836,7 +838,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`${fieldId}-quote`}>{e.quoteLabel}</Label>
-                        <Input id={`${fieldId}-quote`} value={textSlide.quote} maxLength={200} aria-describedby={`${fieldId}-quote-help`} onChange={(event) => changeSlide({ quote: event.target.value }, "quote")} />
+                        <Input id={`${fieldId}-quote`} value={textSlide.quote} maxLength={200} className={PHONE_TEXT} aria-describedby={`${fieldId}-quote-help`} onChange={(event) => changeSlide({ quote: event.target.value }, "quote")} />
                         <p id={`${fieldId}-quote-help`} className="text-xs text-foreground-muted">{e.quoteHelp}</p>
                       </div>
                     </>
@@ -890,7 +892,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                   <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label htmlFor={`${fieldId}-handle`}>{t.deck.handle}</Label>
-                      <Input id={`${fieldId}-handle`} value={deck.style.handle} maxLength={40} placeholder={t.deck.handlePlaceholder} aria-describedby={`${fieldId}-handle-help`} onChange={(event) => changeDeckStyle({ handle: event.target.value }, "handle")} />
+                      <Input id={`${fieldId}-handle`} value={deck.style.handle} maxLength={40} className={PHONE_TEXT} placeholder={t.deck.handlePlaceholder} aria-describedby={`${fieldId}-handle-help`} onChange={(event) => changeDeckStyle({ handle: event.target.value }, "handle")} />
                       <p id={`${fieldId}-handle-help`} className="text-xs text-foreground-muted">{t.deck.handleHelp}</p>
                     </div>
                     <div className="space-y-3">
@@ -913,7 +915,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               {tab === "caption" && (
                 <div className="space-y-2">
                   <Label htmlFor={`${fieldId}-caption`}>{e.caption}</Label>
-                  <Textarea id={`${fieldId}-caption`} value={deck.caption} maxLength={CAPTION_MAX} rows={10} className="min-h-[12rem] resize-y" aria-describedby={`${fieldId}-caption-help ${fieldId}-caption-count`} onChange={(event) => { setCaptionCopied(null); change((current) => ({ ...current, caption: event.target.value }), "caption"); }} />
+                  <Textarea id={`${fieldId}-caption`} value={deck.caption} maxLength={CAPTION_MAX} rows={10} className={cn("min-h-[12rem] resize-y", PHONE_TEXT)} aria-describedby={`${fieldId}-caption-help ${fieldId}-caption-count`} onChange={(event) => { setCaptionCopied(null); change((current) => ({ ...current, caption: event.target.value }), "caption"); }} />
                   <p id={`${fieldId}-caption-help`} className="text-xs text-foreground-muted">{e.captionHelp}</p>
                   <p id={`${fieldId}-caption-count`} className="flex flex-wrap gap-x-3 text-xs tabular-nums text-foreground-muted">
                     <span>{e.captionCount(deck.caption.length)}</span>

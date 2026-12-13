@@ -53,11 +53,11 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor={`${id}-query`}>{f.query}</Label>
-              <Input id={`${id}-query`} value={query} autoComplete="off" onChange={(event) => { setQuery(event.target.value); setDone(null); }} />
+              <Input id={`${id}-query`} value={query} autoComplete="off" className="max-md:text-base" onChange={(event) => { setQuery(event.target.value); setDone(null); }} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${id}-replacement`}>{f.replacement}</Label>
-              <Input id={`${id}-replacement`} value={replacement} autoComplete="off" onChange={(event) => { setReplacement(event.target.value); setDone(null); }} />
+              <Input id={`${id}-replacement`} value={replacement} autoComplete="off" className="max-md:text-base" onChange={(event) => { setReplacement(event.target.value); setDone(null); }} />
             </div>
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2">

@@ -125,10 +125,11 @@ export const FormattedField = forwardRef<FormattedFieldHandle, {
         </Tooltip>
         {footer && <div className="ml-auto flex items-center gap-1">{footer}</div>}
       </div>
+      {/* 16 px on a phone: iOS zooms the page in on a field with smaller text. */}
       {multiline ? (
-        <Textarea {...common} rows={rows} className="min-h-[14rem] resize-y rounded-none border-0 shadow-none focus-visible:ring-0" />
+        <Textarea {...common} rows={rows} className="min-h-[14rem] resize-y rounded-none border-0 shadow-none focus-visible:ring-0 max-md:text-base" />
       ) : (
-        <Input {...common} className="rounded-none border-0 shadow-none focus-visible:ring-0" />
+        <Input {...common} className="rounded-none border-0 shadow-none focus-visible:ring-0 max-md:text-base" />
       )}
     </div>
   );
