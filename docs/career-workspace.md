@@ -1,10 +1,10 @@
 # Dev jobs
 
-Updated 13 December 2026. Dev jobs is the first section of the Career group in the sidebar, at `/career`. Cover letters and CV are the other two; see [Cover letters and CV](career-letters-and-cv.md). The market is Prague and remote work open to Czechia, as employment or B2B. The Oslo search (16 October 2026) is retired; its saved positions, letters and applications stay in the owner account.
+Updated 14 December 2026. Dev jobs is the first section of the Career group in the sidebar, at `/career`. Cover letters and CV are the other two; see [Cover letters and CV](career-letters-and-cv.md). The market is Prague and remote work open to Czechia, as employment or B2B. The Oslo search (16 October 2026) is retired; its saved positions, letters and applications stay in the owner account.
 
 ## What the owner sees
 
-Dev jobs opens on **Not applied yet / Zatím bez přihlášky**: the saved offers without an application, best chance first, offers without a score last, then the newest saved (`unansweredOffers` in `src/lib/jobs/offers.ts`). An offer that is dismissed or already covered by an application (the same listing, the same link, or the same company and title) stays out, and each posting appears once. Home shows the first five of the same list.
+Dev jobs opens on **Not applied yet / Zatím bez přihlášky**: the saved offers without an application, best chance first, offers without a score last, then the newest saved (`unansweredOffers` in `src/lib/jobs/offers.ts`). An offer that is dismissed or already covered by an application (the same listing, the same link, or the same company and title) stays out, and each posting appears once. The same company ignores case, accents, legal forms such as s.r.o. and a trailing web domain, so an application to "Kiwi.com" covers an offer from "Kiwi" with the same title. Home shows the first five of the same list.
 
 Each offer shows the company logo, the title linking to the ad in a new tab, the company, place and saved date, the owner's note, and the chance. The chance is `match_score`, set by the research agents or by the owner, and labelled as the chance of getting the role, as the owner asked. It is an estimate of how well the offer fits his profile, not a measured hiring rate. An offer marked for review gets a **Needs a check** badge.
 

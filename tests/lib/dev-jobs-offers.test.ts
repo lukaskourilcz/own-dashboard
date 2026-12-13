@@ -74,6 +74,11 @@ describe("unanswered offers", () => {
     expect(unansweredOffers(rows, apps).map((row) => row.id)).toEqual(["keep"]);
   });
 
+  it("counts an application to the same company written with its web domain", () => {
+    const rows = [offer("domain", { company: "Northwind", title: "Frontend Engineer" }), offer("other-role", { company: "Northwind", title: "Data Engineer" })];
+    expect(unansweredOffers(rows, [application({ company: "Northwind.cz", title: "Frontend Engineer" })]).map((row) => row.id)).toEqual(["other-role"]);
+  });
+
   it("sorts by score, rows without a score last, then newest, then id", () => {
     const rows = [
       offer("none-new", { saved_at: "2026-12-10T00:00:00Z" }),
