@@ -1,5 +1,5 @@
 import { cssFamily, facesFor, type FontFamily } from "./fonts";
-import { fontCss, layoutSlide, memoMeasureFor, type DrawOp, type DrawShadow, type MeasureFor, type SlideLayout, type SlidePosition, type SlideWarning } from "./layout";
+import { fontCss, layoutSlide, memoMeasureFor, type Box, type DrawOp, type DrawShadow, type MeasureFor, type SlideLayout, type SlidePosition, type SlideWarning } from "./layout";
 import { coverStyle, pictureKey, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
 /**
@@ -126,53 +126,15 @@ function shrunkCopy(image: PhotoImage, areaWidth: number, areaHeight: number, x:
 }
 
 /**
- * Covers the slide with the photo, zoomed around its focus point and kept as close to it as the crop allows, then
- * applies the blur, greys and black veil the owner chose.
+ * Where an image of iw × ih is drawn to cover an area of aw × ah, zoomed around its focus point and kept as close to
+ * it as the crop allows: x and y from the area's corner, w and h the drawn size.
  */
-function drawPhoto(context: CanvasRenderingContext2D, image: PhotoImage, photo: Photo, height: number, scale: number) {
-  const { width: w, height: h } = imageSize(image);
-  if (!w || !h) return;
-  const blur = photo.blur ?? 0;
-  // A blurred edge fades to transparent, so a blurred photo is drawn a little larger than the slide.
-  const bleed = blur * 2;
-  const areaWidth = SLIDE_WIDTH + 2 * bleed;
-  const areaHeight = height + 2 * bleed;
-  const fit = Math.max(areaWidth / w, areaHeight / h) * (photo.zoom ?? 1);
-  const drawWidth = w * fit;
-  const drawHeight = h * fit;
-  const x = -bleed + (areaWidth - drawWidth) * photo.focus.x;
-  const y = -bleed + (areaHeight - drawHeight) * photo.focus.y;
-  // Asked of the context as a plain object, so the type keeps its drawing methods in both branches.
-  const hasFilter = "filter" in (context as object);
-  context.save();
-  if (hasFilter) {
-    const filters = [blur > 0 ? `blur(${blur * scale}px)` : "", photo.gray ? "grayscale(1)" : ""].filter(Boolean).join(" ");
-    if (filters) context.filter = filters;
-    context.drawImage(image, x, y, drawWidth, drawHeight);
-  } else {
-    // Safari, and so every browser on an iPhone, has no canvas filter and would draw the photo sharp and in colour.
-    const small = blur > 0 ? shrunkCopy(image, areaWidth, areaHeight, x + bleed, y + bleed, drawWidth, drawHeight, 1 / (2 * blur)) : null;
-    if (small) {
-      context.imageSmoothingQuality = "high";
-      context.drawImage(small, -bleed, -bleed, areaWidth, areaHeight);
-    } else context.drawImage(image, x, y, drawWidth, drawHeight);
-    if (photo.gray) {
-      // A fill that keeps each pixel's lightness and takes the black's saturation, which is none.
-      context.globalCompositeOperation = "saturation";
-      context.fillStyle = "#000000";
-      context.fillRect(0, 0, SLIDE_WIDTH, height);
-    }
-  }
-  context.restore();
-  if (photo.darken) {
-    context.globalAlpha = photo.darken;
-    context.fillStyle = "#000000";
-    context.fillRect(0, 0, SLIDE_WIDTH, height);
-  }
+export function coverFit(iw: number, ih: number, aw: number, ah: number, focus: { x: number; y: number }, zoom = 1): Box {
+  const fit = Math.max(aw / iw, ah / ih) * zoom;
+  const w = iw * fit;
+  const h = ih * fit;
+  return { x: (aw - w) * focus.x, y: (ah - h) * focus.y, w, h };
 }
-
-type ImageOp = Extract<DrawOp, { kind: "image" }>;
-type GradientOp = Extract<DrawOp, { kind: "gradient" }>;
 
 /** A rounded box as the current path; a plain one where the canvas cannot round corners. */
 function boxPath(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number) {
@@ -180,6 +142,55 @@ function boxPath(context: CanvasRenderingContext2D, x: number, y: number, w: num
   if (radius > 0 && typeof context.roundRect === "function") context.roundRect(x, y, w, h, radius);
   else context.rect(x, y, w, h);
 }
+
+/**
+ * Covers an area with the photo, then applies the blur, greys and black veil the owner chose. Everything is
+ * clipped to the area, so a blurred edge or a fill never reaches past it: the whole slide for a slide's photo, the
+ * window of an instant photo's frame for its own photo.
+ */
+export function drawCovered(context: CanvasRenderingContext2D, image: PhotoImage, photo: Photo, area: Box, scale: number) {
+  const { width, height } = imageSize(image);
+  if (!width || !height || !(area.w > 0 && area.h > 0)) return;
+  const blur = photo.blur ?? 0;
+  // A blurred edge fades to transparent, so a blurred photo is drawn a little larger than its area.
+  const bleed = blur * 2;
+  const grown = { x: area.x - bleed, y: area.y - bleed, w: area.w + 2 * bleed, h: area.h + 2 * bleed };
+  const fit = coverFit(width, height, grown.w, grown.h, photo.focus, photo.zoom ?? 1);
+  // Asked of the context as a plain object, so the type keeps its drawing methods in both branches.
+  const hasFilter = "filter" in (context as object);
+  context.save();
+  boxPath(context, area.x, area.y, area.w, area.h, 0);
+  context.clip();
+  context.save();
+  if (hasFilter) {
+    const filters = [blur > 0 ? `blur(${blur * scale}px)` : "", photo.gray ? "grayscale(1)" : ""].filter(Boolean).join(" ");
+    if (filters) context.filter = filters;
+    context.drawImage(image, grown.x + fit.x, grown.y + fit.y, fit.w, fit.h);
+  } else {
+    // Safari, and so every browser on an iPhone, has no canvas filter and would draw the photo sharp and in colour.
+    const small = blur > 0 ? shrunkCopy(image, grown.w, grown.h, fit.x, fit.y, fit.w, fit.h, 1 / (2 * blur)) : null;
+    if (small) {
+      context.imageSmoothingQuality = "high";
+      context.drawImage(small, grown.x, grown.y, grown.w, grown.h);
+    } else context.drawImage(image, grown.x + fit.x, grown.y + fit.y, fit.w, fit.h);
+    if (photo.gray) {
+      // A fill that keeps each pixel's lightness and takes the black's saturation, which is none.
+      context.globalCompositeOperation = "saturation";
+      context.fillStyle = "#000000";
+      context.fillRect(area.x, area.y, area.w, area.h);
+    }
+  }
+  context.restore();
+  if (photo.darken) {
+    context.globalAlpha = photo.darken;
+    context.fillStyle = "#000000";
+    context.fillRect(area.x, area.y, area.w, area.h);
+  }
+  context.restore();
+}
+
+type ImageOp = Extract<DrawOp, { kind: "image" }>;
+type GradientOp = Extract<DrawOp, { kind: "gradient" }>;
 
 /** Sets a shadow in slide pixels. Canvas shadows ignore the transform, so blur and offset are scaled here. */
 function castShadow(context: CanvasRenderingContext2D, shadow: DrawShadow, scale: number) {
@@ -333,7 +344,7 @@ function drawOpBody(context: CanvasRenderingContext2D, op: DrawOp, env: DrawEnv,
       context.fillStyle = op.ground;
       context.fillRect(0, 0, layout.width, layout.height);
       const image = op.photo ? photos.get(photoKey(op.photo)) : undefined;
-      if (op.photo && image) drawPhoto(context, image, op.photo, layout.height, scale);
+      if (op.photo && image) drawCovered(context, image, op.photo, { x: 0, y: 0, w: SLIDE_WIDTH, h: layout.height }, scale);
       return;
     }
     case "rect":
