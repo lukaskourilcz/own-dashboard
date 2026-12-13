@@ -242,9 +242,17 @@ export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFo
       ? (height - block) / 2
       : Math.min(COVER_BAND.top * height, height - COVER_BAND.bottomMargin - block);
 
+  // The band under the title and the box under the subtitle are one shape in one colour at one opacity, so the
+  // two always match. At opacity 0 neither is drawn.
+  const subWidth = sub ? Math.min(SLIDE_WIDTH, sub.width + 2 * SUBTITLE.padX) : 0;
+  const subTop = bandTop + bandHeight;
+  const rects: Extract<DrawOp, { kind: "shape" }>["rects"] = [];
+  if (fittedTitle) rects.push({ x: 0, y: bandTop, w: SLIDE_WIDTH, h: bandHeight });
+  if (sub) rects.push({ x: SLIDE_WIDTH - subWidth, y: subTop, w: subWidth, h: subHeight });
+  if (look.bandOpacity > 0) ops.push({ kind: "shape", rects, color: look.bandColor, alpha: look.bandOpacity });
+
   if (fittedTitle) {
     const { lines, size } = fittedTitle;
-    if (look.bandOpacity > 0) ops.push({ kind: "rect", x: 0, y: bandTop, w: SLIDE_WIDTH, h: bandHeight, color: look.bandColor, alpha: look.bandOpacity });
     const font = { ...titleFont, size };
     const offset = Math.max(3, Math.round(size * 0.03));
     const [front, middle, back] = ACCENT_LAYERS[deck.accent];
@@ -256,10 +264,9 @@ export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFo
     ops.push(...textLines(lines, top, size, TITLE.lineHeight, font, centre, "center", look.textColor));
   }
   if (sub) {
-    const w = Math.min(SLIDE_WIDTH, sub.width + 2 * SUBTITLE.padX);
-    const y = bandTop + bandHeight;
-    ops.push({ kind: "rect", x: SLIDE_WIDTH - w, y, w, h: subHeight, color: look.bandColor, alpha: 1 });
-    ops.push({ kind: "text", text: subtitle, x: SLIDE_WIDTH - w / 2, y: baseline(y, subHeight, sub.size), font: { ...subtitleFont, size: sub.size }, color: look.textColor, align: "center" });
+    // On a faint box the subtitle gets the soft shadow the text of a text slide gets on a faint band.
+    const shadow = look.bandOpacity < SHADOW_BELOW;
+    ops.push({ kind: "text", text: subtitle, x: SLIDE_WIDTH - subWidth / 2, y: baseline(subTop, subHeight, sub.size), font: { ...subtitleFont, size: sub.size }, color: look.textColor, align: "center", ...(shadow ? { shadow } : {}) });
   }
   return { width: SLIDE_WIDTH, height, ops, warnings };
 }

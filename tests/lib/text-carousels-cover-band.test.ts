@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { drawSlide } from "@/lib/text-carousels/canvas";
-import type { DrawOp, SlideLayout } from "@/lib/text-carousels/layout";
-import { applyLook, LOOK_PRESETS } from "@/lib/text-carousels/looks";
-import { coverStyle, DeckSchema, DEFAULT_DECK_STYLE, type CoverSlide, type Deck, type DeckStyle } from "@/lib/text-carousels/model";
+import { layoutSlide, type DrawOp, type SlideLayout } from "@/lib/text-carousels/layout";
+import { applyLook, contrast, LOOK_PRESETS } from "@/lib/text-carousels/looks";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
+import { BAND_POSITIONS, coverStyle, DeckSchema, DEFAULT_DECK_STYLE, FORMATS, SLIDE_WIDTH, slideHeight, type CoverSlide, type Deck, type DeckStyle } from "@/lib/text-carousels/model";
 
 /**
  * The cover's band and subtitle box: one colour and one opacity for both, the carousel's unless the cover has
@@ -31,6 +32,14 @@ function deckOf(cover: Partial<CoverSlide> = {}, style: Partial<DeckStyle> = {})
 }
 
 const coverOf = (deck: Deck) => deck.slides[0] as CoverSlide;
+const measureFor = metricsMeasureFor;
+type ShapeOp = Extract<DrawOp, { kind: "shape" }>;
+type TextOp = Extract<DrawOp, { kind: "text" }>;
+const shapes = (ops: DrawOp[]) => ops.filter((op): op is ShapeOp => op.kind === "shape");
+const rectOps = (ops: DrawOp[]) => ops.filter((op) => op.kind === "rect");
+const textOps = (ops: DrawOp[]) => ops.filter((op): op is TextOp => op.kind === "text");
+const coverOps = (deck: Deck) => layoutSlide(deck.slides[0], deck, measureFor).ops;
+const SUBTITLE = "TŘI DNY BEZ SIGNÁLU";
 
 describe("the cover's band opacity", () => {
   it("is the carousel's unless the cover has its own", () => {
@@ -68,6 +77,164 @@ describe("the cover's band opacity", () => {
       const look = coverStyle(deck, coverOf(deck));
       expect(look.bandOpacity, preset.id).toBe(deck.style.bandOpacity);
       expect(look.bandColor, preset.id).toBe(deck.style.bandColor);
+    }
+  });
+});
+
+describe("the cover's band and subtitle box", () => {
+  it("are one shape of two rectangles at the cover's opacity, under all the text", () => {
+    const deck = deckOf();
+    const ops = coverOps(deck);
+    const look = coverStyle(deck, coverOf(deck));
+    expect(shapes(ops)).toHaveLength(1);
+    // Nothing else lies behind the text: no rectangle of its own for the box.
+    expect(rectOps(ops)).toEqual([]);
+    expect(ops[0].kind).toBe("photo");
+    expect(ops[1].kind).toBe("shape");
+
+    const [shape] = shapes(ops);
+    expect(shape).toMatchObject({ color: look.bandColor, alpha: look.bandOpacity });
+    expect(shape.rects).toHaveLength(2);
+    const [band, box] = shape.rects;
+    // The band runs across the slide; the box hangs under it at the right edge and is narrower.
+    expect(band).toMatchObject({ x: 0, w: SLIDE_WIDTH });
+    expect(box.y).toBe(band.y + band.h);
+    expect(box.x + box.w).toBeCloseTo(SLIDE_WIDTH, 6);
+    expect(box.w).toBeLessThan(SLIDE_WIDTH);
+    expect(box.h).toBeGreaterThan(0);
+  });
+
+  it("take the same opacity as the band of a text slide by default", () => {
+    const deck = deckOf();
+    const [shape] = shapes(coverOps(deck));
+    const [textBand] = rectOps(layoutSlide(deck.slides[1], deck, measureFor).ops);
+    expect(shape.alpha).toBe(0.9);
+    expect(textBand).toMatchObject({ alpha: shape.alpha, color: shape.color });
+
+    const faint = deckOf({}, { bandOpacity: 0.6, bandColor: "#114c46" });
+    expect(shapes(coverOps(faint))[0]).toMatchObject({ alpha: 0.6, color: "#114c46" });
+  });
+
+  it("take the cover's own opacity and colour over the carousel's", () => {
+    const deck = deckOf({ style: { bandOpacity: 0.55, bandColor: "#000000" } });
+    const all = shapes(coverOps(deck));
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ alpha: 0.55, color: "#000000" });
+    expect(all[0].rects).toHaveLength(2);
+    // The text slide keeps the carousel's band.
+    expect(rectOps(layoutSlide(deck.slides[1], deck, measureFor).ops)[0]).toMatchObject({ alpha: 0.9, color: "#1d1b29" });
+  });
+
+  it("are not drawn at all at opacity 0, and the text stays", () => {
+    const deck = deckOf({ style: { bandOpacity: 0 } });
+    const ops = coverOps(deck);
+    expect(shapes(ops)).toEqual([]);
+    expect(rectOps(ops)).toEqual([]);
+    const words = textOps(ops).map((op) => op.text);
+    expect(words.at(-1)).toBe(SUBTITLE);
+    expect(words.slice(0, -1).join(" ")).toContain("JEZERA");
+  });
+
+  it("draw the box alone for a subtitle without a title", () => {
+    const deck = deckOf({ title: "  ", style: { bandOpacity: 0.5 } });
+    const ops = coverOps(deck);
+    expect(shapes(ops)).toHaveLength(1);
+    expect(rectOps(ops)).toEqual([]);
+    const [shape] = shapes(ops);
+    expect(shape.alpha).toBe(0.5);
+    expect(shape.rects).toHaveLength(1);
+    const [box] = shape.rects;
+    expect(box.x + box.w).toBeCloseTo(SLIDE_WIDTH, 6);
+    expect(box.w).toBeLessThan(SLIDE_WIDTH);
+    // The subtitle sits in the middle of its box.
+    const [subtitle] = textOps(ops);
+    expect(subtitle).toMatchObject({ text: SUBTITLE, align: "center" });
+    expect(subtitle.x).toBeCloseTo(box.x + box.w / 2, 6);
+    expect(subtitle.y).toBeGreaterThan(box.y);
+    expect(subtitle.y).toBeLessThan(box.y + box.h);
+  });
+
+  it("draw the band alone for a title without a subtitle", () => {
+    const deck = deckOf({ subtitle: "" });
+    const [shape] = shapes(coverOps(deck));
+    expect(shape.rects).toHaveLength(1);
+    expect(shape.rects[0]).toMatchObject({ x: 0, w: SLIDE_WIDTH });
+    expect(shape.alpha).toBe(0.9);
+  });
+
+  it("give the subtitle a soft shadow on a faint box, exactly where the text of a text slide gets one", () => {
+    const subtitleShadow = (opacity: number) => {
+      const deck = deckOf({ style: { bandOpacity: opacity } });
+      return textOps(coverOps(deck)).find((op) => op.text === SUBTITLE)!.shadow === true;
+    };
+    const bodyShadow = (opacity: number) => {
+      const deck = deckOf({}, { bandOpacity: opacity });
+      return textOps(layoutSlide(deck.slides[1], deck, measureFor).ops).every((op) => op.shadow === true);
+    };
+    expect(subtitleShadow(0)).toBe(true);
+    expect(subtitleShadow(0.2)).toBe(true);
+    expect(subtitleShadow(0.5)).toBe(false);
+    expect(subtitleShadow(0.9)).toBe(false);
+    // The same threshold as on text slides, to the hundredth.
+    for (let percent = 0; percent <= 100; percent += 1) expect(subtitleShadow(percent / 100), `${percent} %`).toBe(bodyShadow(percent / 100));
+    // A subtitle without a title gets it too.
+    const alone = deckOf({ title: "", style: { bandOpacity: 0.2 } });
+    expect(textOps(coverOps(alone))[0].shadow).toBe(true);
+  });
+
+  it("keep the box attached under the band at the top, in the centre and at the bottom, in every format", () => {
+    for (const format of FORMATS) {
+      for (const place of BAND_POSITIONS) {
+        const deck = { ...deckOf({ band: place }), format };
+        const height = slideHeight(deck);
+        const ops = coverOps(deck);
+        const [shape] = shapes(ops);
+        const [band, box] = shape.rects;
+        const at = `${format} ${place}`;
+        expect(box.y, at).toBe(band.y + band.h);
+        expect(box.x + box.w, at).toBeCloseTo(SLIDE_WIDTH, 6);
+        // Both stay on the slide.
+        expect(band.y, at).toBeGreaterThanOrEqual(0);
+        expect(box.x, at).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.h, at).toBeLessThanOrEqual(height);
+        // The subtitle is set inside its box.
+        const subtitle = textOps(ops).find((op) => op.text === SUBTITLE)!;
+        expect(subtitle.x, at).toBeCloseTo(box.x + box.w / 2, 6);
+        expect(subtitle.y, at).toBeGreaterThan(box.y);
+        expect(subtitle.y, at).toBeLessThan(box.y + box.h);
+      }
+    }
+    const top = (place: CoverSlide["band"]) => shapes(coverOps(deckOf({ band: place })))[0].rects[0].y;
+    expect(top("top")).toBeLessThan(top("center"));
+    expect(top("center")).toBeLessThan(top("bottom"));
+    // With no place chosen the band sits in the lower part of the slide, as with "bottom".
+    expect(top(undefined)).toBe(top("bottom"));
+  });
+
+  it("never make the box wider than the slide", () => {
+    const deck = deckOf({ subtitle: "Dlouhý podtitulek o cestě vlakem přes hory až k moři a zase zpátky domů" });
+    const [, box] = shapes(coverOps(deck))[0].rects;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.w).toBeCloseTo(SLIDE_WIDTH, 6);
+  });
+
+  it("keep the title and the subtitle readable in each ready-made look, whatever photo lies under them", () => {
+    /** A colour laid over a ground at an opacity, as the band lies over the photo. */
+    const over = (color: string, opacity: number, ground: string) => {
+      const mix = (from: number) => Math.round(Number.parseInt(color.slice(from, from + 2), 16) * opacity + Number.parseInt(ground.slice(from, from + 2), 16) * (1 - opacity));
+      return `#${[1, 3, 5].map((from) => mix(from).toString(16).padStart(2, "0")).join("")}`;
+    };
+    for (const preset of LOOK_PRESETS) {
+      const deck = applyLook(deckOf(), preset);
+      const ops = coverOps(deck);
+      const [shape] = shapes(ops);
+      expect(shape, preset.id).toMatchObject({ color: deck.style.bandColor, alpha: deck.style.bandOpacity });
+      expect(shape.rects, preset.id).toHaveLength(2);
+      const subtitle = textOps(ops).find((op) => op.text === SUBTITLE)!;
+      // The photo showing through at its worst: white under a dark band, black under a light one.
+      const worst = over(shape.color, shape.alpha, contrast(shape.color, "#ffffff") > contrast(shape.color, "#000000") ? "#ffffff" : "#000000");
+      expect(contrast(subtitle.color, worst), preset.id).toBeGreaterThanOrEqual(4.5);
+      expect(subtitle.shadow, preset.id).toBeUndefined();
     }
   });
 });
@@ -143,5 +310,24 @@ describe("drawing a shape", () => {
     expect(named(calls, "rect")).toEqual([]);
     expect(named(calls, "fillText").map((call) => call.args)).toEqual([["Ráno u jezera", 72, 300]]);
     expect(named(calls, "stroke")).toHaveLength(1);
+  });
+});
+
+describe("drawing the cover", () => {
+  it("fills the band and the subtitle box with one path and nothing else behind the text", () => {
+    const deck = deckOf({ style: { bandOpacity: 0.72 } });
+    const layout = layoutSlide(deck.slides[0], deck, measureFor);
+    const [shape] = shapes(layout.ops);
+    const { context, calls } = recordingContext();
+    drawSlide(context, layout, new Map(), 0.38);
+
+    expect(named(calls, "fillRect").map((call) => call.args)).toEqual([[0, 0, layout.width, layout.height]]);
+    expect(named(calls, "beginPath")).toHaveLength(1);
+    expect(named(calls, "rect").map((call) => call.args)).toEqual(shape.rects.map((rect) => [rect.x, rect.y, rect.w, rect.h]));
+    expect(named(calls, "fill")).toEqual([{ name: "fill", args: [], alpha: 0.72, fill: "#1d1b29" }]);
+    // The shape is filled before any text is drawn, and the text is solid.
+    const order = calls.map((call) => call.name);
+    expect(order.indexOf("fill")).toBeLessThan(order.indexOf("fillText"));
+    expect(named(calls, "fillText").every((call) => call.alpha === 1)).toBe(true);
   });
 });
