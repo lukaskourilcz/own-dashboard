@@ -189,6 +189,14 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
         context.roundRect(op.x, op.y, op.w, op.h, op.radius);
         context.fill();
       } else context.fillRect(op.x, op.y, op.w, op.h);
+    } else if (op.kind === "shape") {
+      // One path and one fill. Filled one by one, two see-through rectangles that share an edge each cover a
+      // part of the pixel row the edge falls in, and the photo shows through that row as a thin line.
+      context.globalAlpha = op.alpha;
+      context.fillStyle = op.color;
+      context.beginPath();
+      for (const rect of op.rects) context.rect(rect.x, rect.y, rect.w, rect.h);
+      context.fill();
     } else if (op.kind === "arrow") {
       const half = op.size / 2;
       context.strokeStyle = op.color;

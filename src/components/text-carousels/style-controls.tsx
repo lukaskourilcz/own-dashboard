@@ -96,7 +96,7 @@ export function Choice<T extends string>({ legend, options, value, onChange, lab
   );
 }
 
-export function RangeField({ label, value, min, max, step, onChange, display }: {
+export function RangeField({ label, value, min, max, step, onChange, display, help }: {
   label: string;
   value: number;
   min: number;
@@ -104,6 +104,8 @@ export function RangeField({ label, value, min, max, step, onChange, display }: 
   step: number;
   onChange: (value: number) => void;
   display: string;
+  /** A line under the slider that says what it changes. */
+  help?: string;
 }) {
   const id = useId();
   return (
@@ -112,7 +114,8 @@ export function RangeField({ label, value, min, max, step, onChange, display }: 
         <Label htmlFor={id}>{label}</Label>
         <span className="text-xs tabular-nums text-foreground-muted">{display}</span>
       </div>
-      <input id={id} type="range" min={min} max={max} step={step} value={value} aria-valuetext={display} onChange={(event) => onChange(Number(event.target.value))} className="w-full accent-primary" />
+      <input id={id} type="range" min={min} max={max} step={step} value={value} aria-valuetext={display} aria-describedby={help ? `${id}-help` : undefined} onChange={(event) => onChange(Number(event.target.value))} className="w-full accent-primary" />
+      {help && <p id={`${id}-help`} className="text-xs text-foreground-muted">{help}</p>}
     </div>
   );
 }
@@ -196,7 +199,33 @@ export function CoverStyleControls({ slide, look, onSlide, onStyle, t }: {
       <Choice legend={s.bandPosition} options={BAND_POSITIONS} value={slide.band ?? "bottom"} labels={t.editor.bands} onChange={(band) => onSlide({ band }, "band")} />
       <ColorField legend={s.titleColor} value={look.textColor} swatches={TEXT_SWATCHES} onChange={(textColor) => onStyle({ textColor }, "textColor")} />
       <ColorField legend={s.bandColor} value={look.bandColor} swatches={BAND_SWATCHES} onChange={(bandColor) => onStyle({ bandColor }, "bandColor")} />
-      <RangeField label={s.bandOpacity} value={Math.round(look.bandOpacity * 100)} min={0} max={100} step={1} display={s.percent(Math.round(look.bandOpacity * 100))} onChange={(percent) => onStyle({ bandOpacity: percent / 100 }, "bandOpacity")} />
+      <RangeField label={s.bandOpacity} value={Math.round(look.bandOpacity * 100)} min={0} max={100} step={1} display={s.percent(Math.round(look.bandOpacity * 100))} help={s.coverBandHelp} onChange={(percent) => onStyle({ bandOpacity: percent / 100 }, "bandOpacity")} />
+    </div>
+  );
+}
+
+/**
+ * How much the cover's band and subtitle box cover the photo, next to the cover's text: one slider for both, the
+ * same value as on the Look tab, and a button that lets the cover follow the carousel again.
+ */
+export function CoverBandOpacity({ slide, look, carousel, onStyle, t }: {
+  slide: CoverSlide;
+  look: CoverStyle;
+  /** The carousel's band opacity, which the cover has until it gets its own. */
+  carousel: number;
+  /** An opacity of `undefined` clears the cover's own. */
+  onStyle: (change: Partial<CoverStyle>, key: string) => void;
+  t: Strings;
+}) {
+  const s = t.style;
+  const percent = Math.round(look.bandOpacity * 100);
+  return (
+    <div className="space-y-1" data-testid="cover-band-opacity">
+      <RangeField label={s.bandOpacity} value={percent} min={0} max={100} step={1} display={s.percent(percent)} help={s.coverBandHelp} onChange={(next) => onStyle({ bandOpacity: next / 100 }, "bandOpacity")} />
+      {/* Off while the cover follows the carousel. It stays where it is once pressed, so focus does not fall to the page. */}
+      <Button type="button" variant="ghost" size="sm" className="-ml-2" disabled={slide.style?.bandOpacity === undefined} onClick={() => onStyle({ bandOpacity: undefined }, "bandOpacityReset")}>
+        {s.coverBandFollow(Math.round(carousel * 100))}
+      </Button>
     </div>
   );
 }

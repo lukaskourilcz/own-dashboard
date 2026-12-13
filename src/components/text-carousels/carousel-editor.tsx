@@ -100,10 +100,11 @@ import { LookPresets, LookScopeSwitch } from "./look-presets";
 import { OutlineEditor } from "./outline-editor";
 import { PhotoLibrary } from "./photo-library";
 import { ProofDialog } from "./proof-dialog";
+import { ResplitDialog } from "./resplit-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { issuesBySlide, slideIssues, warningText } from "./slide-issues";
 import { slideLabel, slidePositions, SlideStrip, type StripView } from "./slide-strip";
-import { Choice, CoverStyleControls, Legend, SwitchField, TextStyleControls } from "./style-controls";
+import { Choice, CoverBandOpacity, CoverStyleControls, Legend, SwitchField, TextStyleControls } from "./style-controls";
 import { useDeckHistory } from "./use-deck-history";
 import type { CarouselStore } from "./use-carousel-store";
 import type { StudioRenderer } from "./use-studio-renderer";
@@ -467,7 +468,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   const changeDeckStyle = (next: Partial<DeckStyle>, key: string) => change((current) => ({ ...current, style: { ...current.style, ...next } }), `deck:${key}`);
   const changeCover = (next: Partial<CoverStyle>, key: string) => change((current) => {
     const cover = current.slides.find((item) => item.id === slide.id);
-    return cover?.kind === "cover" ? updateSlide(current, slide.id, { style: { ...cover.style, ...next } } as Partial<CoverSlide>) : current;
+    if (cover?.kind !== "cover") return current;
+    // A value of undefined clears the cover's own choice, so the cover follows the carousel there again. A cover
+    // with nothing of its own left keeps no style.
+    const style = Object.fromEntries(Object.entries({ ...cover.style, ...next }).filter(([, value]) => value !== undefined)) as Partial<CoverStyle>;
+    return updateSlide(current, slide.id, { style: Object.keys(style).length ? style : undefined } as Partial<CoverSlide>);
   }, `cover:${slide.id}:${key}`);
 
   /** Applies an edit that makes a new slide and shows that slide; the edit is computed once, so its new id is known. */
@@ -639,18 +644,29 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   };
   const setHidden = (ids: string[], hidden: boolean) => change((current) => ({ ...current, slides: current.slides.map((item) => (ids.includes(item.id) ? { ...item, hidden } : item)) }));
 
-  const resplit = async () => {
+  /** The dialog that splits the text again, open on a number of text slides or on automatic (null). */
+  const [resplitting, setResplitting] = useState<{ slides: number | null } | null>(null);
+  /** The size the last split made the text smaller from. The next split asks for it again, unless the owner has set another size since. */
+  const [shrunkFrom, setShrunkFrom] = useState<{ asked: number; used: number } | null>(null);
+  const splitSize = shrunkFrom?.used === deck.bodySize ? shrunkFrom.asked : deck.bodySize;
+  /** The deck as a split takes it: at the size the text had before a split made it smaller. */
+  const toSplit = useMemo(() => (splitSize === deck.bodySize ? deck : { ...deck, bodySize: splitSize }), [deck, splitSize]);
+  const resplit = (slides: number | null) => {
+    setResplitting(null);
     if (!canMeasure) return;
-    const ok = await confirm({ title: e.resplitTitle, description: e.resplitBody, confirmLabel: e.resplitConfirm, cancelLabel: t.cancel });
-    if (!ok) return;
-    const { deck: next, truncated, rest } = resplitDeck(deck, canMeasure);
+    const { deck: next, truncated, rest, count: held } = resplitDeck(toSplit, canMeasure, { slides: slides ?? undefined });
+    setShrunkFrom(next.bodySize < splitSize ? { asked: splitSize, used: next.bodySize } : null);
     change(() => next);
     setActiveId(next.slides[0]?.id ?? "");
     setChecked(new Set());
     setFormatNotice(false);
     const count = next.slides.filter((item) => item.kind === "text").length;
     // Text that no longer fits the slide limit is out of the deck after the split; Undo is the way back to it.
-    say(truncated && rest.length ? e.resplitCut(count, rest.join("\n\n").length) : e.resplitDone(count), next);
+    // A number of slides the text could not have is named too.
+    const done = held?.outcome === "more" ? e.resplitMore(count, held.asked) : held?.outcome === "fewer" ? e.resplitFewer(count, held.asked) : e.resplitDone(count);
+    // A text size the split changed is named too, so the owner does not have to find it out from the slides.
+    const size = next.bodySize === deck.bodySize ? "" : ` ${e.resplitSize(next.bodySize, deck.bodySize)}`;
+    say((truncated && rest.length ? e.resplitCut(count, rest.join("\n\n").length) : done) + size, next);
   };
   /** Replace all in the Find dialog; the line about it is still there, with Undo, when the dialog closes. */
   const replaceAll = (update: (deck: Deck) => Deck, count: number) => {
@@ -877,6 +893,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
         onSelectAll={selectAll}
         onAdd={() => { withNew(insertTextSlide(deck, deck.slides[deck.slides.length - 1].id)); setView("strip"); }}
         onMove={(id, to) => change((current) => moveSlideTo(current, id, to))}
+        onChangeCount={() => setResplitting({ slides: Math.max(1, deck.slides.filter((item) => item.kind === "text").length) })}
+        changeCountDisabled={!canMeasure || !deck.slides.some((item) => item.kind === "text" && item.body.trim())}
         t={t}
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
@@ -1007,6 +1025,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                         <Label htmlFor={`${fieldId}-subtitle`}>{e.subtitleLabel}</Label>
                         <Input id={`${fieldId}-subtitle`} value={coverSlide.subtitle} maxLength={80} className={PHONE_TEXT} onChange={(event) => changeSlide({ subtitle: event.target.value }, "subtitle")} />
                       </div>
+                      <CoverBandOpacity slide={coverSlide} look={coverStyle(deck, coverSlide)} carousel={deck.style.bandOpacity} onStyle={changeCover} t={t} />
                     </>
                   ) : textSlide ? (
                     <>
@@ -1106,7 +1125,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                     <TextStyleControls value={deck.style} onChange={changeDeckStyle} markFallback={ACCENT_LAYERS[deck.accent][0]} t={t} />
                   </div>
                   <div className="border-t border-border pt-4">
-                    <Button variant="outline" size="sm" disabled={!canMeasure} onClick={() => void resplit()}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
+                    <Button variant="outline" size="sm" disabled={!canMeasure} onClick={() => setResplitting({ slides: null })}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
                   </div>
                 </div>
               )}
@@ -1187,6 +1206,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
       {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
       <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { editText(id, true); setFinding(false); }} t={t} />
+      <ResplitDialog open={resplitting !== null} onOpenChange={(next) => { if (!next) setResplitting(null); }} deck={toSplit} measureFor={canMeasure} initial={resplitting?.slides ?? null} onConfirm={resplit} t={t} />
     </div>
   );
 }
