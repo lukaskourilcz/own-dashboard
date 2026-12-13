@@ -125,6 +125,12 @@ export const CHANGELOG: ChangelogEntry[] = [
           "Add closing slide, above the strip, ends a carousel with your book cover and audiobook cover, a line under them (\"Available on all platforms\" by default) and the shops and apps that sell the book. Turn shops on by name, or upload a logo file for any of them; white plates keep every logo readable. The background is made from the colours of your covers, in the style you pick: Glow, Gradient, Mist, Blurred cover or One colour. Other colours gives the same style in other colours, and the slide can also show its photo or the band colour. A book photographed on a white background comes without it: you check the cut before the picture is uploaded and can keep it as it is. The closing slide always stays last, whatever you add, move, split or load again, and a new one copies the covers and shops of your last closing slide, so you upload them once.",
         media: null,
       },
+      {
+        title: "Instant photos and your logo",
+        summary:
+          "The cover can show up to three of your photos above the title, each in a white instant print frame with a note written by hand in blue or black ballpoint or black marker. You can also put your logo on the slides in white, in black, or on Auto, which picks whichever reads better, always on a transparent background. Each slide can show or hide it and give it its own colour on its Look tab. Photos, logo and title never overlap, and anything that had to shrink is flagged before you download.",
+        media: null,
+      },
     ],
     fixes: [
       "Design studio: cover titles and pull quotes keep a number with its unit and a preposition with its word when they are set in capitals.",
