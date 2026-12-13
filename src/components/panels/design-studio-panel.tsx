@@ -1,0 +1,126 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { format } from "date-fns";
+import { GalleryHorizontalEnd, Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useConfirmation } from "@/components/ui/confirmation-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { CarouselCanvas, useSlideLayout } from "@/components/text-carousels/carousel-canvas";
+import { CarouselEditor } from "@/components/text-carousels/carousel-editor";
+import { NewCarouselDialog } from "@/components/text-carousels/new-carousel-dialog";
+import { useCarouselStore } from "@/components/text-carousels/use-carousel-store";
+import { useStudioRenderer, type StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
+import { useDateLocale, useLang } from "@/lib/i18n";
+import { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { slideText, type Carousel } from "@/lib/text-carousels/model";
+
+function CoverThumbnail({ carousel, renderer }: { carousel: Carousel; renderer: StudioRenderer }) {
+  const layout = useSlideLayout(carousel.deck.slides[0], carousel.deck, renderer);
+  return <CarouselCanvas layout={layout} renderer={renderer} label="" width={96} decorative />;
+}
+
+/**
+ * Design studio (owner request, 13 December 2026): text carousels for Instagram and Threads. The list of the
+ * owner's carousels, a dialog that splits a pasted story into slides, and the editor of one carousel.
+ */
+export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }) {
+  const { lang } = useLang();
+  const t = textCarousels[lang];
+  const locale = useDateLocale();
+  const confirm = useConfirmation();
+  const store = useCarouselStore(isPreview);
+  const renderer = useStudioRenderer(store.download);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const open = openId ? store.carousels.find((carousel) => carousel.id === openId) ?? null : null;
+
+  const { ensure } = renderer;
+  useEffect(() => {
+    if (!open) void ensure(store.carousels.map((carousel) => carousel.deck.slides[0]?.photo === undefined ? carousel.deck.photo : carousel.deck.slides[0]?.photo));
+  }, [open, store.carousels, ensure]);
+
+  const remove = async (carousel: Carousel) => {
+    const name = carousel.title || t.untitled;
+    const ok = await confirm({ title: t.deleteTitle(name), description: t.deleteBody, confirmLabel: t.deleteCarousel, cancelLabel: t.cancel, destructive: true });
+    if (!ok) return;
+    setDeleteFailed(false);
+    try {
+      await store.remove(carousel.id);
+    } catch {
+      setDeleteFailed(true);
+    }
+  };
+
+  return (
+    <section data-testid="design-studio-panel" className="space-y-4">
+      <PageHeader
+        title={t.title}
+        description={t.description}
+        action={!open && <Button onClick={() => setCreating(true)} disabled={store.pending || store.error}><Plus aria-hidden="true" />{t.newCarousel}</Button>}
+      />
+      {open ? (
+        <CarouselEditor
+          key={open.id}
+          carousel={open}
+          store={store}
+          renderer={renderer}
+          notice={notice}
+          onBack={() => {
+            setOpenId(null);
+            setNotice(null);
+          }}
+        />
+      ) : store.pending ? (
+        <p role="status" className="text-sm text-foreground-muted">{t.loading}</p>
+      ) : store.error ? (
+        <div role="alert" className="space-y-2 text-sm">
+          <p>{t.unavailable}</p>
+          <Button variant="outline" size="sm" onClick={store.refetch}>{t.retry}</Button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {store.unreadable > 0 && <p role="status" className="text-sm text-warning">{t.unreadable(store.unreadable)}</p>}
+          {deleteFailed && <p role="alert" className="text-sm text-destructive">{t.deleteFailed}</p>}
+          {store.carousels.length === 0 ? (
+            <EmptyState icon={GalleryHorizontalEnd} title={t.emptyTitle} description={t.emptyDescription} action={<Button onClick={() => setCreating(true)}><Plus aria-hidden="true" />{t.newCarousel}</Button>} />
+          ) : (
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="carousel-list">
+              {store.carousels.map((carousel) => {
+                const name = carousel.title || t.untitled;
+                return (
+                  <li key={carousel.id} className="flex gap-3 rounded-lg border border-border bg-surface p-3 shadow-soft">
+                    <CoverThumbnail carousel={carousel} renderer={renderer} />
+                    <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+                      <div className="min-w-0">
+                        <button type="button" className="block max-w-full truncate text-left text-sm font-medium text-foreground underline-offset-4 hover:underline focus-ring" aria-label={t.open(name)} onClick={() => setOpenId(carousel.id)}>{name}</button>
+                        <p className="mt-0.5 text-xs tabular-nums text-foreground-muted">{t.slides(carousel.deck.slides.length)} · {t.edited(format(new Date(carousel.updatedAt), "d. M. yyyy HH:mm", { locale }))}</p>
+                        <p className="mt-1 line-clamp-2 text-xs text-foreground-muted">{slideText(carousel.deck.slides[1] ?? carousel.deck.slides[0])}</p>
+                      </div>
+                      <div>
+                        <Button variant="ghost" size="sm" onClick={() => void remove(carousel)} aria-label={`${t.deleteCarousel}: ${name}`}><Trash2 aria-hidden="true" />{t.deleteCarousel}</Button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+      <NewCarouselDialog
+        open={creating}
+        onOpenChange={setCreating}
+        store={store}
+        renderer={renderer}
+        onCreated={(carousel, truncated) => {
+          setNotice(truncated ? t.create.truncated : null);
+          setOpenId(carousel.id);
+        }}
+      />
+    </section>
+  );
+}
