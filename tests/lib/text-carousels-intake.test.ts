@@ -626,6 +626,16 @@ describe("reading what a line is", () => {
     expect(normalizeStoryText(MARKED.links)).toEqual(["Více najdete v našem návodu nebo na https://example.com/chleba. Kůrka má být křupavá a *vláčná*.", "Další řádek."]);
   });
 
+  it("keeps a line that starts with code ticks or tildes and goes on as text", () => {
+    // A fence is a row of ticks with no tick after it. Ticks around a word at the start of a line are code marks.
+    expect(normalizeStoryText("```npm install``` spustí instalaci.\nPak pokračujte dál.")).toEqual(["npm install spustí instalaci.", "Pak pokračujte dál."]);
+    expect(normalizeStoryText("~~~ konec první části ~~~\nDalší text.").map(plainText)).toEqual(["~~~ konec první části ~~~", "Další text."]);
+    // The fences themselves still go, with a language, with a space before it and with four ticks.
+    for (const fence of ["```", "```js", "``` bash", "~~~python", "````", "~~~~"]) {
+      expect(normalizeStoryText(`Spusťte:\n\n${fence}\nnpm install\n${fence.slice(0, 3)}\n\nHotovo.`), fence).toEqual(["Spusťte:", "npm install", "Hotovo."]);
+    }
+  });
+
   it("finds the list inside a wrapped paste", () => {
     expect(storyShape(MARKED.wrappedList)).toEqual({
       paragraphs: [

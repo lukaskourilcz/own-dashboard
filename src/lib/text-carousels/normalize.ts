@@ -29,7 +29,8 @@ const SENTENCE_END = /[.!?…]["'“”»)\]*_~=]*$/u;
 const EMOJI_END = /\p{Extended_Pictographic}\ufe0f?$/u;
 const BREAK_LINE = /^-{3,}$/;
 const QUOTE_MARKS = /^(?:>\s?)+/u;
-const FENCE = /^(?:```|~~~)/u;
+/** A code fence, the same pattern as in tidy.ts. It tells a fence from the rule under the head of a table. */
+const FENCE = /^(?:`{3,}[^`]*|~{3,}[^~]*)$/u;
 const STAR_BULLET = /^\*\s/u;
 const WORD_HYPHEN_END = /\p{L}-$/u;
 const LOWER_START = /^\p{Ll}/u;

@@ -335,7 +335,8 @@ export type LineKind =
 
 /** A line that only parts two pieces of text: "---", "***", "* * *", "• • •", a lone em dash. */
 const RULE = /^(?:-{3,}|\*{3,}|_{3,}|={3,}|~{3,}|—+|–{2,}|[•·]{3,}|(?:[-*_•·] ){2,}[-*_•·])$/u;
-const FENCE = /^(?:```|~~~)/u;
+/** A code fence: a row of ticks with no tick after it, or of tildes with no tilde after it. "```kód``` a text" is a line of text. */
+const FENCE = /^(?:`{3,}[^`]*|~{3,}[^~]*)$/u;
 /** "Slide 3: text", "Snímek č. 4 –", "SLIDE 2". A separator or the end of the line follows the number, so "Snímek 5 byl rozmazaný" is text. */
 const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}(?:\s*[:.)–—-]\s*(.*)|\s*)$/iu;
 /** A page counter alone on its line: "3/7". */
