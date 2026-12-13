@@ -62,7 +62,8 @@ const TITLE = { lineHeight: 0.98, max: 240, min: 96, oneLineMin: 120, step: 4, m
 const SUBTITLE = { max: 50, min: 28, padX: 34, padY: 24, maxWidth: SLIDE_WIDTH * 0.82 };
 const COVER_BAND = { top: 0.6, bottomMargin: 64 };
 /** Slide number and handle: small pills in the top corners. */
-const CORNER = { size: 28, margin: 40, padX: 18, height: 52 };
+/** `alpha`: what a pill keeps when its slide's band is too faint to carry text. */
+const CORNER = { size: 28, margin: 40, padX: 18, height: 52, alpha: 0.82 };
 /** The swipe cue: a round button with an arrow on the right edge of the cover. */
 const SWIPE = { size: 84, margin: 36 };
 /** Below this band opacity the text gets a soft shadow so it stays readable on the photo. */
@@ -174,17 +175,23 @@ function textLines(lines: string[], top: number, size: number, lineHeight: numbe
   return lines.map((text, index) => ({ kind: "text", text, x, y: baseline(top + index * box, box, size), font, color, align, ...(shadow ? { shadow } : {}) }));
 }
 
-/** The handle pill in the top left corner and the slide number pill in the top right one. */
+/**
+ * The handle pill in the top left corner, the slide number pill in the top right one and the swipe arrow of the
+ * cover. They take the band colour, the band opacity and the text colour of their slide, so a slide shows one dark
+ * and not two. Under a band too faint to carry text they keep an opacity of their own.
+ */
 function cornerOps(deck: Deck, slide: Slide, measureFor: MeasureFor, position?: SlidePosition): DrawOp[] {
   const ops: DrawOp[] = [];
+  const look = slide.kind === "cover" ? coverStyle(deck, slide) : textStyle(deck, slide);
+  const alpha = look.bandOpacity < SHADOW_BELOW ? CORNER.alpha : look.bandOpacity;
   const family = deck.style.bodyFont;
   const font: FontSpec = { family, weight: BODY_WEIGHTS[family].bold, size: CORNER.size };
   const measure = measureFor(font);
   const pill = (text: string, side: "left" | "right") => {
     const w = measure(text) + 2 * CORNER.padX;
     const x = side === "left" ? CORNER.margin : SLIDE_WIDTH - CORNER.margin - w;
-    ops.push({ kind: "rect", x, y: CORNER.margin, w, h: CORNER.height, color: deck.style.bandColor, alpha: 0.82, radius: CORNER.height / 2 });
-    ops.push({ kind: "text", text, x: x + w / 2, y: baseline(CORNER.margin, CORNER.height, CORNER.size), font, color: deck.style.textColor, align: "center" });
+    ops.push({ kind: "rect", x, y: CORNER.margin, w, h: CORNER.height, color: look.bandColor, alpha, radius: CORNER.height / 2 });
+    ops.push({ kind: "text", text, x: x + w / 2, y: baseline(CORNER.margin, CORNER.height, CORNER.size), font, color: look.textColor, align: "center" });
   };
   const handle = deck.style.handle.trim();
   if (handle) pill(handle, "left");
@@ -192,8 +199,8 @@ function cornerOps(deck: Deck, slide: Slide, measureFor: MeasureFor, position?: 
   if (deck.style.swipe && slide.kind === "cover") {
     const x = SLIDE_WIDTH - SWIPE.margin - SWIPE.size;
     const y = (slideHeight(deck) - SWIPE.size) / 2;
-    ops.push({ kind: "rect", x, y, w: SWIPE.size, h: SWIPE.size, color: deck.style.bandColor, alpha: 0.82, radius: SWIPE.size / 2 });
-    ops.push({ kind: "arrow", x: x + SWIPE.size / 2, y: y + SWIPE.size / 2, size: SWIPE.size * 0.42, color: deck.style.textColor });
+    ops.push({ kind: "rect", x, y, w: SWIPE.size, h: SWIPE.size, color: look.bandColor, alpha, radius: SWIPE.size / 2 });
+    ops.push({ kind: "arrow", x: x + SWIPE.size / 2, y: y + SWIPE.size / 2, size: SWIPE.size * 0.42, color: look.textColor });
   }
   return ops;
 }

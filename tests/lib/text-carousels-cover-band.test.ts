@@ -331,3 +331,38 @@ describe("drawing the cover", () => {
     expect(named(calls, "fillText").every((call) => call.alpha === 1)).toBe(true);
   });
 });
+
+describe("the corner pills", () => {
+  const pills = (ops: DrawOp[]) => ops.filter((op): op is Extract<DrawOp, { kind: "rect" }> => op.kind === "rect" && op.radius !== undefined);
+  const withCorners: Partial<DeckStyle> = { handle: "@chata", numbering: true, swipe: true };
+  const opsOf = (deck: Deck, index: number) => layoutSlide(deck.slides[index], deck, measureFor, { index, total: deck.slides.length }).ops;
+
+  it("take the band colour and opacity of their slide, so a slide shows one dark", () => {
+    const deck = deckOf({}, withCorners);
+    // The cover holds the handle and the swipe arrow, the text slide the handle and its number.
+    expect(pills(opsOf(deck, 0)).map((pill) => [pill.color, pill.alpha])).toEqual([["#1d1b29", 0.9], ["#1d1b29", 0.9]]);
+    expect(pills(opsOf(deck, 1)).map((pill) => [pill.color, pill.alpha])).toEqual([["#1d1b29", 0.9], ["#1d1b29", 0.9]]);
+    expect(shapes(opsOf(deck, 0))[0].alpha).toBe(0.9);
+  });
+
+  it("follow a cover with its own band and a text slide with its own", () => {
+    const deck = deckOf({ style: { bandColor: "#000000", bandOpacity: 0.5, textColor: "#f5efe6" } }, withCorners);
+    const own: Deck = { ...deck, slides: [deck.slides[0], { ...deck.slides[1], style: { bandColor: "#ffffff", bandOpacity: 0.94, textColor: "#111111" } }] as Deck["slides"] };
+    expect(pills(opsOf(own, 0)).map((pill) => [pill.color, pill.alpha])).toEqual([["#000000", 0.5], ["#000000", 0.5]]);
+    expect(pills(opsOf(own, 1)).map((pill) => [pill.color, pill.alpha])).toEqual([["#ffffff", 0.94], ["#ffffff", 0.94]]);
+    // The words on a pill and the arrow take the slide's text colour, as the band's own text does.
+    expect(textOps(opsOf(own, 0)).find((op) => op.text === "@chata")?.color).toBe("#f5efe6");
+    expect(opsOf(own, 0).find((op) => op.kind === "arrow")).toMatchObject({ color: "#f5efe6" });
+    expect(textOps(opsOf(own, 1)).filter((op) => op.text === "@chata" || op.text === "2/2").map((op) => op.color)).toEqual(["#111111", "#111111"]);
+  });
+
+  it("keep an opacity of their own under a band too faint to carry text", () => {
+    for (const bandOpacity of [0, 0.2, 0.34]) {
+      const deck = deckOf({}, { ...withCorners, bandOpacity });
+      expect(pills(opsOf(deck, 0)).map((pill) => pill.alpha)).toEqual([0.82, 0.82]);
+      expect(pills(opsOf(deck, 1)).map((pill) => pill.alpha)).toEqual([0.82, 0.82]);
+    }
+    const deck = deckOf({}, { ...withCorners, bandOpacity: 0.35 });
+    expect(pills(opsOf(deck, 0)).map((pill) => pill.alpha)).toEqual([0.35, 0.35]);
+  });
+});
