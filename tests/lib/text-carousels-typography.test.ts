@@ -7,7 +7,7 @@ import { layoutSlide, setBody, TEXT_WIDTH, bodyFont } from "@/lib/text-carousels
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { coverStyle, DEFAULT_TEXT_STYLE, type Align, type CoverSlide, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText } from "@/lib/text-carousels/normalize";
-import { balanceLines, hyphenParts, tieWords, type SetLine } from "@/lib/text-carousels/typeset";
+import { balanceLines, hyphenParts, tieWords, typeset, type SetLine } from "@/lib/text-carousels/typeset";
 
 // Two synthetic texts: a hiking story with speech, and a trip notice full of dates, sums, units and titles.
 const read = (name: string) => fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels", name), "utf8").trim();
@@ -222,6 +222,23 @@ describe("Czech typesetting of a whole story", () => {
       }
     }
     expect(past).toEqual([]);
+  });
+
+  it("never cuts a run of emoji between the two halves of one emoji", () => {
+    // An emoji is two code units. A measure that counts units, as a browser does at the smallest sizes when the
+    // half is narrower than the whole, puts the cut inside one of them. A lone half is drawn as an empty box.
+    const halves = (text: string) => {
+      const first = text.charCodeAt(0);
+      const last = text.charCodeAt(text.length - 1);
+      return (first >= 0xdc00 && first <= 0xdfff) || (last >= 0xd800 && last <= 0xdbff);
+    };
+    for (const width of [215, 225, 15]) {
+      const run = "😀".repeat(30);
+      const set = typeset([`Smích ${run} a konec.`], (text) => text.length * 10, width, { align: "left" });
+      const words = set.paragraphs[0].flatMap((line) => line.words.map((word) => word.text));
+      expect(words.filter(halves)).toEqual([]);
+      expect(words.join("")).toBe(`Smích${run}akonec.`);
+    }
   });
 
   it("leaves an address with a hyphen whole and adds no hyphen to it", () => {

@@ -118,12 +118,17 @@ function addressParts(word: string): string[] {
 
 /** Cuts a string into the longest pieces that fit the line, between any two characters. */
 function chunks(runs: Run[], measureRuns: (runs: Run[]) => number, width: number): Run[][] {
-  const length = runText(runs).length;
+  const text = runText(runs);
+  const length = text.length;
   const out: Run[][] = [];
   let from = 0;
   while (from < length) {
     let to = from + 1;
     while (to < length && measureRuns(sliceRuns(runs, from, to + 1)) <= width) to += 1;
+    // Never between the two halves of one character (an emoji): the cut moves in front of it, or behind it when
+    // the piece would hold nothing else.
+    const unit = text.charCodeAt(to - 1);
+    if (to < length && unit >= 0xd800 && unit <= 0xdbff) to += to - from > 1 ? -1 : 1;
     out.push(sliceRuns(runs, from, to));
     from = to;
   }
