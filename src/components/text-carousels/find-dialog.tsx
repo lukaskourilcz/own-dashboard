@@ -18,7 +18,8 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
   onOpenChange: (open: boolean) => void;
   deck: Deck;
   selected: ReadonlySet<string>;
-  onReplace: (update: (deck: Deck) => Deck) => void;
+  /** The edit to make and how many matches it replaces. */
+  onReplace: (update: (deck: Deck) => Deck, count: number) => void;
   onJump: (slideId: string) => void;
   t: Strings;
 }) {
@@ -45,28 +46,28 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
           onSubmit={(event) => {
             event.preventDefault();
             if (!total) return;
-            onReplace((value) => replaceInDeck(value, query, replacement, matchCase, scope));
+            onReplace((value) => replaceInDeck(value, query, replacement, matchCase, scope), total);
             setDone(total);
           }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor={`${id}-query`}>{f.query}</Label>
-              <Input id={`${id}-query`} value={query} autoComplete="off" onChange={(event) => { setQuery(event.target.value); setDone(null); }} />
+              <Input id={`${id}-query`} value={query} autoComplete="off" className="max-md:text-base" onChange={(event) => { setQuery(event.target.value); setDone(null); }} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${id}-replacement`}>{f.replacement}</Label>
-              <Input id={`${id}-replacement`} value={replacement} autoComplete="off" onChange={(event) => { setReplacement(event.target.value); setDone(null); }} />
+              <Input id={`${id}-replacement`} value={replacement} autoComplete="off" className="max-md:text-base" onChange={(event) => { setReplacement(event.target.value); setDone(null); }} />
             </div>
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2">
             <div className="flex items-center gap-2">
-              <Checkbox id={`${id}-case`} checked={matchCase} onCheckedChange={(value) => setMatchCase(value === true)} />
+              <Checkbox id={`${id}-case`} className="size-6" checked={matchCase} onCheckedChange={(value) => setMatchCase(value === true)} />
               <Label htmlFor={`${id}-case`}>{f.matchCase}</Label>
             </div>
             {selected.size > 0 && (
               <div className="flex items-center gap-2">
-                <Checkbox id={`${id}-selected`} checked={onlySelected} onCheckedChange={(value) => setOnlySelected(value === true)} />
+                <Checkbox id={`${id}-selected`} className="size-6" checked={onlySelected} onCheckedChange={(value) => setOnlySelected(value === true)} />
                 <Label htmlFor={`${id}-selected`}>{f.onlySelected(selected.size)}</Label>
               </div>
             )}

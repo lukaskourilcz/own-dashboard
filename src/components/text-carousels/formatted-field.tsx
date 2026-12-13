@@ -18,7 +18,11 @@ const TOOLS: Array<{ mark: InlineMark; icon: LucideIcon; key: string; shift: boo
   { mark: "mark", icon: Highlighter, key: "h", shift: true },
 ];
 
-export type FormattedFieldHandle = { caret: () => number | null; focus: () => void };
+export type FormattedFieldHandle = {
+  caret: () => number | null;
+  /** Focuses the field; with `caret`, also puts the caret at that character. */
+  focus: (caret?: number) => void;
+};
 
 /**
  * A text field with a formatting toolbar. Formatting is kept in the text as marks (`**bold**` and so on), so it
@@ -44,7 +48,15 @@ export const FormattedField = forwardRef<FormattedFieldHandle, {
 
   useImperativeHandle(ref, () => ({
     caret: () => field.current?.selectionStart ?? null,
-    focus: () => field.current?.focus(),
+    focus: (caret?: number) => {
+      const element = field.current;
+      if (!element) return;
+      element.focus();
+      if (caret === undefined) return;
+      element.setSelectionRange(caret, caret);
+      // A caret set from code does not scroll a long text to itself; the start of the text is at the top.
+      if (caret === 0) element.scrollTop = 0;
+    },
   }));
 
   useLayoutEffect(() => {
@@ -113,10 +125,11 @@ export const FormattedField = forwardRef<FormattedFieldHandle, {
         </Tooltip>
         {footer && <div className="ml-auto flex items-center gap-1">{footer}</div>}
       </div>
+      {/* 16 px on a phone: iOS zooms the page in on a field with smaller text. */}
       {multiline ? (
-        <Textarea {...common} rows={rows} className="min-h-[14rem] resize-y rounded-none border-0 shadow-none focus-visible:ring-0" />
+        <Textarea {...common} rows={rows} className="min-h-[14rem] resize-y rounded-none border-0 shadow-none focus-visible:ring-0 max-md:text-base" />
       ) : (
-        <Input {...common} className="rounded-none border-0 shadow-none focus-visible:ring-0" />
+        <Input {...common} className="rounded-none border-0 shadow-none focus-visible:ring-0 max-md:text-base" />
       )}
     </div>
   );

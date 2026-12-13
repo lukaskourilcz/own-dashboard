@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -13,6 +13,7 @@ import type { SlidePosition } from "@/lib/text-carousels/layout";
 import { slideText, type Deck, type Slide } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
+import { scrollShift } from "./editor-helpers";
 import type { SlideIssue } from "./slide-issues";
 import type { StudioRenderer } from "./use-studio-renderer";
 
@@ -20,6 +21,8 @@ type Strings = (typeof textCarousels)["en"];
 export type StripView = "strip" | "grid";
 
 const THUMB_WIDTH: Record<StripView, number> = { strip: 76, grid: 168 };
+/** The id of a slide's thumbnail button is this and the slide's id; the editor focuses thumbnails by it. */
+const THUMB_ID = "carousel-thumb-";
 
 /** Where each slide sits among the slides that will be downloaded; hidden slides have no number. */
 export function slidePositions(deck: Deck): Map<string, SlidePosition> {
@@ -33,7 +36,7 @@ export function slideLabel(slide: Slide, deck: Deck, t: Strings, positions: Map<
   return position ? t.editor.slideLabel(position.index + 1, position.total, text) : t.editor.hiddenLabel(text);
 }
 
-function Thumb({ slide, deck, renderer, position, label, number, width, active, checked, issue, onActivate, onCheck, t }: {
+function Thumb({ slide, deck, renderer, position, label, number, width, active, checked, issue, onActivate, onCheck, onKey, t }: {
   slide: Slide;
   deck: Deck;
   renderer: StudioRenderer;
@@ -46,6 +49,7 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
   issue: SlideIssue | undefined;
   onActivate: () => void;
   onCheck: (checked: boolean, range: boolean) => void;
+  onKey: (event: KeyboardEvent<HTMLButtonElement>) => void;
   t: Strings;
 }) {
   const layout = useSlideLayout(slide, deck, renderer, position);
@@ -56,12 +60,18 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cn("relative shrink-0", isDragging && "z-10 opacity-80")}>
       <button
         type="button"
-        id={`carousel-thumb-${slide.id}`}
+        id={`${THUMB_ID}${slide.id}`}
+        // Only the open slide's thumbnail is a Tab stop; the arrow keys reach the others from it.
+        tabIndex={active ? 0 : -1}
         aria-current={active ? "true" : undefined}
         aria-label={t.editor.editSlide(issue ? `${label}. ${issue.text}` : label)}
         onClick={onActivate}
         {...listeners}
-        className={cn("block rounded-md border-2 p-0.5 focus-ring", active ? "border-primary" : "border-transparent hover:border-border-strong", slide.hidden && "opacity-50")}
+        onKeyDown={onKey}
+        // A button is pressed when Space is let go; here Space ticks the slide and has done so on the way down.
+        onKeyUp={(event) => { if (event.key === " ") event.preventDefault(); }}
+        // A thumbnail that focus scrolls to stops below the editor's header where that sticks, not behind it.
+        className={cn("block scroll-mt-[calc(var(--stuck-header,0px)+0.5rem)] rounded-md border-2 p-0.5 focus-ring", active ? "border-primary" : "border-transparent hover:border-border-strong", slide.hidden && "opacity-50")}
       >
         <CarouselCanvas layout={layout} renderer={renderer} label="" width={width} format={deck.format} decorative />
       </button>
@@ -79,6 +89,7 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
       )}
       <Checkbox
         checked={checked}
+        tabIndex={active ? 0 : -1}
         onClick={(event) => { shift.current = event.shiftKey; }}
         onCheckedChange={(value) => onCheck(value === true, shift.current)}
         aria-label={t.editor.selectSlide(number)}
@@ -90,10 +101,14 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
 
 /**
  * The slides in order: click one to edit it, tick several for bulk actions (Shift ticks the whole range since the
- * last tick), drag one to move it. As a strip above the editor or as a grid large enough to read. Keyboard users
- * move the slide being edited with the buttons above the preview.
+ * last tick), drag one to move it. As a strip above the editor or as a grid large enough to read.
+ *
+ * From the keyboard the thumbnails are one Tab stop, on the slide being edited. On a thumbnail the left and right
+ * arrows, Home and End open another slide, Space ticks the slide (with Shift the range) and Delete or Backspace
+ * removes it. The tick box of the slide being edited is the next Tab stop. A slide is moved with the buttons
+ * above the preview.
  */
-export function SlideStrip({ deck, renderer, activeId, selected, issues, view, onView, onActivate, onSelect, onSelectAll, onAdd, onMove, t }: {
+export function SlideStrip({ deck, renderer, activeId, selected, issues, view, onView, onActivate, onStep, onRemove, onSelect, onSelectAll, onAdd, onMove, t }: {
   deck: Deck;
   renderer: StudioRenderer;
   activeId: string;
@@ -101,7 +116,12 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
   issues: ReadonlyMap<string, SlideIssue>;
   view: StripView;
   onView: (view: StripView) => void;
+  /** A click or Enter on a thumbnail: open that slide in the editor. */
   onActivate: (id: string) => void;
+  /** An arrow key on a thumbnail: make that slide the one being edited, in the view that is open. */
+  onStep: (id: string) => void;
+  /** Delete on a thumbnail: remove that slide. */
+  onRemove: (id: string) => void;
   /** Ticks or unticks the given slides. */
   onSelect: (ids: string[], checked: boolean) => void;
   onSelectAll: () => void;
@@ -128,13 +148,51 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
     if (!range || from < 0 || to < 0) return onSelect([id], checked);
     onSelect(deck.slides.slice(Math.min(from, to), Math.max(from, to) + 1).map((slide) => slide.id), checked);
   };
+  const onThumbKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    // Keys with Alt, Ctrl or Cmd are the editor's shortcuts.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const slide = deck.slides[index];
+    const last = deck.slides.length - 1;
+    const to = event.key === "ArrowRight" ? Math.min(last, index + 1) : event.key === "ArrowLeft" ? Math.max(0, index - 1) : event.key === "Home" ? 0 : event.key === "End" ? last : null;
+    if (to !== null) {
+      event.preventDefault();
+      if (to !== index) onStep(deck.slides[to].id);
+    } else if (event.key === " ") {
+      event.preventDefault();
+      check(slide.id, !selected.has(slide.id), event.shiftKey);
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      onRemove(slide.id);
+    }
+  };
+  // While focus is on a thumbnail it follows the slide being edited, however that slide was chosen, so the arrow
+  // keys always start from the slide in the editor.
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const thumb = document.getElementById(`${THUMB_ID}${activeId}`);
+    const focused = document.activeElement;
+    if (thumb && focused !== thumb && focused instanceof HTMLElement && focused.id.startsWith(THUMB_ID) && list.current?.contains(focused)) thumb.focus();
+  }, [activeId]);
+  // The thumbnail of the slide being edited stays in view: when another slide is opened and when the open one is
+  // moved along the row. In the strip only the strip scrolls, never the page, so stepping through slides from the
+  // text field leaves the field where it is.
+  const scroller = useRef<HTMLDivElement>(null);
+  const activeAt = deck.slides.findIndex((slide) => slide.id === activeId);
+  useEffect(() => {
+    const thumb = document.getElementById(`${THUMB_ID}${activeId}`);
+    const box = scroller.current;
+    if (!thumb || !box) return;
+    if (view === "grid") thumb.scrollIntoView({ block: "nearest", inline: "nearest" });
+    else box.scrollLeft += scrollShift(box.getBoundingClientRect(), thumb.getBoundingClientRect());
+  }, [activeId, activeAt, view]);
+  const helpId = useId();
   const grid = view === "grid";
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <p className="text-xs font-medium tabular-nums text-foreground">{e.slideCount(deck.slides.length)}</p>
         <Button variant="ghost" size="sm" onClick={onSelectAll} disabled={selected.size === deck.slides.length}>{e.selectAll}</Button>
-        <p className="hidden min-w-0 flex-1 truncate text-xs text-foreground-muted lg:block">{e.selectionHelp}</p>
+        <p id={helpId} title={e.selectionHelp} className="hidden min-w-0 flex-1 truncate text-xs text-foreground-muted lg:block">{e.selectionHelp}</p>
         <p className="sr-only" aria-live="polite">{e.selection(selected.size, deck.slides.length)}</p>
         <div role="group" aria-label={e.view} className="ml-auto flex items-center gap-0.5">
           <Tooltip content={e.viewStrip}>
@@ -147,8 +205,8 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
       </div>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={deck.slides.map((slide) => slide.id)} strategy={grid ? rectSortingStrategy : horizontalListSortingStrategy}>
-          <div className={cn("flex", grid ? "flex-wrap gap-3" : "gap-1.5 overflow-x-auto pb-1")}>
-            <ol aria-label={e.slideList} className={grid ? "contents" : "flex gap-1.5"}>
+          <div ref={scroller} className={cn("flex", grid ? "flex-wrap gap-3" : "gap-1.5 overflow-x-auto pb-1")}>
+            <ol ref={list} aria-label={e.slideList} aria-describedby={helpId} className={grid ? "contents" : "flex gap-1.5"}>
               {deck.slides.map((slide, index) => (
                 <Thumb
                   key={slide.id}
@@ -164,6 +222,7 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
                   issue={issues.get(slide.id)}
                   onActivate={() => onActivate(slide.id)}
                   onCheck={(checked, range) => check(slide.id, checked, range)}
+                  onKey={(event) => onThumbKey(event, index)}
                   t={t}
                 />
               ))}

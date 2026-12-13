@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -66,6 +66,7 @@ import {
   coverStyle,
   FORMATS,
   MAX_BODY_CHARS,
+  MAX_SLIDES,
   SLIDE_WIDTH,
   slideHeight,
   textStyle,
@@ -84,6 +85,7 @@ import {
 } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
+import { scrollShift, slideAfterHistoryStep, unusedUploads } from "./editor-helpers";
 import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
@@ -102,6 +104,27 @@ type Tab = "text" | "look" | "photos" | "carousel" | "caption";
 const TABS: Tab[] = ["text", "look", "photos", "carousel", "caption"];
 const SAVE_DELAY_MS = 800;
 type Strings = (typeof textCarousels)["en"];
+
+/** The two things a save writes. Decks are never changed in place, so the same deck object means the same deck. */
+type Snapshot = { title: string; deck: Deck };
+
+function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
+  return a.title === b.title && a.deck === b.deck;
+}
+
+/**
+ * A line about the last action, shown for a few seconds. A line about an edit belongs to the deck that edit
+ * made and offers Undo; the line about the slide limit belongs to the slide count it was said at. Either goes
+ * away as soon as the deck or the count is another one.
+ */
+type Said = { text: string } & ({ deck: Deck } | { slides: number });
+const SAID_MS = 6_000;
+
+/**
+ * Where focus goes once the editor has drawn the change that asked for it: into the open slide's text (with the
+ * caret at a character, if given) or onto a slide's thumbnail. `late` waits for a closing dialog to leave the page.
+ */
+type FocusRequest = ({ where: "text"; caret?: number } | { where: "thumb"; id: string }) & { late?: boolean };
 
 const GUIDES_KEY = "ods.text-carousels.guides";
 
@@ -139,6 +162,10 @@ function readPreviewSize(): PreviewSize {
 /** Keys with their own meaning in the focused control, so one-key shortcuts and slide arrows leave them alone. */
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="tablist"], [role="slider"], [role="radiogroup"], [role="listbox"]';
 const PRESSABLE = 'button, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"]';
+/** Text in a field is 16 px on a phone: iOS zooms the page in on a field with smaller text. */
+const PHONE_TEXT = "max-md:text-base";
+/** An open dialog; the app's dialogs leave the page when they close. */
+const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 function IconButton({ label, onClick, disabled, pressed, children }: { label: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: React.ReactNode }) {
   return (
@@ -204,12 +231,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const confirm = useConfirmation();
   const fieldId = useId();
   const [title, setTitle] = useState(carousel.title);
-  const { deck, change, undo, redo, canUndo, canRedo } = useDeckHistory(carousel.deck);
+  const history = useDeckHistory(carousel.deck);
+  const { deck, change, canUndo, canRedo } = history;
   const [activeId, setActiveId] = useState(carousel.deck.slides[0]?.id ?? "");
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [tab, setTab] = useState<Tab>("text");
   const [saveState, setSaveState] = useState<SaveState>("saved");
-  const [limitNotice, setLimitNotice] = useState(false);
+  const [said, setSaid] = useState<Said | null>(null);
   const [formatNotice, setFormatNotice] = useState(false);
   const [gridCrop, setGridCrop] = useState(false);
   const [guides, setGuides] = useState(readGuides);
@@ -221,70 +249,121 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [finding, setFinding] = useState(false);
   const [fontError, setFontError] = useState(false);
   const [captionCopied, setCaptionCopied] = useState<"ok" | "failed" | null>(null);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const body = useRef<FormattedFieldHandle>(null);
+  const root = useRef<HTMLDivElement>(null);
+  // The header wraps to more rows on a narrow window, so what sticks under it is placed by its measured height;
+  // rounded down, so that no sliver of the page shows between the two.
+  const header = useRef<HTMLDivElement>(null);
+  const [headerHeight, setHeaderHeight] = useState(48);
+  useEffect(() => {
+    const element = header.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setHeaderHeight(Math.floor(element.getBoundingClientRect().height)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   // Autosave: the latest values, one save at a time, and another pass when edits arrived during a save.
-  const latest = useRef({ title, deck });
-  const saving = useRef(false);
+  const latest = useRef<Snapshot>({ title, deck });
+  /** What the last save that worked wrote; until then the carousel as it was opened. */
+  const stored = useRef<Snapshot>({ title: carousel.title, deck: carousel.deck });
+  const running = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const savedUploads = useRef(uploadPaths(carousel.deck));
-  const sessionUploads = useRef(new Set<string>());
+  /** Every upload this editor has seen: the ones in the carousel as it was opened and the ones added since. */
+  const uploads = useRef(new Set(uploadPaths(carousel.deck)));
   const { save, discardUploads } = store;
 
-  const flush = useCallback(async () => {
+  const flushRef = useRef<() => Promise<boolean>>(async () => true);
+  const arm = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flushRef.current(), SAVE_DELAY_MS);
+  }, []);
+
+  /** Saves the latest values now; resolves to whether everything edited so far is saved. */
+  const flush = useCallback((): Promise<boolean> => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (saving.current) {
+    if (running.current) {
       again.current = true;
-      return;
+      return running.current;
     }
-    saving.current = true;
     setSaveState("saving");
-    try {
-      do {
-        again.current = false;
-        const { title: name, deck: current } = latest.current;
-        await save(carousel.id, name.trim().slice(0, 200), current);
-        // Uploads no longer on any slide or in the library are removed from storage once the deck without them is saved.
-        const used = uploadPaths(current);
-        const orphaned = [...new Set([...savedUploads.current, ...sessionUploads.current])].filter((path) => !used.has(path));
-        savedUploads.current = used;
-        for (const path of orphaned) sessionUploads.current.delete(path);
-        void discardUploads(orphaned);
-      } while (again.current);
-      setSaveState("saved");
-    } catch {
-      setSaveState("failed");
-    } finally {
-      saving.current = false;
-    }
-  }, [carousel.id, save, discardUploads]);
+    const run = (async () => {
+      try {
+        let saved: Snapshot;
+        do {
+          again.current = false;
+          saved = latest.current;
+          await save(carousel.id, saved.title.trim().slice(0, 200), saved.deck);
+          stored.current = saved;
+        } while (again.current && !sameSnapshot(latest.current, saved));
+        // An edit made while the save was on its way is not saved yet: the status says so and the timer saves it.
+        const done = sameSnapshot(latest.current, saved);
+        setSaveState(done ? "saved" : "dirty");
+        if (!done && !timer.current) arm();
+        return done;
+      } catch {
+        setSaveState("failed");
+        return false;
+      } finally {
+        running.current = null;
+      }
+    })();
+    running.current = run;
+    return run;
+  }, [carousel.id, save, arm]);
 
   useEffect(() => {
     // Unchanged values (the first render, or an effect run again by Strict Mode) are not an edit.
     if (title === latest.current.title && deck === latest.current.deck) return;
     latest.current = { title, deck };
     setSaveState((state) => (state === "saving" ? state : "dirty"));
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
-  }, [title, deck, flush]);
+    arm();
+  }, [title, deck, arm]);
 
-  // Unsaved edits are saved when the editor closes, and the page warns before it is left with them.
+  // Unsaved edits are saved when the editor closes or the page is hidden, and the page warns before it is left with them.
   const pending = saveState === "dirty" || saveState === "saving" || saveState === "failed";
-  const flushRef = useRef(flush);
-  const pendingRef = useRef(pending);
+  const discardRef = useRef(discardUploads);
   useEffect(() => {
     flushRef.current = flush;
-    pendingRef.current = pending;
+    discardRef.current = discardUploads;
   });
-  useEffect(() => () => { if (pendingRef.current) void flushRef.current(); }, []);
+  // Closing the editor saves what is left and only then removes the uploads the carousel no longer uses. Until
+  // then they stay in storage, because Undo can bring a removed photo back.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    // One set for the editor's whole life; photos added later are in it by the time the editor closes.
+    const seen = uploads.current;
+    return () => {
+      mounted.current = false;
+      // In development React takes a new component down for a moment and puts it back; that is not a close.
+      queueMicrotask(() => {
+        if (mounted.current) return;
+        void (async () => {
+          const saved = running.current || !sameSnapshot(latest.current, stored.current) ? await flushRef.current() : true;
+          const unused = saved ? unusedUploads(seen, latest.current.deck) : [];
+          if (unused.length) void discardRef.current(unused);
+        })();
+      });
+    };
+  }, []);
   useEffect(() => {
     if (!pending) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending]);
+  useEffect(() => {
+    // A hidden page may never come back (a tab closed on a phone), so edits are saved as it hides.
+    const onHide = () => {
+      if (document.visibilityState === "hidden" && !sameSnapshot(latest.current, stored.current)) void flushRef.current();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
 
   const { ensure, ensureFonts } = renderer;
   useEffect(() => {
@@ -323,15 +402,36 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   /** Applies an edit that makes a new slide and shows that slide; the edit is computed once, so its new id is known. */
   const withNew = (result: { deck: Deck; id: string | null }) => {
     if (!result.id) {
-      setLimitNotice(true);
+      // No new slide: the carousel is full, or there was nothing to split off.
+      if (deck.slides.length >= MAX_SLIDES) setSaid({ text: e.full, slides: deck.slides.length });
       return;
     }
-    setLimitNotice(false);
     change(() => result.deck);
     setActiveId(result.id);
+    // The new slide is there to be written: its text opens with the caret at the start.
+    setTab("text");
+    setFocusRequest({ where: "text", caret: 0 });
   };
+  /** Says what an edit did, with Undo beside it, until the deck changes again or a few seconds pass. */
+  const say = (text: string, result: Deck) => setSaid({ text, deck: result });
   const recordUploads = (photos: Photo[]) => {
-    for (const photo of photos) if (photo.kind === "upload") sessionUploads.current.add(photo.path);
+    for (const photo of photos) if (photo.kind === "upload") uploads.current.add(photo.path);
+  };
+  /** Undo and Redo show the slide the step changed, so the editor never points at a slide that is gone. */
+  const stepHistory = (target: Deck | null, step: () => void): string | null => {
+    if (!target) return null;
+    const shown = slideAfterHistoryStep(deck, target, slide.id);
+    setActiveId(shown);
+    setSaid(null);
+    step();
+    return shown;
+  };
+  const undo = () => stepHistory(history.undoDeck, history.undo);
+  const redo = () => stepHistory(history.redoDeck, history.redo);
+  /** Undo from the line about the last action. The button goes away with the line, so focus moves to the slide the step opened. */
+  const undoSaid = () => {
+    const shown = undo();
+    if (shown) setFocusRequest({ where: "thumb", id: shown });
   };
   const go = (step: number) => {
     const next = deck.slides[Math.min(deck.slides.length - 1, Math.max(0, index + step))];
@@ -351,13 +451,20 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setActiveId(id);
     setView("strip");
   };
+  /**
+   * Opens a slide with the caret in its text: from "slides to fix", from Find and from the check before a
+   * download. A dialog that closes at the same moment is still on the page then, so focus waits for it to go.
+   */
+  const editText = (id: string, afterDialog = false) => {
+    openSlide(id);
+    setTab("text");
+    setFocusRequest({ where: "text", late: afterDialog });
+  };
   /** The next slide after this one that has something to fix, wrapping round to the start. */
   const openNextIssue = () => {
     const order = [...deck.slides.slice(index + 1), ...deck.slides.slice(0, index + 1)];
     const target = order.find((item) => issueMarks.has(item.id));
-    if (!target) return;
-    openSlide(target.id);
-    setTab("text");
+    if (target) editText(target.id);
   };
   const openExport = (scope: ExportScope) => setExportScope(scope);
 
@@ -365,18 +472,35 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     const caret = body.current?.caret();
     if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret));
   };
-  const removeCurrent = () => {
-    const next = deck.slides[index + 1] ?? deck.slides[index - 1];
-    change((current) => removeSlide(current, slide.id));
-    if (next) setActiveId(next.id);
+  /** Deletes one slide without asking: the line that says so offers Undo. The last slide always stays. */
+  const removeOne = (id: string): string | null => {
+    const at = deck.slides.findIndex((item) => item.id === id);
+    const result = removeSlide(deck, id);
+    if (at < 0 || result === deck) return null;
+    const open = id === slide.id ? (deck.slides[at + 1] ?? deck.slides[at - 1]).id : slide.id;
+    change(() => result);
+    setActiveId(open);
+    say(e.slideDeleted(1), result);
+    return open;
+  };
+  /** Delete on a thumbnail: that thumbnail goes away, so focus moves to the one of the slide now open. */
+  const removeFromStrip = (id: string) => {
+    const open = removeOne(id);
+    if (open) setFocusRequest({ where: "thumb", id: open });
   };
   const removeChecked = async () => {
     const ok = await confirm({ title: e.removeSelectedTitle(selected.length), description: e.removeSelectedBody, confirmLabel: e.removeSelected(selected.length), cancelLabel: t.cancel, destructive: true });
     if (!ok) return;
     const result = removeSlides(deck, selectedSet);
+    const stays = (item: Slide) => result.slides.includes(item);
+    // The slide being edited stays open; when it was deleted, the nearest slide that is left takes its place.
+    const open = stays(slide) ? slide : deck.slides.slice(index + 1).find(stays) ?? deck.slides.slice(0, index).reverse().find(stays) ?? result.slides[0];
     change(() => result);
     setChecked(new Set());
-    if (!result.slides.some((item) => item.id === activeId)) setActiveId(result.slides[0].id);
+    setActiveId(open.id);
+    say(e.slideDeleted(deck.slides.length - result.slides.length), result);
+    // The bar with the Delete button goes away with the ticks; focus moves to the open slide instead of the page.
+    setFocusRequest({ where: "thumb", id: open.id, late: true });
   };
   const setHidden = (ids: string[], hidden: boolean) => change((current) => ({ ...current, slides: current.slides.map((item) => (ids.includes(item.id) ? { ...item, hidden } : item)) }));
 
@@ -389,7 +513,41 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setActiveId(next.slides[0]?.id ?? "");
     setChecked(new Set());
     setFormatNotice(false);
+    say(e.resplitDone(next.slides.filter((item) => item.kind === "text").length), next);
   };
+  /** Replace all in the Find dialog; the line about it is still there, with Undo, when the dialog closes. */
+  const replaceAll = (update: (deck: Deck) => Deck, count: number) => {
+    const result = update(deck);
+    change(() => result);
+    say(t.find.replaced(count), result);
+  };
+
+  const line = said && ("deck" in said ? said.deck === deck : said.slides === deck.slides.length) ? said : null;
+  useEffect(() => {
+    // The Find dialog covers the line, so its few seconds start when the dialog has closed.
+    if (!said || finding) return;
+    const timeout = setTimeout(() => setSaid(null), SAID_MS);
+    return () => clearTimeout(timeout);
+  }, [said, finding]);
+
+  /** Focuses the open slide's text: the slide text, or the title on a cover. */
+  const focusText = useCallback((caret?: number) => {
+    if (body.current) return body.current.focus(caret);
+    const title = document.getElementById(`${fieldId}-title`);
+    if (!(title instanceof HTMLInputElement)) return;
+    title.focus();
+    if (caret !== undefined) title.setSelectionRange(caret, caret);
+  }, [fieldId]);
+  useEffect(() => {
+    if (!focusRequest) return;
+    const apply = () => {
+      if (focusRequest.where === "thumb") document.getElementById(`carousel-thumb-${focusRequest.id}`)?.focus();
+      else focusText(focusRequest.caret);
+    };
+    if (!focusRequest.late) return apply();
+    const timeout = setTimeout(apply, 0);
+    return () => clearTimeout(timeout);
+  }, [focusRequest, focusText]);
 
   const toggleGuides = () => {
     const next = !guides;
@@ -405,10 +563,18 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     }
   };
 
-  /** The shortcuts listed in `shortcuts-dialog.tsx`. Keys pressed inside a dialog belong to that dialog. */
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (target.closest('[role="dialog"]')) return;
+  /**
+   * The shortcuts listed in `shortcuts-dialog.tsx`, heard on the window so they also work when focus has fallen
+   * to the page: after a click on the preview, or when the focused button went away. Left alone are keys pressed
+   * while a dialog is open, keys another control has already used, and keys typed into a field outside the editor.
+   */
+  const onShortcut = (event: globalThis.KeyboardEvent) => {
+    const editor = root.current;
+    // No box means the editor is hidden or no longer on the page.
+    if (event.defaultPrevented || !editor || editor.getClientRects().length === 0) return;
+    const target = event.target instanceof HTMLElement ? event.target : document.body;
+    if (target.closest(DIALOG) || document.querySelector(DIALOG)) return;
+    if (target.closest(TYPING) && !editor.contains(target)) return;
     const mod = event.metaKey || event.ctrlKey;
     const key = event.key;
     const letter = key.toLowerCase();
@@ -443,6 +609,16 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     else if (key === "Escape" && selected.length) run(() => setChecked(new Set()));
     else if (key === " " && !target.closest(PRESSABLE)) run(() => setProofing(true));
   };
+  // One listener for the editor's life; it calls the handler of the latest render.
+  const shortcut = useRef(onShortcut);
+  useLayoutEffect(() => {
+    shortcut.current = onShortcut;
+  });
+  useEffect(() => {
+    const listen = (event: globalThis.KeyboardEvent) => shortcut.current(event);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = TABS.indexOf(tab);
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -452,6 +628,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setTab(next);
     document.getElementById(`${fieldId}-tab-${next}`)?.focus();
   };
+  // Where the tabs are one scrolling row, the open tab stays in view, also when a button elsewhere opened it.
+  const tabList = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabList.current;
+    const open = document.getElementById(`${fieldId}-tab-${tab}`);
+    if (row && open) row.scrollLeft += scrollShift(row.getBoundingClientRect(), open.getBoundingClientRect());
+  }, [tab, fieldId]);
 
   const status = saveState === "saving" ? e.saving : saveState === "dirty" ? e.unsaved : saveState === "failed" ? e.saveFailed : e.saved;
   const warnings = layout?.warnings ?? [];
@@ -470,8 +653,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   };
 
   return (
-    <div className="space-y-4" data-testid="carousel-editor" onKeyDown={onKeyDown}>
-      <div className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
+    // `--stuck-header` is how much of the window's top the header covers while the page scrolls: nothing on a
+    // phone, where the header scrolls away, and its height from md up, where it sticks. The picture on a narrow
+    // window and the thumbnails keep clear of it.
+    <div ref={root} className="space-y-4 [--stuck-header:0px] md:[--stuck-header:var(--editor-header)]" data-testid="carousel-editor" style={{ "--editor-header": `${headerHeight}px` } as CSSProperties}>
+      <div ref={header} className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
         <IconButton label={e.back} onClick={onBack}><ArrowLeft aria-hidden="true" /></IconButton>
         <Input
           id={`${fieldId}-name`}
@@ -479,9 +665,14 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           value={title}
           maxLength={200}
           onChange={(event) => setTitle(event.target.value)}
-          className="h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-border focus-visible:border-border sm:max-w-sm md:h-8"
+          className="h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-border focus-visible:border-border max-md:text-base sm:max-w-sm md:h-8"
         />
-        <span role="status" aria-live="polite" className={cn("mr-auto text-xs", saveState === "failed" ? "text-destructive" : "text-foreground-muted")}>{status}</span>
+        {/* Autosave runs all the time, so its status is shown but not read out; only a save that failed is announced. */}
+        {saveState === "failed" ? (
+          <span role="alert" className="mr-auto text-xs text-destructive">{status}</span>
+        ) : (
+          <span role="status" aria-live="off" className="mr-auto text-xs text-foreground-muted">{status}</span>
+        )}
         {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => void flush()}>{e.retrySave}</Button>}
         {issueMarks.size > 0 && (
           <Tooltip content={e.issuesHelp}>
@@ -513,6 +704,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         view={view}
         onView={setView}
         onActivate={openSlide}
+        onStep={setActiveId}
+        onRemove={removeFromStrip}
         onSelect={setTicks}
         onSelectAll={selectAll}
         onAdd={() => { withNew(insertTextSlide(deck, deck.slides[deck.slides.length - 1].id)); setView("strip"); }}
@@ -521,8 +714,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
 
-      <div className={cn("grid gap-4 lg:grid-cols-[minmax(0,var(--preview-width))_minmax(0,1fr)]", view === "grid" && "hidden")} style={{ "--preview-width": PREVIEW_WIDTH[previewSize] } as CSSProperties}>
-        <div className="space-y-2 lg:sticky lg:top-14 lg:self-start">
+      {/* Two columns on a wide window: the preview stays put beside the fields. On a narrow one everything is one
+          column and the left column's box is dropped (`contents`), so that the picture can stick to the top of
+          the window for as long as the fields below it scroll. */}
+      <div className={view === "grid" ? "hidden" : "lg:grid lg:grid-cols-[minmax(0,var(--preview-width))_minmax(0,1fr)] lg:gap-4"} style={{ "--preview-width": PREVIEW_WIDTH[previewSize] } as CSSProperties}>
+        <div className="space-y-2 max-lg:contents lg:sticky lg:top-[calc(var(--editor-header)+0.5rem)] lg:self-start">
           <div role="toolbar" aria-label={e.slideActions} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <div className="flex items-center gap-0.5">
               <IconButton label={e.previous} disabled={index === 0} onClick={() => go(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
@@ -538,15 +734,27 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               {textSlide && next?.kind === "text" && <IconButton label={e.mergeNext} onClick={() => change((current) => mergeWithNext(current, slide.id))}><Merge aria-hidden="true" /></IconButton>}
               <IconButton label={slide.hidden ? e.show : e.hide} pressed={Boolean(slide.hidden)} onClick={() => setHidden([slide.id], !slide.hidden)}>{slide.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</IconButton>
               <IconButton label={e.downloadSlide} disabled={!renderer.measureFor} onClick={() => openExport("current")}><Download aria-hidden="true" /></IconButton>
-              <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={removeCurrent}><Trash2 aria-hidden="true" /></IconButton>
+              <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={() => removeOne(slide.id)}><Trash2 aria-hidden="true" /></IconButton>
             </div>
           </div>
-          {/* As wide as the column, but never taller than the window, so the whole slide stays in view. */}
-          <div className="mx-auto w-full" style={{ maxWidth: `max(16rem, calc((100dvh - 15rem) * ${SLIDE_WIDTH} / ${slideHeight(deck)}))` }}>
-            <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
+          {/* On a narrow window the picture sticks under `--stuck-header`, on a ground as wide as the page that hides
+              what scrolls beneath it. Its own padding replaces the column's gaps there. */}
+          <div className="max-lg:sticky max-lg:top-[var(--stuck-header)] max-lg:z-10 max-lg:-mt-2 max-lg:mb-0 max-lg:bg-background max-lg:py-2 max-md:-mx-4 max-md:px-4 md:max-lg:-mx-6 md:max-lg:px-6">
+            {/* As wide as the column, but never taller than the window on a wide one, so the whole slide stays in
+                view; on a narrow one at most 38 % of the window's height, so the fields keep the rest. A click on
+                the picture puts the caret into its text; the keyboard reaches the field with Tab. */}
+            <div
+              className="mx-auto w-full max-w-[var(--canvas-narrow)] lg:max-w-[var(--canvas-wide)]"
+              style={{
+                "--canvas-narrow": `calc(38dvh * ${SLIDE_WIDTH} / ${slideHeight(deck)})`,
+                "--canvas-wide": `max(16rem, calc((100dvh - 15rem) * ${SLIDE_WIDTH} / ${slideHeight(deck)}))`,
+              } as CSSProperties}
+              onClick={() => { if (tab === "text") focusText(); }}
+            >
+              <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
+            </div>
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
-          {limitNotice && <p role="status" className="text-center text-xs text-foreground-muted">{e.full}</p>}
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-t border-border pt-2">
             <Tooltip content={`${e.guidesHelp} (G)`}>
               <Button variant={guides ? "default" : "outline"} size="sm" aria-pressed={guides} aria-describedby={`${fieldId}-guides-help`} onClick={toggleGuides}>
@@ -566,9 +774,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           </div>
         </div>
 
-        <Card>
+        {/* On a narrow window the picture sticks over these fields, so a control that Tab scrolls to stops below
+            the picture (its height and padding, and where it sticks), not behind it. */}
+        <Card className="max-lg:mt-4 max-lg:[&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[calc(38dvh+1.5rem+var(--stuck-header))]">
           <CardContent className="space-y-4 pt-3">
-            <div role="tablist" aria-label={e.deckSettings} className="flex flex-wrap gap-1 border-b border-border pb-2" onKeyDown={onTabKey}>
+            {/* One row that scrolls sideways on a narrow window; the padding keeps the focus ring, which a
+                scrolling box cuts off at its edge, in view. On a wide window the tabs wrap. */}
+            <div ref={tabList} role="tablist" aria-label={e.deckSettings} className="flex gap-1 border-b border-border pb-2 max-lg:-mx-1 max-lg:-mt-1 max-lg:overflow-x-auto max-lg:px-1 max-lg:pt-1 lg:flex-wrap" onKeyDown={onTabKey}>
               {TABS.map((key) => (
                 <button
                   key={key}
@@ -579,7 +791,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                   aria-controls={`${fieldId}-panel`}
                   tabIndex={tab === key ? 0 : -1}
                   onClick={() => setTab(key)}
-                  className={cn("min-h-11 rounded-md px-3 text-[13px] font-medium focus-ring md:min-h-8", tab === key ? "bg-accent text-foreground" : "text-foreground-muted hover:bg-surface-hover hover:text-foreground")}
+                  className={cn("min-h-11 shrink-0 whitespace-nowrap rounded-md px-3 text-[13px] font-medium focus-ring md:min-h-8", tab === key ? "bg-accent text-foreground" : "text-foreground-muted hover:bg-surface-hover hover:text-foreground")}
                 >
                   {e.tabs[key]}
                 </button>
@@ -601,11 +813,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                     <>
                       <div className="space-y-1">
                         <Label htmlFor={`${fieldId}-title`}>{e.titleLabel}</Label>
-                        <Input id={`${fieldId}-title`} value={coverSlide.title} maxLength={80} onChange={(event) => changeSlide({ title: event.target.value }, "title")} />
+                        <Input id={`${fieldId}-title`} value={coverSlide.title} maxLength={80} className={PHONE_TEXT} onChange={(event) => changeSlide({ title: event.target.value }, "title")} />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`${fieldId}-subtitle`}>{e.subtitleLabel}</Label>
-                        <Input id={`${fieldId}-subtitle`} value={coverSlide.subtitle} maxLength={80} onChange={(event) => changeSlide({ subtitle: event.target.value }, "subtitle")} />
+                        <Input id={`${fieldId}-subtitle`} value={coverSlide.subtitle} maxLength={80} className={PHONE_TEXT} onChange={(event) => changeSlide({ subtitle: event.target.value }, "subtitle")} />
                       </div>
                     </>
                   ) : textSlide ? (
@@ -627,7 +839,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`${fieldId}-quote`}>{e.quoteLabel}</Label>
-                        <Input id={`${fieldId}-quote`} value={textSlide.quote} maxLength={200} aria-describedby={`${fieldId}-quote-help`} onChange={(event) => changeSlide({ quote: event.target.value }, "quote")} />
+                        <Input id={`${fieldId}-quote`} value={textSlide.quote} maxLength={200} className={PHONE_TEXT} aria-describedby={`${fieldId}-quote-help`} onChange={(event) => changeSlide({ quote: event.target.value }, "quote")} />
                         <p id={`${fieldId}-quote-help`} className="text-xs text-foreground-muted">{e.quoteHelp}</p>
                       </div>
                     </>
@@ -681,7 +893,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                   <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label htmlFor={`${fieldId}-handle`}>{t.deck.handle}</Label>
-                      <Input id={`${fieldId}-handle`} value={deck.style.handle} maxLength={40} placeholder={t.deck.handlePlaceholder} aria-describedby={`${fieldId}-handle-help`} onChange={(event) => changeDeckStyle({ handle: event.target.value }, "handle")} />
+                      <Input id={`${fieldId}-handle`} value={deck.style.handle} maxLength={40} className={PHONE_TEXT} placeholder={t.deck.handlePlaceholder} aria-describedby={`${fieldId}-handle-help`} onChange={(event) => changeDeckStyle({ handle: event.target.value }, "handle")} />
                       <p id={`${fieldId}-handle-help`} className="text-xs text-foreground-muted">{t.deck.handleHelp}</p>
                     </div>
                     <div className="space-y-3">
@@ -704,7 +916,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               {tab === "caption" && (
                 <div className="space-y-2">
                   <Label htmlFor={`${fieldId}-caption`}>{e.caption}</Label>
-                  <Textarea id={`${fieldId}-caption`} value={deck.caption} maxLength={CAPTION_MAX} rows={10} className="min-h-[12rem] resize-y" aria-describedby={`${fieldId}-caption-help ${fieldId}-caption-count`} onChange={(event) => { setCaptionCopied(null); change((current) => ({ ...current, caption: event.target.value }), "caption"); }} />
+                  <Textarea id={`${fieldId}-caption`} value={deck.caption} maxLength={CAPTION_MAX} rows={10} className={cn("min-h-[12rem] resize-y", PHONE_TEXT)} aria-describedby={`${fieldId}-caption-help ${fieldId}-caption-count`} onChange={(event) => { setCaptionCopied(null); change((current) => ({ ...current, caption: event.target.value }), "caption"); }} />
                   <p id={`${fieldId}-caption-help`} className="text-xs text-foreground-muted">{e.captionHelp}</p>
                   <p id={`${fieldId}-caption-count`} className="flex flex-wrap gap-x-3 text-xs tabular-nums text-foreground-muted">
                     <span>{e.captionCount(deck.caption.length)}</span>
@@ -724,8 +936,25 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         </Card>
       </div>
 
-      {selected.length > 0 && (
-        <div className="pointer-events-none sticky bottom-3 z-20 flex justify-center">
+      {/* What floats over the bottom of the editor: the line about the last action, then the bar for the ticked slides.
+          The line's element is always on the page, as a screen reader only reads out changes inside one it already
+          knows; with nothing to show the block has no height and gives back the gap above it. On a phone it floats
+          above the app's navigation, which is fixed to the bottom of the window (its row, then the safe area). */}
+      <div className={cn("pointer-events-none sticky bottom-[calc(4rem+max(0.5rem,env(safe-area-inset-bottom)))] z-20 flex flex-col items-center gap-2 md:bottom-3", !line && selected.length === 0 && "-mt-4")}>
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="carousel-notice"
+          className={line ? "pointer-events-auto flex min-h-9 max-w-full items-center gap-2 rounded-xl border border-border-strong bg-surface-elevated px-3 text-xs text-foreground shadow-elevated" : "sr-only"}
+        >
+          {line && (
+            <>
+              <span>{line.text}</span>
+              {"deck" in line && <Button variant="ghost" size="sm" className="-mr-2 shrink-0" onClick={undoSaid}><Undo2 aria-hidden="true" />{e.undo}</Button>}
+            </>
+          )}
+        </div>
+        {selected.length > 0 && (
           <div role="group" aria-label={e.bulk} className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border-strong bg-surface-elevated px-1.5 py-1 shadow-elevated" data-testid="carousel-bulk-bar">
             <IconButton label={e.selectNone} onClick={() => setChecked(new Set())}><X aria-hidden="true" /></IconButton>
             <span className="whitespace-nowrap px-1 text-xs font-medium tabular-nums text-foreground">{e.selection(selected.length, deck.slides.length)}</span>
@@ -739,8 +968,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
             <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setHidden(selected, false)}><Eye aria-hidden="true" />{e.showSelected}</Button>
             <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void removeChecked()}><Trash2 aria-hidden="true" />{e.removeSelected(selected.length)}</Button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {exportScope !== null && (
         <ExportDialog
@@ -752,13 +981,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           selected={selectedSet}
           renderer={renderer}
           initialScope={exportScope}
-          onJump={(id) => { openSlide(id); setTab("text"); setExportScope(null); }}
+          onJump={(id) => { editText(id, true); setExportScope(null); }}
           t={t}
         />
       )}
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} t={t} />
       {proofing && <ProofDialog open onOpenChange={setProofing} deck={deck} slideId={slide.id} onStep={go} renderer={renderer} guides={guides} t={t} />}
-      <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={(update) => change(update)} onJump={(id) => { setActiveId(id); setTab("text"); setFinding(false); }} t={t} />
+      <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={replaceAll} onJump={(id) => { editText(id, true); setFinding(false); }} t={t} />
     </div>
   );
 }

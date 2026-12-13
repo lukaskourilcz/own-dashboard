@@ -39,6 +39,9 @@ export type DeckHistory = {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  /** The deck Undo would bring back and the one Redo would, so the editor can tell what a step changes. */
+  undoDeck: Deck | null;
+  redoDeck: Deck | null;
 };
 
 export function useDeckHistory(initial: Deck): DeckHistory {
@@ -46,5 +49,7 @@ export function useDeckHistory(initial: Deck): DeckHistory {
   const change = useCallback((update: (deck: Deck) => Deck, key?: string) => dispatch({ type: "change", update, key: key ?? null, at: Date.now() }), []);
   const undo = useCallback(() => dispatch({ type: "undo" }), []);
   const redo = useCallback(() => dispatch({ type: "redo" }), []);
-  return { deck: state.present, change, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0 };
+  const undoDeck = state.past[state.past.length - 1] ?? null;
+  const redoDeck = state.future[0] ?? null;
+  return { deck: state.present, change, undo, redo, canUndo: undoDeck !== null, canRedo: redoDeck !== null, undoDeck, redoDeck };
 }
