@@ -222,11 +222,26 @@ function wholeWordRanges(text: string, needle: string): [number, number][] {
 /** A company name used as a name: capitalised, or written exactly as the company writes it ("iQuest"). */
 const isNameUse = (found: string, name: string) => /^\p{Lu}/u.test(found) || found.replace(/\s+/g, " ") === name.replace(/\s+/g, " ");
 
+/** Text before a position where any word is capitalised: the start of the text, a sentence, a line or a bullet. */
+const STARTS_SENTENCE = /(?:^|[.!?…]\s+|\n)[ \t]*(?:(?:[-*•–]|\d+[.)])[ \t]+)?["'“„‘‚«(]*$/u;
+/** Text after a word that reads as a name: a possessive, anything but a lower-case word, or "is", "has", "je", "má". */
+const CONTINUES_AS_NAME = /^(?:['’]s(?![\p{L}\p{N}])|\s*(?:$|[^\s\p{Ll}])|\s+(?:is|was|has|je|má|byl|byla|bylo)(?![\p{L}\p{N}]))/u;
+
+/**
+ * Whether a hit of the company in a letter is the company. A capitalised ordinary word at the start of a sentence, a
+ * line or a bullet ("Make no mistake") is a name only when the text goes on like one ("Make is", "Make's", "Make,").
+ */
+function isCompanyUse(text: string, [start, end]: [number, number], company: string): boolean {
+  if (!isNameUse(text.slice(start, end), company)) return false;
+  if (distinctiveWord(company) !== null || !STARTS_SENTENCE.test(text.slice(0, start))) return true;
+  return CONTINUES_AS_NAME.test(text.slice(end));
+}
+
 /**
  * The source letter's own company and role as placeholders, so a paragraph taken from an old letter names the new
  * company. Only exact whole words, accents ignored. The role matches in any case; the company only where it is
- * written as a name, so "make" stays a verb in a letter to Make. Declined Czech forms ("Clipsteru") stay, and the
- * other-company check finds them.
+ * written as a name, so "make" stays a verb in a letter to Make, and "Make no mistake" keeps its first word. Declined
+ * Czech forms ("Clipsteru") stay, and the other-company check finds them.
  */
 export function templatize(text: string, source: PlaceholderValues, language: LetterLanguage): string {
   const names = { company: language === "cs" ? "{firma}" : "{company}", role: language === "cs" ? "{pozice}" : "{role}" };
@@ -238,7 +253,7 @@ export function templatize(text: string, source: PlaceholderValues, language: Le
   let result = text;
   for (const needle of needles) {
     const ranges = wholeWordRanges(result, needle.value)
-      .filter(([start, end]) => needle.kind === "role" || isNameUse(result.slice(start, end), needle.value));
+      .filter((range) => needle.kind === "role" || isCompanyUse(result, range, needle.value));
     for (const [start, end] of ranges.reverse()) result = result.slice(0, start) + needle.placeholder + result.slice(end);
   }
   return result;

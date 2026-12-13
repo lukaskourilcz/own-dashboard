@@ -109,6 +109,20 @@ describe("templatize", () => {
     expect(templatize("At iQuest and n8n I built tools.", { company: "iQuest", role: "" }, "en")).toBe("At {company} and n8n I built tools.");
   });
 
+  it("keeps a common-word company that starts a sentence, a line or a bullet unless the text goes on like a name", () => {
+    const make = (text: string) => templatize(text, { company: "Make", role: "" }, "en");
+    expect(make("Make no mistake, I want to join Make.")).toBe("Make no mistake, I want to join {company}.");
+    const verbs = "Hello.\nMake sure to read it.\n- Make it simple.\n1. Make tests. “Make room,” I said.";
+    expect(make(verbs)).toBe(verbs);
+    expect(make("Make's tools are great. Make is where I want to work. Make, the automation platform.\n- Make\nMake Academy"))
+      .toBe("{company}'s tools are great. {company} is where I want to work. {company}, the automation platform.\n- {company}\n{company} Academy");
+    const seznam = (text: string) => templatize(text, { company: "Seznam", role: "" }, "cs");
+    expect(seznam("Seznam vašich požadavků splňuji.\n- Seznam je jednička ve vyhledávání. Chci do firmy Seznam."))
+      .toBe("Seznam vašich požadavků splňuji.\n- {firma} je jednička ve vyhledávání. Chci do firmy {firma}.");
+    // A specific name starts a sentence as a name.
+    expect(templatize("Northwind Labs builds tools.\nNorthwind Labs makes", { company: "Northwind Labs", role: "" }, "en")).toBe("{company} builds tools.\n{company} makes");
+  });
+
   it("then fills from the target", () => {
     const added = fillPlaceholders(templatize("Dear Atlas Retail team", { company: "Atlas Retail", role: "" }, "en"), { company: "Example Studio", role: "" });
     expect(added).toBe("Dear Example Studio team");
