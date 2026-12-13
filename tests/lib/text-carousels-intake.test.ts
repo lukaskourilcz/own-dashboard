@@ -533,8 +533,22 @@ describe("hyphens at the ends of wrapped lines", () => {
     ["by-", "li tam", undefined, "byli tam"],
     ["česko-", "-německou stezkou", undefined, "česko-německou stezkou"],
     ["Praha-", "Brno", undefined, "Praha-Brno"],
+    // A hyphen that stands for the rest of a word: "dvou- a třípokojové". It stays and a space follows it.
+    ["V nabídce jsou dvou-", "a třípokojové byty", undefined, "V nabídce jsou dvou- a třípokojové byty"],
+    ["V nabídce jsou dvou-", "a třípokojové byty", true, "V nabídce jsou dvou- a třípokojové byty"],
+    ["jedno-", "nebo dvoulůžkový pokoj", undefined, "jedno- nebo dvoulůžkový pokoj"],
+    ["dvou-", "až třídenní výlet", true, "dvou- až třídenní výlet"],
+    // "či" may be the rest of a divided word.
+    ["klí-", "či od chaty", undefined, "klíči od chaty"],
   ])("joins %s + %s", (before, next, keepHyphen, joined) => {
     expect(joinWrapped(before, next, { keepHyphen })).toBe(joined);
+  });
+
+  it("keeps a suspended hyphen that an e-mail left at a line end", () => {
+    const mail = ["V novém domě u řeky se letos prodávají hlavně dvou-", "a třípokojové byty s balkonem, ze kterého je vidět na", "starý most a na věž kostela. Menší byty jsou už dávno", "pryč a na ty větší se čeká až do příštího jara."];
+    expect(normalizeStoryText(mail.join("\n"))).toEqual([
+      "V novém domě u řeky se letos prodávají hlavně dvou- a třípokojové byty s balkonem, ze kterého je vidět na starý most a na věž kostela. Menší byty jsou už dávno pryč a na ty větší se čeká až do příštího jara.",
+    ]);
   });
 });
 

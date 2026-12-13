@@ -159,11 +159,14 @@ export function looksHardWrapped(lines: string[]): boolean {
  * Joins the next printed line to the text before it, undoing line-end hyphenation. A typeset page hyphenates words,
  * so the hyphen goes unless a capital follows ("Praha-\nBrno") or the next line is the conditional "li" after a verb
  * ("bude-\nli"). An e-mail never hyphenates and breaks only after a real hyphen: `keepHyphen` keeps every one.
+ * A hyphen before "a", "i", "nebo", "až" or "ani" stays with a space after it in both.
  */
 export function joinWrapped(before: string, next: string, options: { keepHyphen?: boolean } = {}): string {
   if (WORD_HYPHEN_END.test(before)) {
     // A compound broken at its own hyphen repeats it on the next line: one of the two goes.
     if (next.startsWith("-")) return before + next.slice(1);
+    // "dvou- a třípokojové": the hyphen stands for the rest of the word. No divided word leaves one of these as its rest.
+    if (/^(?:a|i|nebo|až|ani)\s/u.test(next)) return `${before} ${next}`;
     if (options.keepHyphen || !LOWER_START.test(next) || (LI_START.test(next) && BEFORE_LI.test(before))) return before + next;
     return before.slice(0, -1) + next;
   }
