@@ -12,9 +12,9 @@ const PREVIEW_USER_TS = "2026-12-01T09:00:00.000Z";
 export const previewCoverLetters: CoverLetter[] = [
   {
     id: "00000000-0000-4000-8000-0000000c0001",
-    title: "Example Studio · Senior Frontend Engineer",
-    company: "Example Studio",
-    role: "Senior Frontend Engineer",
+    title: "Lumen Labs · AI Product Engineer",
+    company: "Lumen Labs",
+    role: "AI Product Engineer",
     language: "cs",
     body: [
       "Dobrý den,",
@@ -23,7 +23,8 @@ export const previewCoverLetters: CoverLetter[] = [
       "Ve firmě {firma} bych rád pomohl s designovým systémem a s rychlostí načítání stránek.",
       "Děkuji za váš čas a těším se na případný rozhovor.\nAlex Preview",
     ].join("\n\n"),
-    saved_position_id: "00000000-0000-4000-8000-000000000099",
+    // Lumen Labs in the preview offers, which has no Drive letter, so Dev jobs shows all three letter controls.
+    saved_position_id: "00000000-0000-4000-8000-000000000102",
     sent_on: null,
     tags: ["frontend"],
     created_at: "2026-12-10T09:00:00.000Z",
