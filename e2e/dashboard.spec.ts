@@ -12,6 +12,8 @@ const TABS = [
   "Clients",
   "Invoices",
   "Dev jobs",
+  "Cover letters",
+  "CV",
   "Money overview",
   "Accounts",
   "Transactions",

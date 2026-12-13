@@ -67,6 +67,22 @@ test.describe("responsive chrome", () => {
     await expect(page.getByRole("dialog").getByRole("button", { name: "Save position", exact: true })).toBeVisible();
   });
 
+  test("mobile Cover letters and CV read without page overflow", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "mobile", "mobile-only assertion");
+    await gotoPreview(page);
+    for (const [path, title, control] of [
+      ["/dev-preview?tab=cover-letters", "Cover letters", "Compose a new letter"],
+      ["/dev-preview?tab=cv", "CV", "Add a CV"],
+    ] as const) {
+      await page.goto(path);
+      await expect(page.locator("header").getByRole("heading", { level: 1, name: title })).toBeVisible();
+      const main = page.locator("#main-content");
+      // The main action is a 44 px target and the section never widens the page.
+      expect((await main.getByRole("button", { name: control, exact: true }).boundingBox())!.height, path).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.body.scrollWidth - document.body.clientWidth), path).toBeLessThanOrEqual(1);
+    }
+  });
+
   test("representative widths reflow without page overflow", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "run the width matrix once");
     for (const width of [360, 430, 768, 1024, 1440, 1728]) {

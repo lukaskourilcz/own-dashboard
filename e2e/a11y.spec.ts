@@ -47,6 +47,8 @@ test.describe("accessibility (axe-core, WCAG 2.0/2.1 A & AA)", () => {
     "Opportunities",
     "Clients",
     "Dev jobs",
+    "Cover letters",
+    "CV",
     "Money overview",
     "Invoices",
     "Subscriptions",
