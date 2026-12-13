@@ -138,3 +138,15 @@ describe("Cover boxes over the preview", () => {
     expect(host.querySelector('[data-testid="closing-slots"]')).toBeNull();
   });
 });
+
+describe("Slide strip help", () => {
+  it("keeps the how-to line off the screen but still describes the slide list", async () => {
+    await strip(plain);
+
+    const list = host.querySelector(`ol[aria-label="${t.editor.slideList}"]`);
+    const help = document.getElementById(list?.getAttribute("aria-describedby") ?? "");
+    expect(help?.textContent).toBe(t.editor.selectionHelp);
+    expect(help?.className).toBe("sr-only");
+    expect(help?.hasAttribute("title")).toBe(false);
+  });
+});
