@@ -85,6 +85,28 @@ const en = {
     helpChosen: "The cover is not counted. The text is spread evenly and gets smaller when it does not fit.",
   },
 
+  replaceText: {
+    open: "Load the text again",
+    heading: "Load the text again",
+    help: "The text of the slides is replaced, the look, photos and caption stay, and Undo brings the old slides back.",
+    submit: "Replace the text",
+    submitHint: "Cmd/Ctrl + Enter replaces the text.",
+    previewStatus: (slides: number, size: number) => `${slides === 1 ? "1 slide" : `${slides} slides`} · text ${size} px`,
+    otherTitle: (title: string) => `The text opens with another title: ${title}. Empty the title field to put it on the cover.`,
+    done: (count: number) => (count === 1 ? "Text replaced: 1 slide." : `Text replaced: ${count} slides.`),
+    cut: (left: number) => `The last ${left.toLocaleString("en")} characters did not fit.`,
+    shrunk: (used: number, asked: number) => `The text is ${used} px instead of ${asked} px.`,
+    more: (asked: number) => `It does not fit ${asked === 1 ? "1 slide" : `${asked} slides`}.`,
+    fewer: (asked: number) => `It has too few sentences for ${asked === 1 ? "1 slide" : `${asked} slides`}.`,
+    file: {
+      button: "Load from a file",
+      cut: (max: number) => `The file is longer than ${max.toLocaleString("en")} characters, so its end was left out.`,
+      notText: "This file is not plain text. Save it as .txt or .md in UTF-8 and try again.",
+      empty: "The file is empty.",
+      failed: "The file could not be read.",
+    },
+  },
+
   formats: { "4:5": "4:5 portrait", "3:4": "3:4 tall", "1:1": "1:1 square" },
 
   editor: {
@@ -569,6 +591,28 @@ const cs: typeof en = {
     more: "O slide víc",
     helpAuto: "Počet vybere studio podle velikosti textu.",
     helpChosen: "Úvod se nepočítá. Text se rozloží rovnoměrně a zmenší se, když se nevejde.",
+  },
+
+  replaceText: {
+    open: "Nahrát text znovu",
+    heading: "Nahrát text znovu",
+    help: "Text slidů se nahradí, vzhled, fotky a popisek zůstanou a tlačítko Zpět vrátí původní slidy.",
+    submit: "Nahradit text",
+    submitHint: "Cmd/Ctrl + Enter text nahradí.",
+    previewStatus: (slides: number, size: number) => `${slides === 1 ? "1 slide" : slides >= 2 && slides <= 4 ? `${slides} slidy` : `${slides} slidů`} · text ${size} px`,
+    otherTitle: (title: string) => `Text začíná jiným titulkem: ${title}. Vymaž pole s titulkem a dostane se na úvod.`,
+    done: (count: number) => `Text je nahrazený: ${count === 1 ? "1 slide" : count >= 2 && count <= 4 ? `${count} slidy` : `${count} slidů`}.`,
+    cut: (left: number) => `${left === 1 ? "Poslední 1 znak se nevešel" : left < 5 ? `Poslední ${left} znaky se nevešly` : `Posledních ${left.toLocaleString("cs")} znaků se nevešlo`}.`,
+    shrunk: (used: number, asked: number) => `Text má ${used} px místo ${asked} px.`,
+    more: (asked: number) => `Do ${asked === 1 ? "1 slidu" : `${asked} slidů`} se nevejde.`,
+    fewer: (asked: number) => `Na ${asked === 1 ? "1 slide" : asked < 5 ? `${asked} slidy` : `${asked} slidů`} má málo vět.`,
+    file: {
+      button: "Načíst ze souboru",
+      cut: (max: number) => `Soubor je delší než ${max.toLocaleString("cs")} znaků, takže jeho konec chybí.`,
+      notText: "Tohle není prostý text. Ulož soubor jako .txt nebo .md v kódování UTF-8 a zkus to znovu.",
+      empty: "Soubor je prázdný.",
+      failed: "Soubor se nepodařilo přečíst.",
+    },
   },
 
   formats: { "4:5": "4:5 na výšku", "3:4": "3:4 vyšší", "1:1": "1:1 čtverec" },
