@@ -348,6 +348,20 @@ const en = {
     scopeHelp: { slide: "Only the slide you are editing.", selected: "The slide you are editing and the ticked ones.", all: "Every text slide, also those with their own look." },
   },
 
+  outline: {
+    list: "Outline",
+    help: "The text of every slide in one column. Cmd/Ctrl + Enter splits a slide at the cursor.",
+    field: (index: number) => `Text of slide ${index}`,
+    untitled: "No title",
+    split: "Split at the cursor",
+    splitSlide: (index: number) => `Split slide ${index} at the cursor`,
+    mergeUp: "Join with the slide above",
+    mergeUpSlide: (index: number) => `Join slide ${index} with the slide above`,
+    remove: "Delete slide",
+    removeSlide: (index: number) => `Delete slide ${index}`,
+    totals: (slides: number, characters: number) => `${slides === 1 ? "1 slide" : `${slides} slides`} · ${characters === 1 ? "1 character" : `${characters.toLocaleString("en")} characters`}`,
+  },
+
   photo: {
     none: "No photo yet",
     choose: "Choose photo",
@@ -727,6 +741,20 @@ const cs: typeof en = {
     scope: "Platí pro",
     scopes: { slide: "Tenhle slide", selected: (count: number) => `Vybrané (${count})`, all: "Celý karusel" },
     scopeHelp: { slide: "Jen slide, který upravuješ.", selected: "Slide, který upravuješ, a zaškrtnuté slidy.", all: "Všechny textové slidy, i ty s vlastním vzhledem." },
+  },
+
+  outline: {
+    list: "Osnova",
+    help: "Text všech slidů pod sebou. Cmd/Ctrl + Enter rozdělí slide u kurzoru.",
+    field: (index: number) => `Text na slidu ${index}`,
+    untitled: "Bez titulku",
+    split: "Rozdělit u kurzoru",
+    splitSlide: (index: number) => `Rozdělit slide ${index} u kurzoru`,
+    mergeUp: "Spojit se slidem nad ním",
+    mergeUpSlide: (index: number) => `Spojit slide ${index} se slidem nad ním`,
+    remove: "Smazat slide",
+    removeSlide: (index: number) => `Smazat slide ${index}`,
+    totals: (slides: number, characters: number) => `${slides === 1 ? "1 slide" : slides < 5 ? `${slides} slidy` : `${slides} slidů`} · ${characters === 1 ? "1 znak" : characters > 1 && characters < 5 ? `${characters} znaky` : `${characters.toLocaleString("cs")} znaků`}`,
   },
 
   photo: {
