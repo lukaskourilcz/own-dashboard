@@ -72,10 +72,10 @@ function inlineOnce(text: string): string {
     .replace(/!\[[^\]]*\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)/gu, "")
     .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:|\/|#)[^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)/gu, "$1")
     .replace(/`+([^`]+)`+/gu, "$1")
-    // An underscore behind a backslash is text: it neither opens nor closes the italics. It opens only before a
-    // letter, a digit, a quotation mark, a bracket or a star, and closes only after one of them, an emoji or a mark
-    // that ends a clause. Between two other signs it is the mouth of an emoticon: "-_-", "^_^".
-    .replace(/(?<![\p{L}\p{N}_\\])_(?=[\p{L}\p{N}„"(\[*])((?:[^_\\]|\\[\s\S])+?)(?<=[\p{L}\p{N}\p{Extended_Pictographic}\ufe0f.,;:!?…"“)\]*])_(?![\p{L}\p{N}_])/gu, "*$1*")
+    // An underscore behind a backslash is text: it neither opens nor closes the italics. It opens at the start of a
+    // word and closes at the end of one, whatever the text between them starts and ends with: a hash, an emoji, a
+    // per cent sign. The mouth of an emoticon has an eye on both sides and stays: "-_-", "^_^".
+    .replace(/(?<=^|[\s(\[„“"«]|\*\*)_(?=[^\s_)\]])((?:[^_\\]|\\[\s\S])+?)(?<=[^\s\\(\[])_(?=$|[\s.,;:!?…)\]“”"»]|\*\*)/gu, "*$1*")
     .replace(/(?<!\\)\\$/u, "");
 }
 

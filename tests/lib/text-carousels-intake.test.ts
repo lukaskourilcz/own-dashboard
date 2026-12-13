@@ -1075,6 +1075,26 @@ describe("marks that format nothing", () => {
     expect(normalizeStoryText("_**tučně**_ a _ahoj 😀_ a _srdce ❤\ufe0f_ a _1990_.")).toEqual(["***tučně*** a *ahoj 😀* a *srdce ❤\ufe0f* a *1990*."]);
   });
 
+  it("reads underscores at the two ends of a word as italics, whatever stands between them", () => {
+    // The text may end in a flag, a skin tone, a keycap or a per cent sign.
+    expect(normalizeStoryText("Pozdrav _ahoj z hor 🇨🇿_ přišel, _díky 👍🏽_ a sleva _až 50 %_.")).toEqual(["Pozdrav *ahoj z hor 🇨🇿* přišel, *díky 👍🏽* a sleva *až 50 %*."]);
+    expect(normalizeStoryText("Krok _číslo 1\ufe0f\u20e3_ je snadný.")).toEqual(["Krok *číslo 1\ufe0f\u20e3* je snadný."]);
+    // It may start with a hash, an at sign, an ellipsis or an emoji.
+    expect(normalizeStoryText("Štítek _#dnesvlakem_ a _@example_ v popisku.")).toEqual(["Štítek *#dnesvlakem* a *@example* v popisku."]);
+    expect(normalizeStoryText("Pak řekl _…a co dál?_ a mlčel. Začátek _😀 ahoj_ a konec.")).toEqual(["Pak řekl *…a co dál?* a mlčel. Začátek *😀 ahoj* a konec."]);
+    // English quotation marks hold italics as the Czech ones do.
+    expect(markdownInline("“_Night train_” and \"_once more_\".")).toBe("“*Night train*” and \"*once more*\".");
+    // The mouth of an emoticon has an eye on both sides and stays, also twice in a paragraph.
+    for (const face of ["+_+", "@_@", "=_=", "._.", "'_'", "(-_-)", "(_ _)", "(>_<)"]) {
+      const text = `Dneska nic ${face} a zítra taky nic ${face} no.`;
+      expect(markdownInline(text), face).toBe(text);
+      expect(plainText(normalizeStoryText(text)[0]), face).toBe(text);
+    }
+    // An underscore inside a name, a file name or a handle is no mark.
+    const names = "Proměnná snake_case, soubor foto_1920x1080.jpg a účet @_example_ zůstávají.";
+    expect(normalizeStoryText(names)).toEqual([names]);
+  });
+
   it("holds on 20 000 random strings: stable, nothing lost, every mark left has a partner", () => {
     const next = seeded(7);
     const alphabet = ["*", "*", "*", "_", "_", "~", "=", "\\", " ", " ", " ", "a", "b", "č", "1", "2", ".", ",", "(", ")", "„", "“", ":"];
