@@ -181,16 +181,19 @@ function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: 
     };
     // A word cut between two characters is reported, so the owner can shorten or reword it.
     let cut = false;
+    // A piece that can start a line behind the repeated hyphen leaves room for it.
+    const lead = (runs: Run[]) => (first ? 0 : measureRuns([{ text: "-", style: runs[0]?.style ?? PLAIN_STYLE }]));
     for (const part of runPieces(word, compound)) {
-      if (measureRuns(part) <= width) {
+      if (measureRuns(part) <= width - lead(part)) {
         push(part, true);
         continue;
       }
       let inner = true;
       for (const piece of runPieces(part, addressParts(runText(part)))) {
-        const fits = measureRuns(piece) <= width;
+        const room = width - (inner ? lead(piece) : 0);
+        const fits = measureRuns(piece) <= room;
         if (!fits) cut = true;
-        for (const chunk of fits ? [piece] : chunks(piece, measureRuns, width)) {
+        for (const chunk of fits ? [piece] : chunks(piece, measureRuns, room)) {
           // Only the first piece of a compound part starts after a hyphen that the next line repeats.
           push(chunk, inner);
           inner = false;

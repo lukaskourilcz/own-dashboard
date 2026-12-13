@@ -200,6 +200,30 @@ describe("Czech typesetting of a whole story", () => {
     expect(firsts.filter((word) => word.startsWith("-"))).toEqual([]);
   });
 
+  it("leaves room for the repeated hyphen in front of a piece cut to the width of the line", () => {
+    // The part after the hyphen is wider than the line and is cut to fit it. The first piece starts its line behind
+    // the repeated hyphen, which has to fit too.
+    const past: string[] = [];
+    for (const size of [22, 24, 26, ...SIZES]) {
+      for (const opening of OPENINGS) {
+        for (const align of ["justify", "left"] as Align[]) {
+          const laugh = `ha-h${"a".repeat(140)}`;
+          const set = setBody(`${opening}Řekl jen ${laugh} a odešel.`, size, metricsMeasureFor, { ...DEFAULT_TEXT_STYLE, align });
+          const lines = set.paragraphs[0];
+          for (const line of lines) {
+            const end = line.words[line.words.length - 1];
+            if (end.x + end.width > TEXT_WIDTH + 0.01) past.push(`@${size} ${align} ${(end.x + end.width - TEXT_WIDTH).toFixed(2)}`);
+          }
+          // Nothing is lost: without the repeated hyphens the pieces give the word back. It is reported as too wide.
+          const text = lines.map((line) => line.words.map((word) => word.text).join("")).join("").replace(/ha--h/, "ha-h");
+          expect(text).toContain(laugh);
+          expect(set.tooWide).toEqual([laugh]);
+        }
+      }
+    }
+    expect(past).toEqual([]);
+  });
+
   it("leaves an address with a hyphen whole and adds no hyphen to it", () => {
     // A web or e-mail address is no compound: a hyphen repeated on the next line would be read as part of it.
     const samples = [
