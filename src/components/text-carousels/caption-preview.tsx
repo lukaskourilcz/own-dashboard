@@ -33,7 +33,7 @@ export function CaptionPreview({ deck, renderer, t }: { deck: Deck; renderer: St
           <div className="w-24 shrink-0">
             <CarouselCanvas layout={layout} renderer={renderer} label="" width={96} format={deck.format} decorative />
             <div aria-hidden="true" className="mt-1.5 flex flex-wrap justify-center gap-1">
-              {visible.map((slide, index) => <span key={slide.id} className={cn("size-1.5 rounded-full", index === 0 ? "bg-foreground" : "bg-border-strong")} />)}
+              {visible.map((slide, index) => <span key={slide.id} className={cn("size-1.5 rounded-full", index === 0 ? "bg-foreground" : "bg-foreground/25")} />)}
             </div>
           </div>
         )}
