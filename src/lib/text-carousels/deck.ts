@@ -23,7 +23,7 @@ import {
 import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, wrapOpenMarks } from "./inline";
 import { normalizeStoryText, SLIDE_BREAK, storyShape, type LineBreaks } from "./normalize";
-import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow } from "./paginate";
+import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow, type SlideCount } from "./paginate";
 import { leadingTitle } from "./tidy";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
@@ -77,6 +77,8 @@ export type NewDeck = {
   style?: Partial<DeckStyle>;
   /** How single line breaks of the paste are read: as wraps to join, as paragraph ends, or decided from the text. */
   lineBreaks?: LineBreaks;
+  /** How many text slides the story should be split into; the cover is not counted. Left out, as many as it needs. */
+  slides?: number;
 };
 
 export type NewDeckResult = {
@@ -90,6 +92,8 @@ export type NewDeckResult = {
   /** How many paragraphs the story was read as, and whether its line breaks were read as wraps and joined. */
   paragraphs: number;
   wrapped: boolean;
+  /** How the split into the asked number of slides ended. Present only when `slides` was given. */
+  count?: SlideCount;
 };
 
 /**
@@ -97,6 +101,7 @@ export type NewDeckResult = {
  * as a heading) becomes the cover title and is reported as `detectedTitle`; `deck.bodySize` is below the asked
  * size when the story needed smaller text to fit the slide limit. A story too long even for the smallest text
  * fills the slides further before any of it is cut off; what is cut off comes back in `rest`, as paragraphs.
+ * With `slides` the story is spread over that many text slides and `count` says whether it could be.
  */
 export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResult {
   const size = input.size ?? BODY_SIZE_DEFAULT;
@@ -110,7 +115,7 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResul
   const story = !lead ? input.text : lead.subtitle && typedSubtitle ? `${lead.subtitle}\n\n${lead.rest}` : lead.rest;
   const shape = storyShape(story, { lineBreaks: input.lineBreaks });
   const height = slideHeight({ format });
-  const { bodies, size: used, truncated, continues, rest } = paginateStory(shape.paragraphs, { size, measureFor, height: splitHeight(height), maxHeight: contentMax(height), style });
+  const { bodies, size: used, truncated, continues, rest, count } = paginateStory(shape.paragraphs, { size, measureFor, height: splitHeight(height), maxHeight: contentMax(height), style, slides: input.slides });
   const slides: Slide[] = [coverSlide(lead ? lead.title : typed, typedSubtitle || detectedSubtitle || ""), ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))];
   const photo = input.photo ?? null;
   return {
@@ -121,6 +126,7 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResul
     rest,
     paragraphs: shape.paragraphs.filter((paragraph) => paragraph !== SLIDE_BREAK).length,
     wrapped: shape.wrapped,
+    ...(count ? { count } : {}),
   };
 }
 
@@ -131,8 +137,9 @@ const HEADING_LINE = /^\*\*(?:[^*]|\*(?!\*))+\*\*$/u;
  * Joins the text of every text slide and splits it again at the deck's size and style. A paragraph that runs over
  * several slides is one paragraph again before the split. Forced breaks (`---`) survive as slide boundaries; pull
  * quotes and the slides' own photos, sizes and styles are dropped. Text that no longer fits comes back in `rest`.
+ * With `slides` the text is spread over that many text slides and `count` says whether it could be.
  */
-export function resplitDeck(deck: Deck, measureFor: MeasureFor): { deck: Deck; truncated: boolean; rest: string[] } {
+export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slides?: number } = {}): { deck: Deck; truncated: boolean; rest: string[]; count?: SlideCount } {
   const textSlides = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
   // A slide that opens with a heading (a line that is bold and nothing else) opens a slide after the new split too.
   const story = textSlides.reduce((joined, slide) => {
@@ -142,8 +149,8 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor): { deck: Deck; t
   const paragraphs = story.split("\n").map((line) => line.trim()).filter(Boolean);
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
   const height = slideHeight(deck);
-  const { bodies, size, truncated, continues, rest } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck) });
-  return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))] }, truncated, rest };
+  const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
+  return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))] }, truncated, rest, ...(count ? { count } : {}) };
 }
 
 /**

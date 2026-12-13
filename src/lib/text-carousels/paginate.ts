@@ -184,7 +184,22 @@ export function joinBodies(head: string, tail: string, continues: boolean): stri
  * slide before it, so joining the two again takes a space and not a paragraph break. `rest` is the text that was
  * cut off when `truncated` is set: its paragraphs in order, with the forced breaks (`---`) between them.
  */
-export type Pagination = { bodies: string[]; size: number; truncated: boolean; continues: boolean[]; rest: string[] };
+export type Pagination = {
+  bodies: string[];
+  size: number;
+  truncated: boolean;
+  continues: boolean[];
+  rest: string[];
+  /** How a split held to a number of slides ended. Present only when `slides` was given. */
+  count?: SlideCount;
+};
+
+/**
+ * The number of slides that was asked for and what came of it. "met": the story has that many slides. "more": it
+ * needed more, even at the smallest size with the slides filled as far as they go. "fewer": it has fewer places to
+ * break than slides were asked for, because a sentence is never cut to make up the number.
+ */
+export type SlideCount = { asked: number; outcome: "met" | "more" | "fewer" };
 
 /** Bodies in order, with what the deck needs to know about each. `forced`: a forced break (`---`) starts it. */
 type Plan = { bodies: string[]; continues: boolean[]; forced: boolean[] };
@@ -211,6 +226,12 @@ type Options = {
   maxHeight?: number;
   /** The smallest size the text may shrink to. Left out, the smallest a slide allows (22 px). */
   minSize?: number;
+  /**
+   * How many slides the story should be split into, from 1 to `maxSlides`. The text is spread evenly over them. It
+   * keeps its size while the story fits that many slides: the slides fill up to `maxHeight` first and the size
+   * shrinks only after that. Left out, the story takes as many slides as it needs at `height`.
+   */
+  slides?: number;
   /** False sets every candidate slide whole and tries every size. Slow; for the test that proves both ways agree. */
   cache?: boolean;
 };
@@ -404,10 +425,10 @@ function measure(list: Unit[], next: Unit | undefined, setting: Setting): Measur
   return { height: lines * size * style.lineHeight + Math.max(0, paragraphs - 1) * size * BODY.paragraphGap, top, bottom };
 }
 
-function paginateAt(paragraphs: string[], setting: Setting): Plan {
+/** The parts of a story, split one by one, as one plan. A part that follows another starts at a forced break. */
+function planOf(parts: Array<Pick<Plan, "bodies" | "continues">>): Plan {
   const plan: Plan = { bodies: [], continues: [], forced: [] };
-  for (const group of groups(paragraphs)) {
-    const part = paginateGroup(group, setting);
+  for (const part of parts) {
     plan.forced.push(...part.bodies.map((_, index) => index === 0 && plan.bodies.length > 0));
     plan.bodies.push(...part.bodies);
     plan.continues.push(...part.continues);
@@ -415,16 +436,24 @@ function paginateAt(paragraphs: string[], setting: Setting): Plan {
   return plan;
 }
 
-function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodies" | "continues"> {
-  const { height } = setting;
-  const room: Room = { heightOf: (list, next) => measure(list, next, setting).height, limit: height };
+function paginateAt(paragraphs: string[], setting: Setting): Plan {
+  return planOf(groups(paragraphs).map((group) => paginateGroup(group, setting)));
+}
+
+/**
+ * A group of paragraphs ready to be split at one setting: its units, a sentence taller than a slide already cut
+ * into pieces. `measured` measures a candidate slide (units start to end) once. `reach[start]` is where a slide
+ * that starts at `start` must end at the latest for its body to stay within 2,000 characters.
+ */
+type Prepared = { units: Unit[]; measured: (start: number, end: number) => Measured; reach: number[] };
+
+function prepareGroup(paragraphs: string[], setting: Setting): Prepared {
+  const room: Room = { heightOf: (list, next) => measure(list, next, setting).height, limit: setting.height };
   const units = unitsOf(paragraphs).flatMap((unit, index, all) => (fitsIn(room, [unit], all[index + 1]) ? [unit] : splitTallUnit(unit, all[index + 1], room)));
   const n = units.length;
-  if (!n) return { bodies: [], continues: [] };
   // Each candidate slide (units start to end) is measured once.
   const rows: Measured[][] = [];
   const measured = (start: number, end: number) => ((rows[start] ??= [])[end - start - 1] ??= measure(units.slice(start, end), units[end], setting));
-  // Where a slide that starts at `start` must end at the latest for its body to stay within 2,000 characters.
   const lengths = units.map((unit) => unit.text.length + 1);
   const reach: number[] = [];
   for (let start = 0, end = 0, sum = MARKS_ROOM - 1; start < n; sum -= lengths[start], start += 1) {
@@ -435,6 +464,23 @@ function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodi
     }
     reach.push(end);
   }
+  return { units, measured, reach };
+}
+
+/** The bodies of a group whose slides end at `ends`. */
+function slidesOf(units: Unit[], ends: number[]): Pick<Plan, "bodies" | "continues"> {
+  const starts = ends.map((_, index, all) => all[index - 1] ?? 0);
+  return {
+    bodies: ends.map((end, index) => bodyOf(units.slice(starts[index], end), units[end])),
+    continues: starts.map((start) => !units[start].startsParagraph),
+  };
+}
+
+function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodies" | "continues"> {
+  const { height } = setting;
+  const { units, measured, reach } = prepareGroup(paragraphs, setting);
+  const n = units.length;
+  if (!n) return { bodies: [], continues: [] };
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
   const from = new Array<number>(n + 1).fill(-1);
   best[0] = 0;
@@ -457,11 +503,7 @@ function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodi
   const ends: number[] = [];
   for (let end = n; end > 0; end = from[end]) ends.unshift(end);
   const even = ends.length > 1 ? evenEnds(units, ends.length, measured, height, reach) : null;
-  const starts = (even ?? ends).map((_, index, all) => all[index - 1] ?? 0);
-  return {
-    bodies: (even ?? ends).map((end, index) => bodyOf(units.slice(starts[index], end), units[end])),
-    continues: starts.map((start) => !units[start].startsParagraph),
-  };
+  return slidesOf(units, even ?? ends);
 }
 
 /**
@@ -513,6 +555,41 @@ function evenEnds(units: Unit[], count: number, measured: (start: number, end: n
   return ends;
 }
 
+/**
+ * How many slides a group takes when every slide is filled as far as it goes. No split of the group has fewer, so
+ * a candidate that needs too many slides is told apart here, before any even split is searched for.
+ */
+function fewestByFilling(group: Prepared, height: number): number {
+  const n = group.units.length;
+  let count = 0;
+  for (let start = 0; start < n; count += 1) {
+    let end = start + 1;
+    while (end < group.reach[start] && group.measured(start, end + 1).height <= height) end += 1;
+    start = end;
+  }
+  return count;
+}
+
+/** Where the slides of a group end, and how many they are. */
+type Fit = { count: number; ends: number[] };
+
+/**
+ * The even split of a group into `count` slides. Should no split have that many slides, the next count up is
+ * taken; a slide for every unit always works.
+ */
+function evenSplit(group: Prepared, count: number, height: number): Fit {
+  const n = group.units.length;
+  for (let slides = Math.max(1, count); slides < n; slides += 1) {
+    const ends = evenEnds(group.units, slides, group.measured, height, group.reach);
+    if (ends) return { count: slides, ends };
+  }
+  return { count: n, ends: group.units.map((_, index) => index + 1) };
+}
+
+function total(numbers: number[]): number {
+  return numbers.reduce((sum, value) => sum + value, 0);
+}
+
 /** The text of the slides from `from` on, as paragraphs, with the forced breaks between them. */
 function restOf(plan: Plan, from: number): string[] {
   let text = "";
@@ -530,6 +607,8 @@ function restOf(plan: Plan, from: number): string[] {
  *
  * A size at which the story's lines alone would fill more slides than allowed is not tried: setting the story once
  * tells that, and a full split costs a hundred times more.
+ *
+ * With `slides` the story is held to that many slides instead (see `heldTo` below) and `count` says how that went.
  */
 export function paginateStory(paragraphs: string[], options: Options): Pagination {
   const maxSlides = options.maxSlides ?? MAX_SLIDES - 1;
@@ -556,32 +635,107 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
     return counter;
   };
   const story = paragraphs.filter((paragraph) => paragraph !== SLIDE_BREAK);
-  const cannotFit = (size: number, tall: number) => {
+  const cannotFit = (size: number, tall: number, most = maxSlides) => {
     const lines = story.reduce((sum, paragraph) => sum + linesAt(size)(paragraph), 0);
-    return (lines * size * style.lineHeight) / tall > maxSlides;
+    return (lines * size * style.lineHeight) / tall > most;
   };
-  const split = (size: number, tall: number) => paginateAt(paragraphs, { size, measureFor, height: tall, style, linesOf: cached ? linesAt(size) : null });
+  const settingAt = (size: number, tall: number): Setting => ({ size, measureFor, height: tall, style, linesOf: cached ? linesAt(size) : null });
+  const split = (size: number, tall: number) => paginateAt(paragraphs, settingAt(size, tall));
   const whole = (plan: Plan, size: number): Pagination => ({ bodies: plan.bodies, size, truncated: false, continues: plan.continues, rest: [] });
   const smallest = Math.min(options.size, Math.max(BODY_SIZE_MIN, options.minSize ?? BODY_SIZE_MIN));
-  let plan: Plan | null = null;
-  // Two px at a time, and the smallest size always, also when the steps from an odd size would pass it by.
-  for (let size = options.size; ; size = Math.max(smallest, size - 2)) {
-    if (!cached || !cannotFit(size, height)) {
-      const tried = split(size, height);
-      if (tried.bodies.length <= maxSlides) return whole(tried, size);
-      if (size === smallest) plan = tried;
+  /** How tall a slide may get at a step of the way from `height` to `maxHeight`. */
+  const tallAt = (step: number) => Math.round(height + ((maxHeight - height) * step) / GROW_STEPS);
+
+  /** The story on as many slides as it needs. */
+  const automatic = (): Pagination => {
+    let plan: Plan | null = null;
+    // Two px at a time, and the smallest size always, also when the steps from an odd size would pass it by.
+    for (let size = options.size; ; size = Math.max(smallest, size - 2)) {
+      if (!cached || !cannotFit(size, height)) {
+        const tried = split(size, height);
+        if (tried.bodies.length <= maxSlides) return whole(tried, size);
+        if (size === smallest) plan = tried;
+      }
+      if (size === smallest) break;
     }
-    if (size === smallest) break;
+    for (let step = 1; step <= GROW_STEPS && maxHeight > height; step += 1) {
+      const tall = tallAt(step);
+      // The last step is always split: it is the one the story is cut from.
+      if (cached && step < GROW_STEPS && cannotFit(smallest, tall)) continue;
+      plan = split(smallest, tall);
+      if (plan.bodies.length <= maxSlides) return whole(plan, smallest);
+    }
+    plan ??= split(smallest, height);
+    return { bodies: plan.bodies.slice(0, maxSlides), size: smallest, truncated: true, continues: plan.continues.slice(0, maxSlides), rest: restOf(plan, maxSlides) };
+  };
+
+  // The sizes and slide heights a story held to a number of slides is tried at, in order: the asked size at
+  // `height`, the asked size at each taller step up to `maxHeight`, then each smaller size at `maxHeight`.
+  const top = Math.min(maxHeight, tallAt(GROW_STEPS));
+  const candidates = [{ size: options.size, tall: height }];
+  for (let step = 1; step <= GROW_STEPS && maxHeight > height; step += 1) candidates.push({ size: options.size, tall: Math.min(maxHeight, tallAt(step)) });
+  for (let size = options.size; size > smallest; ) {
+    size = Math.max(smallest, size - 2);
+    candidates.push({ size, tall: top });
   }
-  for (let step = 1; step <= GROW_STEPS && maxHeight > height; step += 1) {
-    const tall = Math.round(height + ((maxHeight - height) * step) / GROW_STEPS);
-    // The last step is always split: it is the one the story is cut from.
-    if (cached && step < GROW_STEPS && cannotFit(smallest, tall)) continue;
-    plan = split(smallest, tall);
-    if (plan.bodies.length <= maxSlides) return whole(plan, smallest);
-  }
-  plan ??= split(smallest, height);
-  return { bodies: plan.bodies.slice(0, maxSlides), size: smallest, truncated: true, continues: plan.continues.slice(0, maxSlides), rest: restOf(plan, maxSlides) };
+
+  /**
+   * The story held to `wanted` slides, at the first candidate (up to candidate `upTo`) at which it fits. So the
+   * text keeps its size as long as it can, and the slides fill up before the text shrinks.
+   *
+   * The story fits a candidate when its parts (the text between forced breaks), each on the fewest slides it can
+   * have there, take no more than `wanted` slides together. The slides left over go, one at a time, to the part
+   * whose slides are then the fullest; a part never gets more slides than it has sentences. Every part is then
+   * spread evenly over its slides.
+   *
+   * A story that fits no candidate gets the fewest slides it can have at the last one, at the first candidate that
+   * still gives that number. Null when even that is more than a carousel holds: the automatic split cuts it.
+   */
+  const heldTo = (wanted: number, upTo = candidates.length - 1): Pagination | null => {
+    for (let index = 0; index <= upTo; index += 1) {
+      const { size, tall } = candidates[index];
+      // The last candidate is always split: it tells how many slides the story needs at the least.
+      const last = index === candidates.length - 1;
+      if (!last && cached && cannotFit(size, tall, wanted)) continue;
+      const setting = settingAt(size, tall);
+      const parts = groups(paragraphs).map((group) => prepareGroup(group, setting)).filter((part) => part.units.length);
+      const filled = parts.map((part) => fewestByFilling(part, tall));
+      if (!last && total(filled) > wanted) continue;
+      const fewest = parts.map((part, at) => evenSplit(part, filled[at], tall));
+      const needed = total(fewest.map((fit) => fit.count));
+      if (needed > wanted) {
+        if (!last) continue;
+        if (needed > maxSlides) return null;
+        // An earlier candidate that gives as few slides keeps the text larger.
+        const least = heldTo(needed, index - 1) ?? whole(planOf(fewest.map((fit, at) => slidesOf(parts[at].units, fit.ends))), size);
+        return { ...least, count: { asked: wanted, outcome: "more" } };
+      }
+      const counts = fewest.map((fit) => fit.count);
+      const heights = parts.map((part) => part.measured(0, part.units.length).height);
+      for (let left = wanted - needed; left > 0; left -= 1) {
+        let fullest = -1;
+        parts.forEach((part, at) => {
+          if (counts[at] < part.units.length && (fullest < 0 || heights[at] / counts[at] > heights[fullest] / counts[fullest])) fullest = at;
+        });
+        // Every part has a slide for each of its sentences: the story has fewer places to break than slides asked.
+        if (fullest < 0) break;
+        counts[fullest] += 1;
+      }
+      const fits = parts.map((part, at) => (counts[at] === fewest[at].count ? fewest[at] : evenSplit(part, counts[at], tall)));
+      const plan = planOf(fits.map((fit, at) => slidesOf(parts[at].units, fit.ends)));
+      if (plan.bodies.length > maxSlides) return null;
+      return { ...whole(plan, size), count: { asked: wanted, outcome: plan.bodies.length === wanted ? "met" : plan.bodies.length > wanted ? "more" : "fewer" } };
+    }
+    return null;
+  };
+
+  if (typeof options.slides !== "number" || !Number.isFinite(options.slides)) return automatic();
+  const wanted = Math.max(1, Math.min(maxSlides, Math.round(options.slides)));
+  const held = heldTo(wanted);
+  if (held) return held;
+  // The story needs more slides than a carousel holds, so its end is cut off exactly as without a number.
+  const cut = automatic();
+  return { ...cut, count: { asked: wanted, outcome: cut.truncated || cut.bodies.length > wanted ? "more" : cut.bodies.length < wanted ? "fewer" : "met" } };
 }
 
 /**
