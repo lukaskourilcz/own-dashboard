@@ -271,7 +271,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
           <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
             <div className="space-y-1 lg:col-start-1 lg:row-start-1">
               <Label htmlFor={`${id}-text`}>{t.text}</Label>
-              <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y" onChange={(event) => setText(event.target.value)} />
+              <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y max-md:text-base" onChange={(event) => setText(event.target.value)} />
               <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
                 {/* The help wraps inside its own space, so the count stays on the first line. The shortcut is for keyboards. */}
                 <p id={`${id}-text-help`} className="min-w-0 flex-1 basis-60">{t.breakHelp}<span className="hidden md:inline"> {t.submitHint}</span></p>
@@ -283,12 +283,12 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-title`}>{t.titleLabel}</Label>
-                  <Input id={`${id}-title`} value={title} maxLength={80} placeholder={t.titlePlaceholder} aria-describedby={detectedTitle ? `${id}-title-detected` : undefined} onChange={(event) => setTitle(event.target.value)} />
+                  <Input id={`${id}-title`} className="max-md:text-base" value={title} maxLength={80} placeholder={t.titlePlaceholder} aria-describedby={detectedTitle ? `${id}-title-detected` : undefined} onChange={(event) => setTitle(event.target.value)} />
                   {detectedTitle && <p id={`${id}-title-detected`} className="break-words text-xs text-foreground-muted">{t.detectedTitle(detectedTitle)}</p>}
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-subtitle`}>{t.subtitleLabel}</Label>
-                  <Input id={`${id}-subtitle`} value={subtitle} maxLength={80} placeholder={t.subtitlePlaceholder} onChange={(event) => setSubtitle(event.target.value)} />
+                  <Input id={`${id}-subtitle`} className="max-md:text-base" value={subtitle} maxLength={80} placeholder={t.subtitlePlaceholder} onChange={(event) => setSubtitle(event.target.value)} />
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -318,12 +318,12 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-photo`}>{t.photo}</Label>
-                  <Input id={`${id}-photo`} value={photoQuery} maxLength={PEXELS_QUERY_MAX} placeholder={t.photoPlaceholder} aria-describedby={`${id}-photo-help`} autoComplete="off" onChange={(event) => setPhotoQuery(event.target.value)} />
+                  <Input id={`${id}-photo`} className="max-md:text-base" value={photoQuery} maxLength={PEXELS_QUERY_MAX} placeholder={t.photoPlaceholder} aria-describedby={`${id}-photo-help`} autoComplete="off" onChange={(event) => setPhotoQuery(event.target.value)} />
                   <p id={`${id}-photo-help`} className="text-xs text-foreground-muted">{store.preview ? t.photoPreview : t.photoHelp}</p>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-name`}>{t.name}</Label>
-                  <Input id={`${id}-name`} value={name} maxLength={200} placeholder={t.namePlaceholder} onChange={(event) => setName(event.target.value)} />
+                  <Input id={`${id}-name`} className="max-md:text-base" value={name} maxLength={200} placeholder={t.namePlaceholder} onChange={(event) => setName(event.target.value)} />
                 </div>
               </div>
             </div>
