@@ -460,13 +460,20 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret));
   };
   /** Deletes one slide without asking: the line that says so offers Undo. The last slide always stays. */
-  const removeOne = (id: string) => {
+  const removeOne = (id: string): string | null => {
     const at = deck.slides.findIndex((item) => item.id === id);
     const result = removeSlide(deck, id);
-    if (at < 0 || result === deck) return;
+    if (at < 0 || result === deck) return null;
+    const open = id === slide.id ? (deck.slides[at + 1] ?? deck.slides[at - 1]).id : slide.id;
     change(() => result);
-    if (id === slide.id) setActiveId((deck.slides[at + 1] ?? deck.slides[at - 1]).id);
+    setActiveId(open);
     say(e.slideDeleted(1), result);
+    return open;
+  };
+  /** Delete on a thumbnail: that thumbnail goes away, so focus moves to the one of the slide now open. */
+  const removeFromStrip = (id: string) => {
+    const open = removeOne(id);
+    if (open) setFocusRequest({ where: "thumb", id: open });
   };
   const removeChecked = async () => {
     const ok = await confirm({ title: e.removeSelectedTitle(selected.length), description: e.removeSelectedBody, confirmLabel: e.removeSelected(selected.length), cancelLabel: t.cancel, destructive: true });
@@ -674,6 +681,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         view={view}
         onView={setView}
         onActivate={openSlide}
+        onStep={setActiveId}
+        onRemove={removeFromStrip}
         onSelect={setTicks}
         onSelectAll={selectAll}
         onAdd={() => { withNew(insertTextSlide(deck, deck.slides[deck.slides.length - 1].id)); setView("strip"); }}
