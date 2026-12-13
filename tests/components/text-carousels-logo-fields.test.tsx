@@ -423,6 +423,65 @@ describe("Logo fields with a logo", () => {
     expect(offByFieldset(cover.querySelector('[role="switch"]')!)).toBe(false);
   });
 
+  it("ends the size slider where the place stops the logo growing, and says so there", async () => {
+    // A 520 x 150 wordmark, the shape of the preview's made-up file, on text slides at the bottom.
+    const wide: Picture = { ...WORDMARK, width: 520, height: 150 };
+    const logo = newDeckLogo(wide, true);
+    await open({ ...demoCarousel().deck, logo: { ...logo, text: { on: true, place: "bottom-center", size: 0.05 } } });
+    const text = host.querySelector<HTMLElement>('[data-testid="logo-text"]')!;
+    const range = () => text.querySelector<HTMLInputElement>('input[type="range"]')!;
+    const help = () => document.getElementById(range().getAttribute("aria-describedby")!)!.textContent;
+    // The 40 px strip holds it from 0.07 on: 101 px wide at the smallest size, 139 px at the largest.
+    expect(range().max).toBe("0.07");
+    expect(range().disabled).toBe(false);
+    expect(text.textContent).toContain(en.logo.sizeValue(101));
+    expect(help()).toBe(en.logo.sizeHelp);
+    await slide(range(), 0.07);
+    expect(text.textContent).toContain(en.logo.sizeValue(139));
+    expect(help()).toBe(en.logo.sizeLargest);
+    // The top row is taller, so the same size is no longer the largest.
+    await click(button(en.logo.places["top-left"], text));
+    expect(range().max).toBe("0.09");
+    expect(help()).toBe(en.logo.sizeHelp);
+  });
+
+  it("grows a 3.5:1 wordmark at every step of the closing slide's slider", async () => {
+    const wide: Picture = { ...WORDMARK, width: 700, height: 200 };
+    await open({ ...closingDemoCarousel().deck, logo: newDeckLogo(wide, true) });
+    const closing = host.querySelector<HTMLElement>('[data-testid="logo-closing"]')!;
+    const range = () => closing.querySelector<HTMLInputElement>('input[type="range"]')!;
+    const help = () => document.getElementById(range().getAttribute("aria-describedby")!)!.textContent;
+    // Under the shops the 96 px row holds it from 0.17: 101 px wide at the smallest size, 336 px at the largest.
+    expect(range().max).toBe("0.17");
+    await slide(range(), 0.05);
+    expect(closing.textContent).toContain(en.logo.sizeValue(101));
+    await slide(range(), 0.17);
+    expect(closing.textContent).toContain(en.logo.sizeValue(336));
+    expect(help()).toBe(en.logo.sizeLargest);
+    // In the 52 px top row it ends at 0.09, 182 px wide, and a larger stored size shows as that end.
+    await click(button(en.logo.places["top-left"], closing));
+    expect([range().max, range().value]).toEqual(["0.09", "0.09"]);
+    expect(closing.textContent).toContain(en.logo.sizeValue(182));
+    await slide(range(), 0.085);
+    expect(closing.textContent).toContain(en.logo.sizeValue(172));
+    expect(help()).toBe(en.logo.sizeHelp);
+  });
+
+  it("turns the size slider off where the logo has one size only", async () => {
+    const square: Picture = { ...WORDMARK, width: 100, height: 100 };
+    const logo = newDeckLogo(square, true);
+    await open({ ...demoCarousel().deck, logo: { ...logo, text: { ...logo.text, on: true } } }, { lang: "cs" });
+    const text = host.querySelector<HTMLElement>('[data-testid="logo-text"]')!;
+    const range = text.querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(range.disabled).toBe(true);
+    expect(text.textContent).toContain(cs.logo.sizeValue(40));
+    expect(document.getElementById(range.getAttribute("aria-describedby")!)!.textContent).toBe(cs.logo.sizeLargest);
+    // The cover still has room to grow it.
+    const cover = host.querySelector<HTMLElement>('[data-testid="logo-cover"]')!.querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(cover.disabled).toBe(false);
+    expect(cover.max).toBe("0.135");
+  });
+
   it("moves the logo and sizes it by one keyed step per drag", async () => {
     await open(withLogo(demoCarousel().deck));
     const cover = host.querySelector<HTMLElement>('[data-testid="logo-cover"]')!;

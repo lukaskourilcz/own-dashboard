@@ -8,8 +8,9 @@ import type { StudioRenderer } from "@/components/text-carousels/use-studio-rend
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { instantsDemoCarousel } from "@/lib/demo/text-carousel-instants-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { photoKey, type PhotoImage, type PhotoSource } from "@/lib/text-carousels/canvas";
 import { NEAR_BLACK } from "@/lib/text-carousels/color";
-import { layoutSlide, type DrawOp, type SlideLayout } from "@/lib/text-carousels/layout";
+import { layoutSlide, type DrawOp, type SlideLayout, type SlideWarning } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { instantPhotos, type Carousel, type CoverSlide, type Deck, type Photo } from "@/lib/text-carousels/model";
 
@@ -20,7 +21,16 @@ import { instantPhotos, type Carousel, type CoverSlide, type Deck, type Photo } 
  * note. The canvas is stood in for: it draws an empty canvas element and keeps the layout of the open slide. The
  * carousel is the synthetic preview fixture; its pictures are never loaded here.
  */
-const seen = vi.hoisted(() => ({ preview: null as SlideLayout | null }));
+const seen = vi.hoisted(() => ({
+  preview: null as SlideLayout | null,
+  /** A stand-in for the logo contrast check, or null for the real one. */
+  contrast: null as null | ((layout: SlideLayout, photos: PhotoSource) => SlideWarning | null),
+}));
+
+vi.mock("@/lib/text-carousels/canvas", async (original) => {
+  const actual = await original<typeof import("@/lib/text-carousels/canvas")>();
+  return { ...actual, logoContrastWarning: (layout: SlideLayout, photos: PhotoSource) => (seen.contrast ?? actual.logoContrastWarning)(layout, photos) };
+});
 
 vi.mock("@/components/text-carousels/carousel-canvas", async (original) => {
   const actual = await original<typeof import("@/components/text-carousels/carousel-canvas")>();
@@ -43,7 +53,7 @@ let ensure: ReturnType<typeof vi.fn<StudioRenderer["ensure"]>>;
 let root: Root;
 let host: HTMLDivElement;
 
-const renderer = (): StudioRenderer => ({
+const renderer = (change: Partial<StudioRenderer> = {}): StudioRenderer => ({
   status: "ready",
   measureFor: metricsMeasureFor,
   photos: new Map(),
@@ -52,6 +62,7 @@ const renderer = (): StudioRenderer => ({
   ensure,
   fontsReady: () => true,
   ensureFonts: async () => undefined,
+  ...change,
 });
 
 /** A store that keeps nothing: these tests read what the editor shows, not what it saves. */
@@ -82,11 +93,11 @@ const within = (box: HTMLElement, label: string) => [...box.querySelectorAll("bu
 const logoOp = () => seen.preview!.ops[seen.preview!.logo!.at] as Extract<DrawOp, { kind: "image" }>;
 const paths = (photos: ReadonlyArray<Photo | null | undefined>) => photos.flatMap((photo) => (photo && photo.kind === "upload" ? [photo.path] : []));
 
-async function open(carousel: Carousel = instantsDemoCarousel()) {
+async function open(carousel: Carousel = instantsDemoCarousel(), change: Partial<StudioRenderer> = {}) {
   await act(async () => {
     root.render(
       <TooltipProvider>
-        <CarouselEditor carousel={carousel} store={store} renderer={renderer()} onBack={() => undefined} onReload={() => undefined} />
+        <CarouselEditor carousel={carousel} store={store} renderer={renderer(change)} onBack={() => undefined} onReload={() => undefined} />
       </TooltipProvider>,
     );
   });
@@ -101,6 +112,7 @@ beforeEach(() => {
   vi.stubGlobal("sessionStorage", new Storage());
   ensure = vi.fn<StudioRenderer["ensure"]>(async () => undefined);
   seen.preview = null;
+  seen.contrast = null;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -171,6 +183,30 @@ describe("instant photos and the logo in the editor", () => {
     const textFull = paths(ensure.mock.calls.filter(([, tier]) => tier === undefined).flatMap(([photos]) => photos));
     expect(textFull).not.toContain(deck.logo!.picture.path);
     expect(textFull.some((path) => want.slice(0, 2).includes(path))).toBe(false);
+  });
+
+  it("reads a slide's photo from its small copy for the logo contrast while the full size is not loaded", async () => {
+    const carousel = instantsDemoCarousel();
+    const photo = carousel.deck.library[2];
+    const logo = carousel.deck.logo!;
+    const slides = carousel.deck.slides.map((slide, index) => (index === 2 ? { ...slide, photo } : slide));
+    const deck: Deck = { ...carousel.deck, slides, logo: { ...logo, ink: "black", text: { ...logo.text, on: true } } };
+    // A black logo is hard to see on the dark ground of a slide without a photo and reads well on the light photo.
+    seen.contrast = (layout, photos) => {
+      const read = layout.ops.some((op) => op.kind === "photo" && op.photo && photos.get(photoKey(op.photo)));
+      return layout.logo && !read ? { kind: "logo-contrast", ink: "black", ratio: 1.2 } : null;
+    };
+    // Only the strip's small copy of the photo is loaded, as for a slide that was never opened.
+    await open({ ...carousel, deck }, { thumbs: new Map([[photoKey(photo), {} as PhotoImage]]) });
+    const hard = e.logoWarnings.contrast("black", 1.2);
+    const mark = (index: number) => document.getElementById(`carousel-thumb-${deck.slides[index].id}`)!.getAttribute("aria-label")!;
+    expect(mark(1)).toContain(hard);
+    expect(mark(2)).not.toContain(hard);
+    // Opened, while its full size still loads, the slide's own list reads the small copy too.
+    await openSlide(deck.slides[2].id);
+    expect([...host.querySelectorAll("li")].some((item) => item.textContent === hard)).toBe(false);
+    await openSlide(deck.slides[1].id);
+    expect([...host.querySelectorAll("li")].some((item) => item.textContent === hard)).toBe(true);
   });
 
   it("puts the caret into a frame's note when the frame is clicked in the preview, and into the text elsewhere", async () => {
