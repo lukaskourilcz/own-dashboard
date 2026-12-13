@@ -238,6 +238,8 @@ describe("tidying pasted text", () => {
     expect(markdownInline("Obrázek ![alt](https://example.com/a.png) zmizí.")).toBe("Obrázek  zmizí.");
     expect(markdownInline("To je _důležité_ slovo, snake_case zůstává.")).toBe("To je *důležité* slovo, snake_case zůstává.");
     expect(markdownInline("__podtržení__ zůstává")).toBe("__podtržení__ zůstává");
+    // An underscore between two signs is the mouth of an emoticon, also when a second one follows.
+    expect(markdownInline("Nic -_- a zase nic -_- no, ale _tohle_ ano.")).toBe("Nic -_- a zase nic -_- no, ale *tohle* ano.");
   });
 });
 

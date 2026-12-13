@@ -926,6 +926,19 @@ describe("marks that format nothing", () => {
     }
   });
 
+  it("keeps the underscore of an emoticon, alone or twice in a paragraph", () => {
+    // Two of them in one paragraph used to read as the two ends of italics.
+    for (const text of ["Dneska nic -_- a zítra taky nic -_- no.", "To je super ^_^ a taky ^_^ fakt.", "Nevyšlo to ;_; a zase ;_; nic.", "Fakt >_< a zase >_< no.", "Jedno -_- stačí."]) {
+      const [paragraph] = normalizeStoryText(text);
+      expect(paragraph, text).toBe(text);
+      expect(plainText(paragraph), text).toBe(text);
+      expect(hasFormatting(paragraph), text).toBe(false);
+    }
+    // Underscores around a word, a quotation, a bracket, a call, bold or an emoji at the end are still italics.
+    expect(normalizeStoryText("Slovo _kurzíva_ slovo, _„citát“_, (_poznámka_), _ahoj!_ a _a_ nebo _b_.")).toEqual(["Slovo *kurzíva* slovo, *„citát“*, (*poznámka*), *ahoj!* a *a* nebo *b*."]);
+    expect(normalizeStoryText("_**tučně**_ a _ahoj 😀_ a _srdce ❤\ufe0f_ a _1990_.")).toEqual(["***tučně*** a *ahoj 😀* a *srdce ❤\ufe0f* a *1990*."]);
+  });
+
   it("holds on 20 000 random strings: stable, nothing lost, every mark left has a partner", () => {
     const next = seeded(7);
     const alphabet = ["*", "*", "*", "_", "_", "~", "=", "\\", " ", " ", " ", "a", "b", "č", "1", "2", ".", ",", "(", ")", "„", "“", ":"];

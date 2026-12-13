@@ -71,8 +71,10 @@ function inlineOnce(text: string): string {
     .replace(/!\[[^\]]*\]\([^)\s]*\)/gu, "")
     .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:|\/|#)[^)\s]*\)/gu, "$1")
     .replace(/`+([^`]+)`+/gu, "$1")
-    // An underscore behind a backslash is text: it neither opens nor closes the italics.
-    .replace(/(?<![\p{L}\p{N}_\\])_(?=\S)((?:[^_\\]|\\[\s\S])+?)(?<=\S)_(?![\p{L}\p{N}_])/gu, "*$1*")
+    // An underscore behind a backslash is text: it neither opens nor closes the italics. It opens only before a
+    // letter, a digit, a quotation mark, a bracket or a star, and closes only after one of them, an emoji or a mark
+    // that ends a clause. Between two other signs it is the mouth of an emoticon: "-_-", "^_^".
+    .replace(/(?<![\p{L}\p{N}_\\])_(?=[\p{L}\p{N}„"(\[*])((?:[^_\\]|\\[\s\S])+?)(?<=[\p{L}\p{N}\p{Extended_Pictographic}\ufe0f.,;:!?…"“)\]*])_(?![\p{L}\p{N}_])/gu, "*$1*")
     .replace(/(?<!\\)\\$/u, "");
 }
 
