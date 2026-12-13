@@ -287,6 +287,24 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(count().value).toBe("4");
   });
 
+  it("does not offer another number when the carousel has no text to split", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    // Only the cover is left.
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides: carousel.deck.slides.slice(0, 1) } });
+    expect(thumbs()).toBe(1);
+    expect(button(e.changeCount, editor()).disabled).toBe(true);
+    await press(button(e.changeCount, editor()));
+    expect(dialog()).toBeNull();
+  });
+
+  it("does not offer another number when every text slide is empty", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    const slides = carousel.deck.slides.slice(0, 2).map((slide) => (slide.kind === "text" ? { ...slide, body: " " } : slide));
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
+    expect(thumbs()).toBe(2);
+    expect(button(e.changeCount, editor()).disabled).toBe(true);
+  });
+
   it("names a changed text size and goes back to the size before when a higher number follows", async () => {
     const carousel = carouselOf(EVEN_STORY);
     await openEditor(carousel);

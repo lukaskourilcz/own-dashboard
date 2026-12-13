@@ -890,7 +890,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
         onAdd={() => { withNew(insertTextSlide(deck, deck.slides[deck.slides.length - 1].id)); setView("strip"); }}
         onMove={(id, to) => change((current) => moveSlideTo(current, id, to))}
         onChangeCount={() => setResplitting({ slides: Math.max(1, deck.slides.filter((item) => item.kind === "text").length) })}
-        changeCountDisabled={!canMeasure}
+        changeCountDisabled={!canMeasure || !deck.slides.some((item) => item.kind === "text" && item.body.trim())}
         t={t}
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
