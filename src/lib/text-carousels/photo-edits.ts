@@ -1,5 +1,6 @@
 import { photoKey } from "./canvas";
-import { slidePhoto, type Deck, type Slide } from "./model";
+import { shownPhoto } from "./closing";
+import type { Deck, Slide } from "./model";
 
 /**
  * Pure questions the download dialog asks of a deck: which number a slide carries, which slides a choice stands
@@ -40,10 +41,13 @@ export function slideNumbers(deck: Deck): Map<string, number> {
   return new Map(deck.slides.map((slide, index) => [slide.id, index + 1]));
 }
 
-/** The slides whose photo is not among the given ones: drawn now, they would show the dark ground alone. */
+/**
+ * The slides whose photo is not among the given ones: drawn now, they would show the dark ground alone. A closing
+ * slide with a generated or plain background draws no photo, so it is never missing one.
+ */
 export function slidesMissingPhoto(deck: Deck, slides: ReadonlyArray<Slide>, photos: { has(key: string): boolean }): Slide[] {
   return slides.filter((slide) => {
-    const photo = slidePhoto(deck, slide);
+    const photo = shownPhoto(deck, slide);
     return photo !== null && !photos.has(photoKey(photo));
   });
 }

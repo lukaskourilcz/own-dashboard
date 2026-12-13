@@ -9,6 +9,7 @@ import type { CarouselStore } from "@/components/text-carousels/use-carousel-sto
 import { PHOTO_RETRY_MS, PhotoCache, type StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { archiveName, eachLimited, eitherPhoto, loadPhoto, photoKey, THUMB_WIDTH, type PhotoImage, type PhotoTier } from "@/lib/text-carousels/canvas";
+import { newClosingSlide } from "@/lib/text-carousels/closing";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { DEFAULT_DECK_STYLE, type Deck, type Photo, type Slide } from "@/lib/text-carousels/model";
 import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked } from "@/lib/text-carousels/photo-edits";
@@ -79,6 +80,16 @@ describe("slidesMissingPhoto", () => {
     expect(ids([])).toEqual([ID(1), ID(2), ID(3), ID(5)]);
     expect(ids([photoKey(PEXELS)])).toEqual([ID(2)]);
     expect(ids([photoKey(PEXELS), photoKey(UPLOAD)])).toEqual([]);
+  });
+
+  it("never lists a closing slide whose background draws no photo", () => {
+    const closing = newClosingSlide("Dostupná na všech platformách");
+    const value = { ...deck({ photo: PEXELS }), slides: [...deck().slides, closing] };
+    expect(closing.background.kind).toBe("generated");
+    expect(slidesMissingPhoto(value, [closing], new Set())).toEqual([]);
+    // Under the photo background it draws the carousel photo, which then has to be there.
+    const photoBackground = { ...closing, background: { ...closing.background, kind: "photo" as const } };
+    expect(slidesMissingPhoto({ ...value, slides: [...deck().slides, photoBackground] }, [photoBackground], new Set())).toEqual([photoBackground]);
   });
 
   it("numbers slides by their place among all slides", () => {
