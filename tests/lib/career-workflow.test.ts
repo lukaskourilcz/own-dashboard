@@ -13,11 +13,7 @@ import {
 import { normalizeApifyJob } from "@/lib/jobs/apify";
 import { normalizeEmployerJob } from "@/lib/jobs/employer-sources";
 import { CURATED_JOBS } from "@/lib/jobs/curated";
-import {
-  buildLetter,
-  suggestApplicationAngles,
-  suggestEvidence,
-} from "@/lib/jobs/letter-helper";
+import { portfolioParagraphs, suggestEvidence } from "@/lib/jobs/letter-helper";
 import type { JobListing } from "@/lib/types";
 const candidate = {
   title: "Fullstack React engineer",
@@ -230,7 +226,7 @@ describe("source normalization", () => {
       ),
     ).toBeNull());
 });
-describe("position-specific letter guidance", () => {
+describe("portfolio evidence for letters", () => {
   it("prioritizes banking experience and operational finance context", () => {
     expect(
       suggestEvidence("fintech payment React role")
@@ -245,36 +241,11 @@ describe("position-specific letter guidance", () => {
         .map((s) => s.evidence.id),
     ).toEqual(["controlant", "ersilia"]);
   });
-  it("uses only selected evidence in the requested language", () => {
-    const letter = buildLetter({
-      language: "cs",
-      company: "Firma",
-      position: "React vývojář",
-      motivation: "Zajímá mě váš produkt.",
-      evidenceIds: ["controlant"],
-      skills: ["React"],
-    });
-    expect(letter).toContain("V Controlantu");
-    expect(letter).not.toContain("EmbedIT");
-    expect(letter).toContain("Zajímá mě váš produkt.");
-    expect(letter).not.toContain("{{");
-  });
-  it("turns a payment role into specific finance evidence prompts", () => {
-    const angles = suggestApplicationAngles(
-      "Senior React and Next.js engineer for secure payment transactions",
-    );
-    expect(angles.map((angle) => angle.id)).toContain("financial-trust");
-    expect(angles.find((angle) => angle.id === "financial-trust")?.text.en).toContain(
-      "EmbedIT",
-    );
-  });
-
-  it("connects energy and IoT roles to Controlant operations", () => {
-    const angles = suggestApplicationAngles(
-      "TypeScript platform for energy meter telemetry and ESG reporting",
-    );
-    expect(
-      angles.find((angle) => angle.id === "regulated-operations")?.text.cs,
-    ).toContain("Controlant");
+  it("lists the portfolio paragraphs for the composer, the ones that match the offer first", () => {
+    const paragraphs = portfolioParagraphs("cs", "pharma healthcare React role");
+    expect(paragraphs.slice(0, 2).map((item) => item.id)).toEqual(["controlant", "ersilia"]);
+    expect(paragraphs.find((item) => item.id === "controlant")?.text).toContain("Controlant");
+    expect(new Set(paragraphs.map((item) => item.id)).size).toBe(paragraphs.length);
+    expect(portfolioParagraphs("en").map((item) => item.id)).toEqual(portfolioParagraphs("cs").map((item) => item.id));
   });
 });

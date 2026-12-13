@@ -79,13 +79,6 @@ type JobsStrings = {
   position: string;
   company: string;
   link: string;
-  coverLetter: string;
-  coverLetterPlaceholder: string;
-  loadTemplate: string;
-  builtinTemplatesGroup: string;
-  savedTemplatesGroup: string;
-  overwriteLetterConfirm: string;
-  saveAsTemplate: string;
   notes: string;
   notesPlaceholder: string;
   saving: string;
@@ -109,11 +102,6 @@ type JobsStrings = {
   contactEmail: string;
   contactMigrationPending: string;
   contactSaveFailed: string;
-  // Templates manager
-  placeholdersHint: string;
-  templateSaved: string;
-  nameRequired: string;
-  bodyRequired: string;
   checkOffers: string;
 };
 
@@ -201,15 +189,6 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     position: "Position",
     company: "Company",
     link: "Link",
-    coverLetter: "Cover letter",
-    coverLetterPlaceholder:
-      "Write your cover letter here, or load one of your templates…",
-    loadTemplate: "Load template",
-    builtinTemplatesGroup: "Starter templates",
-    savedTemplatesGroup: "Your templates",
-    overwriteLetterConfirm:
-      "Replace the current cover letter with the template?",
-    saveAsTemplate: "Save letter / template",
     notes: "Notes",
     notesPlaceholder: "Contact person, salary discussed, next steps…",
     saving: "Saving…",
@@ -233,11 +212,6 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     contactMigrationPending:
       "Contact fields appear once supabase/migrations/20260916141348_job_application_contacts.sql has been applied.",
     contactSaveFailed: "The stage and notes were saved; the contact could not be.",
-    placeholdersHint:
-      "Placeholders {{position}}, {{company}}, {{source}} and {{date}} are filled in when the template is loaded.",
-    templateSaved: "Template saved.",
-    nameRequired: "Name is required.",
-    bodyRequired: "Template text is required.",
     checkOffers: "Check for new offers",
   },
   cs: {
@@ -323,14 +297,6 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     position: "Pozice",
     company: "Firma",
     link: "Odkaz",
-    coverLetter: "Motivační dopis",
-    coverLetterPlaceholder:
-      "Napište motivační dopis, nebo načtěte některou ze šablon…",
-    loadTemplate: "Načíst šablonu",
-    builtinTemplatesGroup: "Výchozí šablony",
-    savedTemplatesGroup: "Vaše šablony",
-    overwriteLetterConfirm: "Nahradit aktuální motivační dopis šablonou?",
-    saveAsTemplate: "Uložit dopis / šablonu",
     notes: "Poznámky",
     notesPlaceholder: "Kontaktní osoba, mzda, další kroky…",
     saving: "Ukládání…",
@@ -354,11 +320,6 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     contactMigrationPending:
       "Pole kontaktu se objeví, až bude nasazena migrace supabase/migrations/20260916141348_job_application_contacts.sql.",
     contactSaveFailed: "Fáze a poznámky se uložily, kontakt se uložit nepodařilo.",
-    placeholdersHint:
-      "Zástupné symboly {{position}}, {{company}}, {{source}} a {{date}} se doplní při načtení šablony.",
-    templateSaved: "Šablona uložena.",
-    nameRequired: "Název je povinný.",
-    bodyRequired: "Text šablony je povinný.",
     checkOffers: "Zkontrolovat nové nabídky",
   },
 };

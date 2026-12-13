@@ -654,46 +654,6 @@ function RoleSave({
   );
 }
 
-export function CareerLetterReview() {
-  const cs = useLang().lang === "cs";
-  const tips: [string, string][] = [
-    [
-      "Zachovat osobní oslovení, nadšení pro programování a konkrétní vazbu na produkt firmy. devShark, NAVIGYM nebo DNESKAi ukazují samostatnou produktovou práci lépe než obecné věty.",
-      "Keep the personal greeting, enthusiasm for programming and a concrete link to the company's product. devShark, NAVIGYM or DNESKAi show independent product work better than generic statements.",
-    ],
-    [
-      "Vést 2–3 důkazy podle role: bankovní BFF, micro-frontendy a testy v EmbedITu; vedení frontendu a přístupnost ve Web Integratoru; validovaná AI analýza PDF v Ersilii; rezervace a platby v NAVIGYMu.",
-      "Lead with 2–3 examples matched to the role: banking BFFs, micro-frontends and tests at EmbedIT; frontend leadership and accessibility at Web Integrator; validated AI PDF analysis at Ersilia; bookings and payments at NAVIGYM.",
-    ],
-    [
-      "Psát v jazyce inzerátu. Český inzerát dostane český dopis, anglický nebo mezinárodní tým anglický. Tón ponechat věcný a krátký.",
-      "Write in the listing's language: a Czech advert gets a Czech letter, an English or international team gets English. Keep the tone factual and short.",
-    ],
-    [
-      "Odstranit starou zmínku o stěhování do Osla. Uvést Prahu jako bydliště, aktuální dostupnost a zda dáváte přednost HPP, nebo B2B. Sazbu či mzdu uvádět, jen když o ni inzerát žádá.",
-      "Remove the old Oslo relocation wording. State Prague as your base, your current availability and whether you prefer employment or B2B. Give a rate or salary only when the listing asks.",
-    ],
-    [
-      "Nedoplňovat roky, titul ani expertizu, které profil nedokládá. „Integrace LLM“ je přesnější než vývoj či trénování modelů; C#, Java, Python nebo Angular popsat jako oblast k učení.",
-      "Do not invent years, degrees or expertise. “LLM integration” is more accurate than model development or training; describe C#, Java, Python or Angular as learning areas.",
-    ],
-  ];
-  return (
-    <Card className="mb-5 p-5">
-      <h2 className="text-base font-semibold">
-        {cs
-          ? "Dopisy: zachovat váš hlas, zpřesnit důkazy"
-          : "Cover letters: keep your voice, sharpen the evidence"}
-      </h2>
-      <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-foreground-muted">
-        {tips.map(([czech, english]) => (
-          <li key={english}>{cs ? czech : english}</li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
 function sourceLabel(source: ResearchJob["source"], cs: boolean): string {
   if (source === "Employer") return cs ? "Web zaměstnavatele" : "Employer site";
   if (source === "Other") return cs ? "Jiný portál" : "Other board";
