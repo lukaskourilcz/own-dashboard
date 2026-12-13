@@ -128,6 +128,8 @@ const en = {
   copyLetter: "Copy letter",
   saveLetter: "Save as new letter",
   composeSaved: "Letter saved.",
+  /** The title of a composed letter without company and role: "Letter 13 Dec 2026". */
+  untitledLetter: (date: string) => `Letter ${date}`,
   composeCancel: "Back to letters",
 };
 
@@ -249,6 +251,7 @@ const cs: typeof en = {
   copyLetter: "Kopírovat dopis",
   saveLetter: "Uložit jako nový dopis",
   composeSaved: "Dopis uložen.",
+  untitledLetter: (date) => `Dopis ${date}`,
   composeCancel: "Zpět na dopisy",
 };
 

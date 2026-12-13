@@ -243,7 +243,10 @@ export function LetterComposer({
     setSaving(true);
     try {
       const letter = await onSave({
-        title: letterTitle(target.company, target.role) || t.composeTitle,
+        // Without company and role, the day keeps the title apart from the other letters.
+        title: letterTitle(target.company, target.role) || t.untitledLetter(new Intl.DateTimeFormat(lang === "cs" ? "cs-CZ" : "en-GB", {
+          day: "numeric", month: lang === "cs" ? "numeric" : "short", year: "numeric", timeZone: "Europe/Prague",
+        }).format(new Date())),
         company: target.company.trim(),
         role: target.role.trim(),
         language,

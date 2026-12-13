@@ -151,6 +151,20 @@ describe("composing a letter from the owner's own letters", () => {
     }]);
   });
 
+  it("titles a letter without company and role by its date, not by the screen heading", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-13T10:00:00Z") });
+    try {
+      await render({ ...composerStart(null, "en") });
+      await click("Add an empty paragraph");
+      act(() => setValue(container.querySelector<HTMLTextAreaElement>("[data-paragraph] textarea")!, "A synthetic paragraph."));
+      await click("Save as new letter");
+      expect(saved).toHaveLength(1);
+      expect((saved[0] as { title: string }).title).toBe("Letter 13 Dec 2026");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("warns when the letter still names another company", async () => {
     await render();
     await click("Add an empty paragraph");
