@@ -269,8 +269,9 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
               <Label htmlFor={`${id}-text`}>{t.text}</Label>
               <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y" onChange={(event) => setText(event.target.value)} />
               <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
-                <p id={`${id}-text-help`}>{t.breakHelp} {t.submitHint}</p>
-                <p id={`${id}-count`} className="tabular-nums">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
+                {/* The help wraps inside its own space, so the count stays on the first line. The shortcut is for keyboards. */}
+                <p id={`${id}-text-help`} className="min-w-0 flex-1 basis-60">{t.breakHelp}<span className="hidden md:inline"> {t.submitHint}</span></p>
+                <p id={`${id}-count`} className="shrink-0 tabular-nums">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
               </div>
             </div>
             <SplitPreview className="lg:col-start-2 lg:row-span-2 lg:row-start-1" state={preview} t={t} />
