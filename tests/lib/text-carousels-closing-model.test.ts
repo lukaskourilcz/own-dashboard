@@ -23,7 +23,7 @@ import {
   slideImages,
   slidesMissingPicture,
 } from "@/lib/text-carousels/closing";
-import { findInDeck, replaceInDeck } from "@/lib/text-carousels/deck";
+import { createDeck, findInDeck, replaceInDeck } from "@/lib/text-carousels/deck";
 import { layoutSlide, type DrawOp, type SlideLayout, type SlideWarning } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import {
@@ -47,6 +47,7 @@ import {
   type Picture,
   type Slide,
 } from "@/lib/text-carousels/model";
+import { replaceStory, textRoom } from "@/lib/text-carousels/replace-story";
 
 /** The closing slide's data, its helpers and the parts of the editor that already know it. Pictures are made-up paths. */
 const measureFor = metricsMeasureFor;
@@ -490,5 +491,43 @@ describe("drawing the closing slide's ops", () => {
     ]);
     // Grain is not drawn yet, and nothing falls through to the text branch.
     expect(calls.some((call) => call.name === "fillText")).toBe(false);
+  });
+});
+
+describe("loading the text again with a closing slide", () => {
+  const STORY = Array.from({ length: 4 }, () => "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího. ".repeat(5).trim()).join("\n\n");
+  const FORCED = Array.from({ length: 25 }, (_, index) => `Část ${index + 1}. Vlak zastavil na malé stanici.`).join("\n\n---\n\n");
+
+  it("keeps the closing slide last", () => {
+    const deck = withClosing(finished(), createDeck({ text: STORY, title: "Noční vlak", subtitle: "" }, measureFor).deck);
+    const result = replaceStory(deck, { text: STORY, title: "Noční vlak", subtitle: "" }, measureFor).deck;
+    expect(result.slides.map((slide) => slide.kind)).toEqual(["cover", ...Array.from({ length: result.slides.length - 2 }, () => "text"), "closing"]);
+    expect(result.slides.at(-1)).toBe(deck.slides.at(-1));
+  });
+
+  it("puts the new text before the closing slide in a carousel that had no text slide", () => {
+    const made = createDeck({ text: STORY, title: "Noční vlak", subtitle: "" }, measureFor).deck;
+    const closing = finished();
+    const coverOnly = { ...made, slides: [made.slides[0], closing] };
+    const kinds = (deck: Deck) => deck.slides.map((slide) => slide.kind);
+    const again = replaceStory(coverOnly, { text: STORY, title: "Noční vlak", subtitle: "" }, measureFor).deck;
+    expect(kinds(again)[0]).toBe("cover");
+    expect(kinds(again).at(-1)).toBe("closing");
+    expect(kinds(again).filter((kind) => kind === "text").length).toBeGreaterThan(0);
+    const closingOnly = replaceStory({ ...made, slides: [closing] }, { text: STORY, title: "", subtitle: "" }, measureFor).deck;
+    expect(kinds(closingOnly).at(-1)).toBe("closing");
+    expect(kinds(closingOnly).slice(0, -1).every((kind) => kind === "text")).toBe(true);
+  });
+
+  it("counts the closing slide toward the 20 slides", () => {
+    const made = createDeck({ text: STORY, title: "Noční vlak", subtitle: "" }, measureFor).deck;
+    expect(textRoom(made)).toBe(19);
+    expect(textRoom(withClosing(finished(), made))).toBe(18);
+    expect(textRoom({ ...made, slides: [finished()] })).toBe(19);
+    const full = replaceStory(withClosing(finished(), made), { text: FORCED, title: "Noční vlak", subtitle: "" }, measureFor);
+    expect(full.deck.slides).toHaveLength(MAX_SLIDES);
+    expect(full.deck.slides.at(-1)?.kind).toBe("closing");
+    expect(full.truncated).toBe(true);
+    expect(DeckSchema.safeParse(stored(full.deck)).success).toBe(true);
   });
 });
