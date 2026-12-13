@@ -5,14 +5,37 @@ import { slidePositions } from "./slide-strip";
 
 type Strings = (typeof textCarousels)["en"];
 
-/** `error` stops a slide from being posted as it is (no text, or text that runs off it); `info` is worth a look. */
+/**
+ * `error` stops a slide from being posted as it is (no text, text that runs off it, a closing slide without covers);
+ * `info` is worth a look.
+ */
 export type SlideIssue = { slideId: string; level: "error" | "info"; kind: SlideWarning["kind"]; text: string };
 
 export function warningText(warning: SlideWarning, t: Strings["editor"]): string {
-  if (warning.kind === "empty") return t.warnings.empty;
-  if (warning.kind === "shrunk") return t.warnings.shrunk(warning.size);
-  if (warning.kind === "overflow") return t.warnings.overflow;
-  return t.warnings.tooWide(warning.words.join(", "));
+  const closing = t.closingWarnings;
+  switch (warning.kind) {
+    case "empty":
+      return t.warnings.empty;
+    case "shrunk":
+      return t.warnings.shrunk(warning.size);
+    case "overflow":
+      return t.warnings.overflow;
+    case "too-wide":
+      return t.warnings.tooWide(warning.words.join(", "));
+    case "covers-missing":
+      return closing.coversMissing;
+    case "cover-missing":
+      return closing.coverMissing[warning.cover];
+    case "too-long":
+      return closing.tooLong[warning.part];
+    case "soft":
+      return closing.soft[warning.cover](warning.height);
+  }
+}
+
+/** How much a warning matters: an error stops a slide from being posted as it is. */
+export function warningLevel(warning: SlideWarning): SlideIssue["level"] {
+  return warning.kind === "empty" || warning.kind === "overflow" || warning.kind === "covers-missing" || warning.kind === "too-long" ? "error" : "info";
 }
 
 /** Layout warnings of every slide that will be downloaded, in slide order. Hidden slides are not checked. */
@@ -22,7 +45,7 @@ export function slideIssues(deck: Deck, measureFor: MeasureFor, t: Strings): Sli
   for (const slide of deck.slides) {
     if (slide.hidden) continue;
     for (const warning of layoutSlide(slide, deck, measureFor, positions.get(slide.id)).warnings) {
-      issues.push({ slideId: slide.id, level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", kind: warning.kind, text: warningText(warning, t.editor) });
+      issues.push({ slideId: slide.id, level: warningLevel(warning), kind: warning.kind, text: warningText(warning, t.editor) });
     }
   }
   return issues;

@@ -10,6 +10,7 @@ import {
   slidePhoto,
   textStyle,
   type Accent,
+  type ClosingCover,
   type ClosingSlide,
   type CoverSlide,
   type Deck,
@@ -91,9 +92,24 @@ export type SlideWarning =
   | { kind: "empty" }
   | { kind: "shrunk"; size: number }
   | { kind: "overflow" }
-  | { kind: "too-wide"; words: string[] };
+  | { kind: "too-wide"; words: string[] }
+  /** A closing slide with neither cover. */
+  | { kind: "covers-missing" }
+  /** A closing slide with one cover: the other one is missing. */
+  | { kind: "cover-missing"; cover: ClosingCover }
+  /** The closing slide's heading or line takes more than two lines, or its logos more than three rows. */
+  | { kind: "too-long"; part: "heading" | "caption" | "logos" }
+  /** A cover drawn taller than 0.8 of its own pixels may look blurry; `height` is the height to upload it at. */
+  | { kind: "soft"; cover: ClosingCover; height: number };
 
-export type SlideLayout = { width: number; height: number; ops: DrawOp[]; warnings: SlideWarning[] };
+/**
+ * Where a missing cover goes on a closing slide with no cover. The editor draws these boxes over the preview; they
+ * are never draw ops, so they never reach a download. `light` says the background under the box is light, so the
+ * box is drawn dark.
+ */
+export type ClosingSlot = { part: ClosingCover; x: number; y: number; w: number; h: number; radius: number; light: boolean };
+
+export type SlideLayout = { width: number; height: number; ops: DrawOp[]; warnings: SlideWarning[]; slots?: ClosingSlot[] };
 /** Where a slide sits in its carousel, for the slide number. */
 export type SlidePosition = { index: number; total: number };
 
@@ -438,6 +454,8 @@ export function layoutText(slide: TextSlide, deck: Deck, measureFor: MeasureFor)
 
 /** The closing slide's photo shows under a veil of the band colour at least this opaque. */
 const CLOSING_VEIL = 0.8;
+/** Where the empty cover boxes go: a 2:3 book and a square audiobook 0.8 as tall, side by side. */
+const CLOSING_SLOTS = { width: 864, gap: 48, place: 0.45, audioScale: 0.8, bookRatio: 2 / 3, radius: 12 };
 
 /** WCAG relative luminance of a #rrggbb colour, from 0 for black to 1 for white. */
 function luminanceOf(hex: string): number {
@@ -448,6 +466,12 @@ function luminanceOf(hex: string): number {
   return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
 }
 
+/** Whether near-black text reads better on this colour than white does. */
+function isLight(hex: string): boolean {
+  const own = luminanceOf(hex) + 0.05;
+  return own / (luminanceOf("#111111") + 0.05) >= 1.05 / own;
+}
+
 /** The ground colour the closing slide's background starts from. */
 function closingGround(slide: ClosingSlide, deck: Deck): string {
   const band = textStyle(deck).bandColor;
@@ -456,8 +480,9 @@ function closingGround(slide: ClosingSlide, deck: Deck): string {
 }
 
 /**
- * The closing slide. So far it draws only its background, and a generated background as its darkest colour. The
- * heading, the covers, the line and the logos are not laid out yet.
+ * The closing slide. So far it draws only its background and reports missing covers, with boxes where the covers
+ * go when it has none. A generated background is drawn as its darkest colour for now. The heading, the covers,
+ * the line and the logos are not laid out yet.
  */
 export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: MeasureFor): SlideLayout {
   // Not used yet: the heading, the line and the logo names will be measured with it.
@@ -473,7 +498,25 @@ export function layoutClosing(slide: ClosingSlide, deck: Deck, measureFor: Measu
   } else {
     ops.push({ kind: "photo", photo: null, ground });
   }
-  return { width: SLIDE_WIDTH, height, ops, warnings: [] };
+
+  const warnings: SlideWarning[] = [];
+  if (!slide.book && !slide.audiobook) warnings.push({ kind: "covers-missing" });
+  else if (!slide.book) warnings.push({ kind: "cover-missing", cover: "book" });
+  else if (!slide.audiobook) warnings.push({ kind: "cover-missing", cover: "audiobook" });
+  if (slide.book || slide.audiobook) return { width: SLIDE_WIDTH, height, ops, warnings };
+
+  const s = CLOSING_SLOTS;
+  const bookHeight = Math.floor(Math.min(s.place * height, (s.width - s.gap) / (s.bookRatio + s.audioScale)));
+  const bookWidth = Math.round(bookHeight * s.bookRatio);
+  const audioSide = Math.round(bookHeight * s.audioScale);
+  const left = Math.round((SLIDE_WIDTH - (bookWidth + s.gap + audioSide)) / 2);
+  const top = Math.round((height - bookHeight) * s.place);
+  const light = isLight(ground);
+  const slots: ClosingSlot[] = [
+    { part: "book", x: left, y: top, w: bookWidth, h: bookHeight, radius: s.radius, light },
+    { part: "audiobook", x: left + bookWidth + s.gap, y: top + bookHeight - audioSide, w: audioSide, h: audioSide, radius: s.radius, light },
+  ];
+  return { width: SLIDE_WIDTH, height, ops, warnings, slots };
 }
 
 export function layoutSlide(slide: Slide, deck: Deck, measureFor: MeasureFor, position?: SlidePosition): SlideLayout {

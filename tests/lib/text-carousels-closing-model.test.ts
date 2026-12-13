@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { OutlineEditor } from "@/components/text-carousels/outline-editor";
+import { slideIssues, warningLevel, warningText } from "@/components/text-carousels/slide-issues";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
@@ -23,7 +24,7 @@ import {
   slidesMissingPicture,
 } from "@/lib/text-carousels/closing";
 import { findInDeck, replaceInDeck } from "@/lib/text-carousels/deck";
-import { layoutSlide, type DrawOp, type SlideLayout } from "@/lib/text-carousels/layout";
+import { layoutSlide, type DrawOp, type SlideLayout, type SlideWarning } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import {
   DEFAULT_CLOSING_BACKGROUND,
@@ -41,6 +42,7 @@ import {
   type Carousel,
   type ClosingSlide,
   type Deck,
+  type Format,
   type Photo,
   type Picture,
   type Slide,
@@ -338,5 +340,101 @@ describe("making and placing the closing slide", () => {
     // The built-in shops are names only, each short enough and listed once.
     expect(new Set(BUILT_IN_LOGOS.map((name) => name.toLowerCase())).size).toBe(BUILT_IN_LOGOS.length);
     expect(BUILT_IN_LOGOS.every((name) => name.length <= LOGO_NAME_MAX)).toBe(true);
+  });
+});
+
+describe("closing slide warnings", () => {
+  const closingWarnings: SlideWarning[] = [
+    { kind: "covers-missing" },
+    { kind: "cover-missing", cover: "book" },
+    { kind: "cover-missing", cover: "audiobook" },
+    { kind: "too-long", part: "heading" },
+    { kind: "too-long", part: "caption" },
+    { kind: "too-long", part: "logos" },
+    { kind: "soft", cover: "book", height: 556 },
+    { kind: "soft", cover: "audiobook", height: 445 },
+  ];
+
+  it("says what is wrong in both languages", () => {
+    expect(closingWarnings.map((warning) => warningText(warning, en.editor))).toEqual([
+      "Add the book cover, the audiobook cover or both.",
+      "There is no book cover, so only the audiobook is shown.",
+      "There is no audiobook cover, so only the book is shown.",
+      "The heading does not fit on two lines. Shorten it.",
+      "The line under the covers does not fit on two lines. Shorten it.",
+      "The logos do not fit on three rows. Remove some.",
+      "The book cover is small and may look blurry. Upload one at least 556 px tall.",
+      "The audiobook cover is small and may look blurry. Upload one at least 445 px tall.",
+    ]);
+    expect(closingWarnings.map((warning) => warningText(warning, cs.editor))).toEqual([
+      "Přidej obálku knihy, audioknihy nebo obě.",
+      "Chybí obálka knihy, takže je vidět jen audiokniha.",
+      "Chybí obálka audioknihy, takže je vidět jen kniha.",
+      "Nadpis se nevejde na dva řádky. Zkrať ho.",
+      "Text pod obálkami se nevejde na dva řádky. Zkrať ho.",
+      "Loga se nevejdou do tří řádků. Některá odeber.",
+      "Obálka knihy je malá a může být rozmazaná. Nahraj ji aspoň 556 px vysokou.",
+      "Obálka audioknihy je malá a může být rozmazaná. Nahraj ji aspoň 445 px vysokou.",
+    ]);
+    // The warnings of text slides read as before.
+    expect(warningText({ kind: "too-wide", words: ["a", "b"] }, en.editor)).toBe("Too long for one line: a, b");
+  });
+
+  it("stops a closing slide without covers or with text that does not fit, and only notes the rest", () => {
+    expect(closingWarnings.map(warningLevel)).toEqual(["error", "info", "info", "error", "error", "error", "info", "info"]);
+    expect([{ kind: "empty" }, { kind: "overflow" }, { kind: "shrunk", size: 30 }, { kind: "too-wide", words: ["x"] }].map((warning) => warningLevel(warning as SlideWarning))).toEqual(["error", "error", "info", "info"]);
+  });
+
+  it("lists a shown closing slide without covers as an error and skips a hidden one", () => {
+    const closing = blank(cs.closing.defaultCaption);
+    const issues = slideIssues(withClosing(closing), measureFor, cs).filter((issue) => issue.slideId === closing.id);
+    expect(issues).toEqual([{ slideId: closing.id, level: "error", kind: "covers-missing", text: cs.editor.closingWarnings.coversMissing }]);
+    expect(slideIssues(withClosing({ ...closing, hidden: true }), measureFor, cs).some((issue) => issue.slideId === closing.id)).toBe(false);
+  });
+});
+
+describe("the boxes for missing covers", () => {
+  it("reports the missing covers and gives boxes where they go in every format", () => {
+    const expected: Record<Format, { height: number; book: number[]; audiobook: number[] }> = {
+      "4:5": { height: 1350, book: [108, 357, 371, 556], audiobook: [527, 468, 445, 445] },
+      "3:4": { height: 1440, book: [108, 398, 371, 556], audiobook: [527, 509, 445, 445] },
+      "1:1": { height: 1080, book: [160, 267, 324, 486], audiobook: [532, 364, 389, 389] },
+    };
+    for (const format of ["4:5", "3:4", "1:1"] as const) {
+      const deck = { ...withClosing(blank()), format };
+      const layout = layoutSlide(deck.slides.at(-1)!, deck, measureFor);
+      expect(layout.height, format).toBe(expected[format].height);
+      expect(layout.warnings, format).toEqual([{ kind: "covers-missing" }]);
+      expect(layout.slots?.map((slot) => [slot.part, slot.x, slot.y, slot.w, slot.h]), format).toEqual([
+        ["book", ...expected[format].book],
+        ["audiobook", ...expected[format].audiobook],
+      ]);
+      for (const slot of layout.slots ?? []) {
+        expect(slot.x, format).toBeGreaterThanOrEqual(72);
+        expect(slot.x + slot.w, format).toBeLessThanOrEqual(1008);
+        expect(slot.y + slot.h, format).toBeLessThanOrEqual(layout.height - 64);
+        expect(slot.radius).toBe(12);
+      }
+      // Boxes are never drawn: they cannot reach a download.
+      for (const slot of layout.slots ?? []) expect(layout.ops.some((op) => "x" in op && "y" in op && op.x === slot.x && op.y === slot.y), format).toBe(false);
+    }
+  });
+
+  it("names the one missing cover and draws no boxes once a cover is there", () => {
+    const deck = demoDeck();
+    const one = (slide: ClosingSlide) => layoutSlide(slide, withClosing(slide, deck), measureFor);
+    expect(one(finished({ book: null })).warnings).toEqual([{ kind: "cover-missing", cover: "book" }]);
+    expect(one(finished({ audiobook: null })).warnings).toEqual([{ kind: "cover-missing", cover: "audiobook" }]);
+    expect(one(finished({ audiobook: null })).slots).toBeUndefined();
+    expect(one(finished()).warnings).toEqual([]);
+  });
+
+  it("marks the boxes for a light background so they are drawn dark", () => {
+    const light = { ...demoDeck(), style: { ...demoDeck().style, bandColor: "#f5efe6" } };
+    const closing = blank();
+    expect(layoutSlide(closing, withClosing(closing, light), measureFor).slots?.every((slot) => slot.light)).toBe(true);
+    expect(layoutSlide(closing, withClosing(closing), measureFor).slots?.every((slot) => !slot.light)).toBe(true);
+    const pale = finished({ book: null, audiobook: null, background: { kind: "generated", style: "glow", palette: ["#fafafa", "#e0e0e0"], variant: 0 } });
+    expect(layoutSlide(pale, withClosing(pale), measureFor).slots?.every((slot) => slot.light)).toBe(true);
   });
 });
