@@ -1,0 +1,12 @@
+Petr: Ahoj, kdy zítra vyrážíme?
+Jana: V sedm u nádraží.
+Petr: A bereme kola?
+Jana: Jasně, pojedeme k přehradě.
+Petr: Vezmu svačinu a mapu.
+Jana: Já vezmu pití a deku.
+Petr: Kolik je to kilometrů?
+Jana: Asi třicet tam a zpět.
+Petr: To zvládneme do večera.
+Jana: Tak zítra v sedm.
+Petr: Platí, dobrou noc.
+Jana: Dobrou.

@@ -135,15 +135,98 @@ describe("tidying pasted text", () => {
   });
 
   it("spaces dates and writes the multiplication sign", () => {
-    expect(tidyParagraph("Dne 13.12.2026 to bylo 3x lepší, rozlišení 1920x1080.")).toBe("Dne 13. 12. 2026 to bylo 3× lepší, rozlišení 1920×1080.");
+    // Dimensions take the sign between spaces, "three times" takes it attached.
+    expect(tidyParagraph("Dne 13.12.2026 to bylo 3x lepší, rozlišení 1920x1080.")).toBe("Dne 13. 12. 2026 to bylo 3× lepší, rozlišení 1920 × 1080.");
+    expect(tidyParagraph("Pokoj 3x4 m, fotka 10×15 a už 1920 × 1080.")).toBe("Pokoj 3 × 4 m, fotka 10 × 15 a už 1920 × 1080.");
     expect(tidyParagraph("verze 1.2.3 a 0x10")).toBe("verze 1.2.3 a 0x10");
+    expect(tidyParagraph("Od 1.2.2007 do 5.11.2008.")).toBe("Od 1. 2. 2007 do 5. 11. 2008.");
+    // A date with leading zeros is the form of official letters. It never gets spaces: "01. 02. 2007" is wrong.
+    expect(tidyParagraph("Splatnost 01.02.2007 a 09.11.2026.")).toBe("Splatnost 01.02.2007 a 09.11.2026.");
+  });
+
+  it("puts a comma and a colon back to the word before them", () => {
+    expect(tidyParagraph("Šli jsme ven ,ale pršelo .")).toBe("Šli jsme ven, ale pršelo.");
+    expect(tidyParagraph("A našli jsme jich hodně ,opravdu hodně !")).toBe("A našli jsme jich hodně, opravdu hodně!");
+    expect(tidyParagraph("Vzali jsme si : mapu a kompas.")).toBe("Vzali jsme si: mapu a kompas.");
+    // A ratio, a time, a score and a smiley keep their colon where it is.
+    expect(tidyParagraph("Poměr 5 : 3, čas 18:30, výsledek 2:0 a úsměv :) nebo :-)")).toBe("Poměr 5 : 3, čas 18:30, výsledek 2:0 a úsměv :) nebo :-)");
+  });
+
+  it("writes every kind of typed quotation mark the Czech way", () => {
+    expect(tidyParagraph("Řekl ,,ahoj'' a šel.")).toBe("Řekl „ahoj“ a šel.");
+    expect(tidyParagraph("Řekl ,,ahoj“ a šel.")).toBe("Řekl „ahoj“ a šel.");
+    expect(tidyParagraph("„Ahoj,” řekl Petr.")).toBe("„Ahoj,“ řekl Petr.");
+    // A straight mark after a digit is inches or seconds, unless it closes a quotation.
+    expect(tidyParagraph('Úhlopříčka 5" a 30" monitor.')).toBe('Úhlopříčka 5" a 30" monitor.');
+    expect(tidyParagraph('Řekl: "Měří 180" a odešel.')).toBe("Řekl: „Měří 180“ a odešel.");
+    expect(tidyParagraph("Mezery uvnitř: „ ahoj “ a ( v závorce ) i [ tady ].")).toBe("Mezery uvnitř: „ahoj“ a (v závorce) i [tady].");
+    // A smiley keeps its mouth away from the next word.
+    expect(tidyParagraph("To je škoda :-( ale nevadí :( vůbec.")).toBe("To je škoda :-( ale nevadí :( vůbec.");
+  });
+
+  it("gives a quotation inside a quotation the single marks", () => {
+    expect(tidyParagraph('"To je "krásné" místo."')).toBe("„To je \u201akrásné\u2018 místo.“");
+    expect(tidyParagraph("„To je „krásné“ místo.“")).toBe("„To je \u201akrásné\u2018 místo.“");
+    expect(tidyParagraph("\"Řekl mi 'pojď sem' a šel,\" dodala.")).toBe("„Řekl mi \u201apojď sem\u2018 a šel,“ dodala.");
+    expect(tidyParagraph("„To je \u201akrásné\u2018 místo.“")).toBe("„To je \u201akrásné\u2018 místo.“");
+    // Without a closing mark nothing says which pair is the inner one. An apostrophe is no quotation mark.
+    expect(tidyParagraph("„Ahoj, řekl. „Jak se máš?“")).toBe("„Ahoj, řekl. „Jak se máš?“");
+    expect(tidyParagraph("\"To je rock'n'roll,\" řekl.")).toBe("„To je rock’n’roll,“ řekl.");
+    // Single marks outside a quotation stay as typed.
+    expect(tidyParagraph("Dodala: 'no teda'.")).toBe("Dodala: 'no teda'.");
+  });
+
+  it("writes hyphens, dashes and the minus sign", () => {
+    expect(tidyParagraph("česko\u2010německý a není\u2011li")).toBe("česko-německý a není-li");
+    expect(tidyParagraph("slovo—slovo a Praha–Brno")).toBe("slovo – slovo a Praha–Brno");
+    expect(tidyParagraph("Ráno bylo -5 °C, v poledne -2,5° a večer (-10 °C).")).toBe("Ráno bylo \u22125 °C, v poledne \u22122,5° a večer (\u221210 °C).");
+    // A hyphen before a number that is no temperature stays, and so does a plus.
+    expect(tidyParagraph("Sleva -5 Kč, tel. 123-456 a +5 °C.")).toBe("Sleva -5 Kč, tel. 123-456 a +5 °C.");
+    expect(tidyParagraph("a — - b")).toBe("a – – b");
+  });
+
+  it("hangs an ellipsis on the word before it", () => {
+    expect(tidyParagraph("A mezera před … výpustkou a na konci …")).toBe("A mezera před… výpustkou a na konci…");
+    expect(tidyParagraph("Kdybych mohl…bych to udělal.")).toBe("Kdybych mohl… bych to udělal.");
+    // After a comma, in brackets and at the start of a sentence it stands as it was.
+    expect(tidyParagraph("Jedna, dva, …, deset (…) a …pak odešel.")).toBe("Jedna, dva, …, deset (…) a …pak odešel.");
+  });
+
+  it("spaces a fixed list of abbreviations and units and nothing else", () => {
+    expect(tidyParagraph("Firma Horal s.r.o. a Pekárna a.s., dále v.o.s., k.s., roku 300 př.n.l. a 50 n.l., t.č. mimo, m.j. taky.")).toBe(
+      "Firma Horal s. r. o. a Pekárna a. s., dále v. o. s., k. s., roku 300 př. n. l. a 50 n. l., t. č. mimo, m. j. taky.",
+    );
+    expect(tidyParagraph("HORAL S.R.O.")).toBe("HORAL S. R. O.");
+    expect(tidyParagraph("Trasa 5km, batoh 12kg, 30cm sněhu, 5mm, 250ml a 100Kč.")).toBe("Trasa 5 km, batoh 12 kg, 30 cm sněhu, 5 mm, 250 ml a 100 Kč.");
+    // Titles, addresses, versions, times and decimals keep their full stops. So do units that are not on the list.
+    const kept = "Jan Novák, Ph.D., web www.a.s.example.com, jan@a.s.example.com, verze 2.5.3, v 18.30, 1,5 l, 3,14 a 5m, 2h, 100,-Kč, 4K.";
+    expect(tidyParagraph(kept)).toBe(kept);
+    // The space before a per cent sign is the writer's: "50%" is an adjective, "50 %" a share.
+    expect(tidyParagraph("Sleva 50% a 50 % lidí.")).toBe("Sleva 50% a 50 % lidí.");
+  });
+
+  it("changes nothing when it runs a second time", () => {
+    const dirty = [
+      "Šli jsme ven ,ale pršelo . Tak jsme se vrátili ! A co teď ?  Nic  .",
+      'Babička řekla: "To je ale úroda..." a dodala: \'no teda\'.',
+      "Rok 1990–2000, cesta Praha–Brno, slovo česko-německý, bude-li čas, pomlčka — dlouhá a dvojitá -- taky, a 5 - 3 = 2.",
+      "Tři tečky… i tři tečky... a ještě čtyři .... a mezera před … výpustkou.",
+      "Apostrof v rock'n'roll a don't, palce 5\" a stopy 6', uvozovky ,,dole'' a »francouzské«.",
+      "Datum 13.12.2026, čas 18.30, cena 100,-Kč a 20% sleva, 5km, tel.: +420 123 456 789.",
+      '"To je "krásné" místo," řekl ( tiše ) a dodal : „ ano “ s.r.o. -5 °C 1920x1080 mohl…bych',
+    ];
+    for (const text of dirty) {
+      const once = tidyParagraph(text);
+      expect(once, text).not.toBe(text);
+      expect(tidyParagraph(once), text).toBe(once);
+    }
   });
 
   it("drops characters that take no room", () => {
-    expect(plainSpaces("a​b c d﻿")).toBe("ab c d");
-    expect(tidyParagraph("slo­vo​ a druhé")).toBe("slovo a druhé");
+    expect(plainSpaces("a\u200bb\u00a0c\u2009d\ufeff")).toBe("ab c d");
+    expect(tidyParagraph("slo\u00advo\u200b a\u00a0druhé")).toBe("slovo a druhé");
     // The joiner inside an emoji stays.
-    expect(plainSpaces("👨‍👩‍👧")).toBe("👨‍👩‍👧");
+    expect(plainSpaces("👨\u200d👩\u200d👧")).toBe("👨\u200d👩\u200d👧");
   });
 
   it("keeps the editor's own marks", () => {
@@ -166,15 +249,50 @@ describe("reading pasted lines", () => {
     expect(classifyLine("Snímek č. 4 –")).toEqual({ kind: "break", text: "" });
     expect(classifyLine("## Druhá část")).toEqual({ kind: "heading", text: "Druhá část" });
     expect(classifyLine("# **Tučný nadpis**")).toEqual({ kind: "heading", text: "Tučný nadpis" });
-    expect(classifyLine("- první bod")).toEqual({ kind: "item", text: "– první bod" });
+    // Every bullet is written the same way and every list number with a full stop.
+    expect(classifyLine("- první bod")).toEqual({ kind: "item", text: "• první bod" });
     expect(classifyLine("* druhý bod")).toEqual({ kind: "item", text: "• druhý bod" });
-    expect(classifyLine("- [x] hotovo")).toEqual({ kind: "item", text: "– hotovo" });
-    expect(classifyLine("2) třetí bod")).toEqual({ kind: "item", text: "2) třetí bod" });
+    expect(classifyLine("• druhý bod")).toEqual({ kind: "item", text: "• druhý bod" });
+    expect(classifyLine("- [x] hotovo")).toEqual({ kind: "item", text: "• hotovo" });
+    expect(classifyLine("2) třetí bod")).toEqual({ kind: "item", text: "2. třetí bod" });
+    expect(classifyLine("2. třetí bod")).toEqual({ kind: "item", text: "2. třetí bod" });
     expect(classifyLine("> citovaný řádek")).toEqual({ kind: "text", text: "citovaný řádek" });
+    expect(classifyLine("> > - bod v citaci")).toEqual({ kind: "item", text: "• bod v citaci" });
     expect(classifyLine("```ts")).toEqual({ kind: "skip" });
     expect(classifyLine("Obyčejná věta.")).toEqual({ kind: "text", text: "Obyčejná věta." });
     // A slide of the story that only starts with the word is text.
     expect(classifyLine("Slide show začala v osm.")).toEqual({ kind: "text", text: "Slide show začala v osm." });
+  });
+
+  it("reads the rules a writer draws between parts", () => {
+    for (const rule of ["• • •", "· · ·", "•••", "—", "———", "3/7", "1 / 5"]) expect(classifyLine(rule), rule).toEqual({ kind: "break", text: "" });
+    // Three dots are a pause, a fraction over one is no page counter, and a dash with text opens speech.
+    for (const text of ["...", "…", "24/7", "–", "-", "•"]) expect(classifyLine(text), text).toEqual({ kind: "text", text });
+  });
+
+  it("keeps a sentence that only starts like a slide label, a list number or a bullet", () => {
+    const sentences = [
+      "Snímek 5 byl rozmazaný a šestý taky.",
+      "Slide 10 ukazuje graf prodejů.",
+      "13. 12. 2026 jsme odjeli na hory.",
+      "5. května jsme se vrátili.",
+      "1. 1. začíná nový rok.",
+      "– Ahoj, řekl Petr.",
+      "— Ahoj, řekl Petr.",
+      "- 5 °C bylo ráno na horách.",
+      "- 12,5° ukazoval teploměr.",
+    ];
+    for (const sentence of sentences) expect(classifyLine(sentence), sentence).toEqual({ kind: "text", text: sentence });
+    // A list number before a word that only starts like a month, and a weight after a hyphen, are list items.
+    expect(classifyLine("5. květnatá louka")).toEqual({ kind: "item", text: "5. květnatá louka" });
+    expect(classifyLine("- 500 g hladké mouky")).toEqual({ kind: "item", text: "• 500 g hladké mouky" });
+    expect(classifyLine("Snímek 5: Rozmazaný")).toEqual({ kind: "break", text: "Rozmazaný" });
+  });
+
+  it("turns the rows of a table into lines and drops the rule under its head", () => {
+    expect(classifyLine("| Surovina | Množství |")).toEqual({ kind: "item", text: "Surovina – Množství" });
+    expect(classifyLine("| mouka | 500 g | hladká |")).toEqual({ kind: "item", text: "mouka – 500 g – hladká" });
+    for (const rule of ["| --- | --- |", "|:--|--:|", "|---|"]) expect(classifyLine(rule), rule).toEqual({ kind: "skip" });
   });
 
   it("reads a bold line as a heading and thread numbers as parts", () => {
@@ -192,10 +310,63 @@ describe("reading pasted lines", () => {
     expect(leadingTitle(`Noční vlak\n\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
     expect(leadingTitle(`# Noční vlak\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
     expect(leadingTitle(`**Noční vlak**\n\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
-    // A first sentence, a first line without a blank line after it, and a short text have no title.
+    // A first sentence, a list item and a short text have no title.
     expect(leadingTitle(`Vlak zastavil.\n\n${body}`)).toBeNull();
-    expect(leadingTitle(`Noční vlak\n${body}`)).toBeNull();
     expect(leadingTitle("Noční vlak\n\nKrátce.")).toBeNull();
     expect(leadingTitle(`- první bod\n\n${body}`)).toBeNull();
+    // Capitals, a question, a line break of Windows and a byte order mark are fine.
+    expect(leadingTitle(`NOČNÍ VLAK\n\n${body}`)).toEqual({ title: "NOČNÍ VLAK", rest: body });
+    expect(leadingTitle(`Kam jede noční vlak?\n\n${body}`)).toEqual({ title: "Kam jede noční vlak?", rest: body });
+    expect(leadingTitle(`\ufeffNoční vlak\r\n\r\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+  });
+
+  it("finds a title that has no blank line after it", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    expect(leadingTitle(`Noční vlak\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    // On top of a wrapped page the title is the short line above the first full one.
+    const page = "Noc na horské chatě\nPřijeli jsme pozdě večer a v oknech se už nesvítilo. Klíč ležel pod\nrohožkou, jak bylo domluveno, a v kamnech byla připravená tříska.";
+    expect(leadingTitle(page)).toEqual({ title: "Noc na horské chatě", rest: page.slice(page.indexOf("\n") + 1) });
+    // The next line has to be twice as long, and the first one short and no question or call.
+    expect(leadingTitle("Nad řekou se zvedá pára\na v rákosí spí vítr\nlabutě plují k jezu\nkde se voda láme a pěna stoupá vzhůru k nebi nad jezem")).toBeNull();
+    expect(leadingTitle(`Tohle je první řádek, který je na titulek moc dlouhý\n${body} ${body}`)).toBeNull();
+    expect(leadingTitle(`Kam jede noční vlak?\n${body}`)).toBeNull();
+    expect(leadingTitle(`Petr: Ahoj\nJana: Ahoj, kdy zítra vyrážíme na ten výlet k přehradě, o kterém jsme mluvili minulý týden?`)).toBeNull();
+  });
+
+  it("takes a line of spacer characters for a blank line", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    expect(leadingTitle(`Noční vlak\n\u2800\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    expect(leadingTitle(`Noční vlak\n\u200b\u3164\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+  });
+
+  it("returns a second short line as the subtitle", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    expect(leadingTitle(`Noční vlak\nPříběh jedné cesty\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
+    expect(leadingTitle(`# Noční vlak\n## Příběh jedné cesty\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
+    // Two lines of a poem or of a chat are no title and subtitle.
+    expect(leadingTitle("Nad řekou se zvedá pára\na v rákosí spí vítr\n\nlabutě plují k jezu\nkde se voda láme\n\nNa břehu stojí vrba s větvemi až k hladině")).toBeNull();
+    expect(leadingTitle(`Petr: Ahoj\nJana: Čau\n\n${body}`)).toBeNull();
+  });
+
+  it("gives the cover plain text in Czech typography", () => {
+    const body = "První věta příběhu, která je dost dlouhá. Druhá věta příběhu, která je také dost dlouhá a něco říká.";
+    // Marks that would format the title go, a star that is text stays.
+    expect(leadingTitle(`# Noční *vlak* do **hor**\n\n${body}`)?.title).toBe("Noční vlak do hor");
+    expect(leadingTitle(`Proč 5 * 3 není 3x víc\n\n${body}`)?.title).toBe("Proč 5 * 3 není 3× víc");
+    expect(leadingTitle(`# Vlak "Jizera" - noční spoj\n\n${body}`)?.title).toBe("Vlak „Jizera“ – noční spoj");
+    expect(leadingTitle(`Noční vlak\n_Příběh jedné cesty_\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
+    // A line without a letter or a digit names nothing, heading or not.
+    for (const marks of ["# !!!", "?", "?!", "→ → →", "(…)"]) expect(leadingTitle(`${marks}\n\n${body}`), marks).toBeNull();
+    expect(leadingTitle(`2024\n\n${body}`)?.title).toBe("2024");
+  });
+
+  it("leaves speech and a run of opening lines in the story", () => {
+    const body = "Stál jsem na nástupišti a čekal na vlak, který měl zpoždění. Lidé kolem mě se dívali na hodiny a nikdo nic neříkal.";
+    // The first of several one-line paragraphs is an opening line, not a title.
+    expect(leadingTitle(`Nikdy jsem nevěřil na náhody\n\nAž do toho dne\n\n${body}\n\nA pak přišla ona`)).toBeNull();
+    for (const speech of ["„Jdeš už?“", '"Jdeš už?"', "– Jdeš už", "— Jdeš už", "- Jdeš už", "'Jdeš už'"]) expect(leadingTitle(`${speech}\n\n${body}`), speech).toBeNull();
+    // A heading is a title whatever follows it.
+    expect(leadingTitle(`# Noční vlak\n\nAž do toho dne\n\n${body}`)).toEqual({ title: "Noční vlak", rest: `Až do toho dne\n\n${body}` });
+    expect(leadingTitle(`Ahoj Jano,\n\n${body}`)).toBeNull();
   });
 });
