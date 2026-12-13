@@ -254,7 +254,8 @@ function decideBond(word: string, next: string, options: BondOptions): Bond {
     }
     if (/[.,:]$/u.test(first)) return "free";
     // v roce 2019 s kamarády: a bare "s" after a whole number is the preposition far more often than seconds.
-    // A decimal (9,58 s) and a closed clause (12 s.) are seconds.
+    // A decimal (9,58 s) and a closed clause (12 s.) are seconds. So is a bare s that ends the paragraph, which
+    // the typesetter ties itself: only it knows where the paragraph ends.
     const preposition = nextBare === "s" && !/,\d/u.test(first);
     // 100 Kč, 5 km; a footnote star after the unit does not hide it, nor does what the price is for (299 Kč/měsíc).
     if (!preposition && (UNITS.has(nextNoStop.replace(/\*+$/u, "")) || UNITS.has(nextCore.replace(/\*+$/u, "")) || UNITS.has(nextCore.split("/")[0]))) return "tie";

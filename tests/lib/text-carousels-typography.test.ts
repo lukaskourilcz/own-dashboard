@@ -148,6 +148,33 @@ describe("Czech typesetting of a whole story", () => {
     expect(stats.orphans).toBeLessThanOrEqual(6);
   });
 
+  it("keeps the s of seconds with its number at the end of a paragraph", () => {
+    // Read as the preposition, a bare "s" that ends a paragraph could be left alone on the last line.
+    const sentences = [
+      "Poslední úsek do sedla jsme běželi a stovku pod vrcholem jsme zvládli za 12 s",
+      "Lanovka nás vyvezla nahoru rychleji, než jsme čekali, a dveře se zavřely za 9 s",
+      "Voda v kotlíku se na vařiči začala vařit už po 30 s",
+    ];
+    const lastLine = (text: string, size: number, align: Align = "justify") => setBody(text, size, metricsMeasureFor, { ...DEFAULT_TEXT_STYLE, align }).paragraphs[0].at(-1)?.words.map((word) => word.text) ?? [];
+    expect(lastLine(sentences[0], 28)).not.toEqual(["s"]);
+    // The three sentences behind five openings at every size from 22 to 44, justified and flush left: 690 settings,
+    // 8 of which left the s alone.
+    const parted: string[] = [];
+    for (const sentence of sentences) {
+      for (const opening of OPENINGS) {
+        for (let size = 22; size <= 44; size += 1) {
+          for (const align of ["justify", "left"] as Align[]) {
+            if (lastLine(opening + sentence, size, align)[0] === "s") parted.push(`${sentence.slice(-6)} @${size} ${align}`);
+          }
+        }
+      }
+    }
+    expect(parted).toEqual([]);
+    // Only the end of the paragraph says seconds. Inside it the s is still the preposition and may start a line.
+    const inside = setBody("Vyšli jsme brzy. Poprvé jsme tu trasu šli na podzim v roce 2019 s kamarády z vysoké školy a tehdy pršelo celý den.", 31, metricsMeasureFor, DEFAULT_TEXT_STYLE).paragraphs[0];
+    expect(inside[1].words[0].text).toBe("s");
+  });
+
   it("lets a line end after the letter of plán A", () => {
     // Tied like the conjunction, the A could only start a line and took "selhal" with it.
     const sentences = [
@@ -452,6 +479,16 @@ describe("titles and pull quotes set in capitals", () => {
     expect(stats.needless).toBe(0);
     expect(stats.parted).toBeLessThanOrEqual(50);
     expect(stats.warnings).toBeLessThanOrEqual(32);
+  });
+
+  it("keeps the s of seconds with its number at the end of a title", () => {
+    // Only the last word is read so: inside the title the s after a whole number is still the preposition.
+    expect(tieWords("Stovka za 12 s")).toEqual(["Stovka", "za", "12\u00a0s"]);
+    expect(tieWords("Na hřeben 2019 s dětmi")).toEqual(["Na", "hřeben", "2019", "s\u00a0dětmi"]);
+    // At a size set by hand the s stood alone on a third line: DVA KILOMETRY / SJEZDU POD 59 / S.
+    const title = coverTitle("Dva kilometry sjezdu pod 59 s", { titleSize: 112 });
+    expect(title.lines).toEqual(["DVA KILOMETRY", "SJEZDU", "POD 59 S"]);
+    expect(title.warnings).toEqual([]);
   });
 
   it("gives up breaking by sense before it takes a third line and warns", () => {

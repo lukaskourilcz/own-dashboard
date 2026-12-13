@@ -158,6 +158,11 @@ function runPieces(word: Run[], parts: string[]): Run[][] {
   });
 }
 
+/** A bare "s" that ends a paragraph cannot be the preposition: it is seconds and stays with the number before it. */
+function endsInSeconds(words: string[], index: number): boolean {
+  return index === words.length - 1 && words[index] === "s" && /^\d/u.test(words[index - 1] ?? "");
+}
+
 function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: number, uppercase: boolean): { tokens: Token[]; tooWide: string[] } {
   // Bonds are read from the words as typed: units and names are told by their capitals.
   const typed = runWords(parseInline(paragraph));
@@ -167,7 +172,7 @@ function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: 
   typed.forEach((source, index) => {
     const word = uppercase ? source.map((run) => ({ text: run.text.toLocaleUpperCase("cs"), style: run.style })) : source;
     const bond = index > 0 ? bondAfter(plain[index - 1], plain[index], { previous: plain[index - 2] }) : "free";
-    const glue = bond === "tie" ? "tie" : "space";
+    const glue = bond === "tie" || endsInSeconds(plain, index) ? "tie" : "space";
     const penalty = bond === "strong" ? STRONG_BOND_COST : bond === "weak" ? WEAK_BOND_COST : 0;
     const text = runText(word);
     const whole = measureRuns(word);
@@ -334,7 +339,10 @@ export function typeset(paragraphs: string[], measure: Measure, width: number, o
  */
 export function tieWords(paragraph: string, measure?: Measure, width = Number.POSITIVE_INFINITY): string[] {
   const words = paragraph.split(" ").filter(Boolean);
-  const bonds = words.map((word, index) => (index > 0 ? bondAfter(words[index - 1], word, { previous: words[index - 2], display: measure !== undefined }) : "free"));
+  const bonds = words.map((word, index) => {
+    if (index === 0) return "free";
+    return endsInSeconds(words, index) ? "tie" : bondAfter(words[index - 1], word, { previous: words[index - 2], display: measure !== undefined });
+  });
   const groups: string[] = [];
   words.forEach((word, index) => {
     const last = groups.length - 1;
