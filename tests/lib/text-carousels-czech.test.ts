@@ -79,9 +79,17 @@ describe("Czech bonds between words", () => {
     expect(bondAfter("mil.", "Kč/rok", { previous: "1,2" })).toBe("tie");
     expect(bondAfter("299", "Kč/měsíc")).toBe("tie");
     expect(bondAfter("7", "l/100")).toBe("tie");
+    // A range written with groups of thousands: 1 500–2 000 Kč, 8–10 000 lidí, 250 000–300 000 Kč.
+    expect(bondAfter("1", "500–2")).toBe("tie");
+    expect(bondAfter("500–2", "000", { previous: "1" })).toBe("tie");
+    expect(bondAfter("500-2", "000", { previous: "1" })).toBe("tie");
+    expect(bondAfter("8–10", "000")).toBe("tie");
+    expect(bondAfter("000–300", "000", { previous: "250" })).toBe("tie");
+    expect(bondAfter("1,5–2", "000")).toBe("tie");
     // A range counts like one number: it holds what it counts, and holds it less when it ends in a year.
     expect(bondAfter("2–3", "hodiny")).toBe("strong");
     expect(bondAfter("1990–2000", "tudy")).toBe("weak");
+    expect(bondAfter("1990–2000", "lidí")).toBe("weak");
     // After mil. a one-letter sign is more often the next word: 2 mil. A pak, 2 mil. s tím.
     expect(bondAfter("mil.", "A")).toBe("free");
     expect(bondAfter("mil.", "s")).toBe("free");

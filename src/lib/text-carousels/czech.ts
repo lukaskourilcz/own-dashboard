@@ -116,7 +116,8 @@ const MONTHS = new Set(["ledna", "února", "března", "dubna", "května", "červ
 
 /** A number, a range of two (5–10, 5-10) or a sum written with a dash for the hellers (100,-). */
 const NUMBER = /^[+−±-]?\d[\d.,:/×]*(?:[–-]\d[\d.,:/×]*)?(?:,[–-])?$/u;
-const DIGIT_GROUP_START = /^[+−-]?\d{1,4}$/u;
+/** The first group of a number written in groups. The first number of a range may stand before it: 1 500–2 000. */
+const DIGIT_GROUP_START = /^(?:[+−-]?|[\d.,]*\d[–-])\d{1,4}$/u;
 const DIGIT_GROUP_NEXT = /^\d{2,3}(?:\D|$)/u;
 const ORDINAL = /^\d{1,4}\.$/u;
 const DAY_OR_MONTH = /^\d{1,2}\.$/u;

@@ -20,6 +20,7 @@ const WHOLE = [
   "13. 12.", "100 Kč", "20 %", "80 Kč", "5 km", "12 min", "č. 7", "J. Novák", "MUDr. Eva", "s. r. o.", "tj. stejná", "např. bundu", "−5 °C",
   "1 020 m n. m.", "1 500 Kč", "30. 11.", "2 350,50 Kč", "§ 5", "odst. 2", "tel. 123 456 789", "12,5 km", "640 m", "s. 15", "1 : 50 000", "3 × 200 Kč", "p. Dvořák",
   "5–10 km", "100–150 Kč", "2 mil. Kč", "299 Kč/měsíc", "100,- Kč", "20–30 %", "3 tis. EUR", "1,2 mil. Kč/rok", "4 mil. Kč",
+  "1 500–2 000 Kč", "8–10 000", "250 000–300 000 Kč",
 ];
 
 /** Sentences with a range, a sum in millions, a price per unit and a sum written with a dash, behind several openings. */
@@ -34,6 +35,10 @@ const SUMS = [
   "Nový most přes řeku pod nádražím postavili podle starosty za 3 tis. EUR.",
   "Provoz horské chaty stojí obec každý rok kolem 1,2 mil. Kč/rok a hosté platí jen část.",
   "Hospodský jen pokrčil rameny: „Ta nová lanovka nás stála 4 mil. Kč.“ A pak se dlouho díval z okna.",
+  // A range written with groups of thousands.
+  "Nocleh na chatě vyjde podle sezony na 1 500–2 000 Kč za osobu a noc.",
+  "Na letní slavnost pod hradem přijde každý rok kolem 8–10 000 lidí z celého kraje.",
+  "Oprava lávky přes potok má podle obce stát 250 000–300 000 Kč a potrvá do zimy.",
 ];
 const OPENINGS = ["", "Bylo ticho. ", "Vyšli jsme brzy. ", "Ráno bylo chladno. ", "Nikdo nic neříkal. "];
 
