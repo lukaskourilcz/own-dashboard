@@ -7,7 +7,8 @@ import { SLIDE_BREAK } from "./normalize";
 /**
  * Splits a story into slide bodies. Breaks fall between sentences and, where possible, at a paragraph end; a
  * sentence taller than a slide is cut into even pieces at a clause end. The choice is made for the whole story at
- * once, so slides are filled evenly and the last one is not left with a single line.
+ * once, in two passes: the first finds how many slides the story needs, the second spreads the text evenly over
+ * that many, so the last slide is not left with the remainder.
  */
 
 /** Abbreviations whose full stop does not end a sentence, whatever follows. */
@@ -132,6 +133,8 @@ export type Pagination = { bodies: string[]; size: number; truncated: boolean };
  */
 const PARAGRAPH_BREAK_COST = 4;
 const QUOTE_BREAK_COST = 8;
+/** One line of a cut paragraph alone at the bottom or the top of a slide. */
+const LONE_LINE_COST = 6;
 
 type Options = {
   size: number;
@@ -349,9 +352,59 @@ function paginateGroup(paragraphs: string[], setting: Setting): string[] {
       }
     }
   }
-  const bodies: string[] = [];
-  for (let end = n; end > 0; end = from[end]) bodies.unshift(bodyOf(units.slice(from[end], end), units[end]));
-  return bodies;
+  const ends: number[] = [];
+  for (let end = n; end > 0; end = from[end]) ends.unshift(end);
+  const even = ends.length > 1 ? evenEnds(units, ends.length, measured, height) : null;
+  return (even ?? ends).map((end, index, all) => bodyOf(units.slice(all[index - 1] ?? 0, end), units[end]));
+}
+
+/**
+ * The second pass: the same search held to exactly `count` slides, where a slide costs the square of how far its
+ * height is from an even share of the text. The first pass fills every slide as far as it goes and leaves the
+ * remainder on the last one; this pass spreads the same text over the same number of slides. Breaks inside a
+ * paragraph and inside speech cost what they cost in the first pass, and a cut paragraph should not leave one line
+ * alone at the bottom of a slide or carry one line alone to the top of the next. Returns where each slide ends.
+ */
+function evenEnds(units: Unit[], count: number, measured: (start: number, end: number) => Measured, height: number): number[] | null {
+  const n = units.length;
+  const share = measured(0, n).height / count;
+  // Where the paragraph of each unit starts and ends.
+  const paragraphStart: number[] = [];
+  units.forEach((unit, index) => paragraphStart.push(unit.startsParagraph || index === 0 ? index : paragraphStart[index - 1]));
+  const paragraphEnd = new Array<number>(n).fill(n);
+  for (let index = n - 2; index >= 0; index -= 1) paragraphEnd[index] = units[index + 1].startsParagraph ? index + 1 : paragraphEnd[index + 1];
+  let costs = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
+  costs[0] = 0;
+  const steps: number[][] = [];
+  for (let slide = 1; slide <= count; slide += 1) {
+    const next = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
+    const from = new Array<number>(n + 1).fill(-1);
+    for (let start = slide - 1; start < n; start += 1) {
+      if (!Number.isFinite(costs[start])) continue;
+      for (let end = start + 1; end <= n; end += 1) {
+        const { height: used, top, bottom } = measured(start, end);
+        if (used > height && end - start > 1) break;
+        // Only the last slide may end the text, and it must.
+        if ((slide === count) !== (end === n)) continue;
+        let cost = 100 * ((used - share) / height) ** 2;
+        if (end < n) {
+          cost += (units[end].startsParagraph ? 0 : PARAGRAPH_BREAK_COST) + (units[end].quoted ? QUOTE_BREAK_COST : 0);
+          if (!units[end].startsParagraph && paragraphStart[end - 1] >= start && bottom === 1) cost += LONE_LINE_COST;
+        }
+        if (start > 0 && !units[start].startsParagraph && paragraphEnd[start] <= end && top === 1) cost += LONE_LINE_COST;
+        if (costs[start] + cost < next[end]) {
+          next[end] = costs[start] + cost;
+          from[end] = start;
+        }
+      }
+    }
+    steps.push(from);
+    costs = next;
+  }
+  if (!Number.isFinite(costs[n])) return null;
+  const ends: number[] = [];
+  for (let slide = count, end = n; slide >= 1; end = steps[slide - 1][end], slide -= 1) ends.unshift(end);
+  return ends;
 }
 
 /**

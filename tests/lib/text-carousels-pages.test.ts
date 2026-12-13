@@ -244,6 +244,77 @@ describe("a sentence taller than a slide", () => {
   });
 });
 
+describe("even slides", () => {
+  const fillsOf = (deck: Deck) => textSlides(deck).map((slide) => heightOfBody(slide.body, deck.bodySize) / splitHeight(FORMAT_HEIGHTS[deck.format]));
+
+  it("spreads the text over the slides instead of leaving the remainder on the last one", () => {
+    // The story and the bakery paragraph cut after 6 to 67 sentences, in three formats: 186 decks, 169 of them with
+    // more than one slide. Filling every slide to the brim left the last one under half full in 73 decks; its mean
+    // fill was 0.60 and the gap between the fullest and the emptiest slide of a deck 0.36 of the limit.
+    const units = `${STORY}\n\n${BAKERY}`.split("\n\n").flatMap((paragraph) => paragraph.split(/(?<=[.!?“]) (?=[\p{Lu}„])/u).map((text, index) => ({ text, starts: index === 0 })));
+    const stats = { decks: 0, multi: 0, slides: 0, lastUnderHalf: 0, tooTall: 0, quoteCuts: 0, lastFill: 0, spread: 0 };
+    for (const format of FORMATS) {
+      for (let count = 6; count <= units.length; count += 1) {
+        const text = units.slice(0, count).reduce((out, unit, index) => (index === 0 ? unit.text : `${out}${unit.starts ? "\n\n" : " "}${unit.text}`), "");
+        const { deck } = createDeck({ text, title: "Zkouška", subtitle: "", format }, measureFor);
+        const fills = fillsOf(deck);
+        stats.decks += 1;
+        stats.slides += fills.length;
+        stats.tooTall += fills.filter((fill) => fill > 1).length;
+        if (fills.length < 2) continue;
+        stats.multi += 1;
+        stats.quoteCuts += quoteCuts(textSlides(deck));
+        stats.lastFill += fills[fills.length - 1];
+        stats.spread += Math.max(...fills) - Math.min(...fills);
+        if (fills[fills.length - 1] < 0.5) stats.lastUnderHalf += 1;
+      }
+    }
+    // The slide count is the one the first pass found: evening the slides out adds none.
+    expect(stats).toMatchObject({ decks: 186, multi: 169, slides: 856, tooTall: 0, quoteCuts: 0 });
+    // Measured: 1 deck (two slides sharing 1.03 slides of text), mean last fill 0.84, mean gap 0.14.
+    expect(stats.lastUnderHalf).toBeLessThanOrEqual(3);
+    expect(stats.lastFill / stats.multi).toBeGreaterThan(0.8);
+    expect(stats.spread / stats.multi).toBeLessThan(0.18);
+  });
+
+  it("evens out the story in every format", () => {
+    // 4:5 before: 636, 636, 585, 636 and 256 px of text on the five slides.
+    for (const format of FORMATS) {
+      const fills = fillsOf(createDeck({ text: STORY, title: "Zkouška", subtitle: "", format }, measureFor).deck);
+      expect(fills[fills.length - 1]).toBeGreaterThan(0.55);
+      expect(Math.max(...fills)).toBeLessThanOrEqual(1);
+    }
+    const heights = textSlides(createDeck({ text: STORY, title: "Zkouška", subtitle: "" }, measureFor).deck).map((slide) => Math.round(heightOfBody(slide.body, 36)));
+    expect(heights).toHaveLength(5);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(60);
+  });
+
+  it("still starts a slide at a forced break and evens out each part on its own", () => {
+    const first = BAKERY_SENTENCES.slice(0, 3).join(" ");
+    const { bodies } = paginateStory(normalizeStoryText(`${first}\n---\n${BAKERY}`), { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS["4:5"]) });
+    expect(bodies[0]).toBe(first);
+    expect(bodies[1].startsWith(BAKERY_SENTENCES[0])).toBe(true);
+    expect(bodies.slice(1).join(" ")).toBe(BAKERY);
+    const rest = bodies.slice(1).map((body) => heightOfBody(body, 36));
+    expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(110);
+  });
+
+  it("does not carry one line of a cut paragraph to the top of the next slide", () => {
+    let alone = 0;
+    for (let count = 20; count <= 41; count += 3) {
+      const text = storyOf(count);
+      const paragraphs = normalizeStoryText(text);
+      const slides = textSlides(createDeck({ text, title: "Zkouška", subtitle: "" }, measureFor).deck);
+      slides.slice(1).forEach((slide) => {
+        const [top] = slide.body.split("\n");
+        const continues = !paragraphs.some((paragraph) => paragraph.startsWith(top));
+        if (continues && setBody(top, 36, measureFor).lines === 1 && slide.body.includes("\n")) alone += 1;
+      });
+    }
+    expect(alone).toBe(0);
+  });
+});
+
 describe("speed", () => {
   // Eight copies of the story and the bakery paragraph in turn: 20,000 characters in 32 paragraphs.
   const LONGEST = Array.from({ length: 8 }, (_, index) => (index % 2 ? BAKERY : STORY)).join("\n\n").slice(0, 20_000);
