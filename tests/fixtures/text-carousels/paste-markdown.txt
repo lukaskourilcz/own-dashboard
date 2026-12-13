@@ -1,0 +1,34 @@
+# Jak upéct chleba doma
+
+## Co budete potřebovat
+
+- 500 g hladké mouky
+- 10 g soli
+- 350 ml vlažné vody
+- lžíci kvásku
+
+## Postup
+
+1. Smíchejte mouku se solí a přidejte vodu s kváskem.
+2. Těsto nechte **dvanáct hodin** kynout pod utěrkou.
+3. Troubu rozpalte na 240 °C a pečte *čtyřicet minut*.
+
+> Dobrý chléb potřebuje hlavně čas a trpělivost.
+
+Více najdete v [našem návodu](https://example.com/navod) nebo na https://example.com/chleba. Kůrka má být `křupavá` a střída vláčná.
+
+***
+
+Poznámka: mouku můžete nahradit _celozrnnou_, ale přidejte trochu vody navíc.
+
+* první odrážka s hvězdičkou
+* druhá odrážka s hvězdičkou
+
+- [ ] koupit mouku
+- [x] nakrmit kvásek
+
+| Surovina | Množství |
+| --- | --- |
+| mouka | 500 g |
+
+Text s ~~přeškrtnutím~~, se ==zvýrazněním== a s <b>HTML značkou</b> a entitou&nbsp;mezery.
