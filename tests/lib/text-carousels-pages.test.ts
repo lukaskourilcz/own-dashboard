@@ -106,5 +106,76 @@ describe("planning the text that is drawn", () => {
   });
 });
 
-// Keeps the fixture in use until the tests of the split itself arrive.
-void STORY;
+/** Slides (all but the last) whose final paragraph opens a Czech quote and does not close it. */
+function quoteCuts(slides: TextSlide[]): number {
+  const count = (text: string, mark: string) => text.split(mark).length - 1;
+  return slides.slice(0, -1).filter((slide) => {
+    const last = slide.body.split("\n").pop() ?? "";
+    return count(last, "„") > count(last, "“");
+  }).length;
+}
+
+/** The story cut after its first `count` sentences, paragraphs kept. */
+function storyOf(count: number): string {
+  const units = STORY.split("\n\n").flatMap((paragraph) => paragraph.split(/(?<=[.!?“]) (?=[\p{Lu}„])/u).map((text, index) => ({ text, starts: index === 0 })));
+  return units.slice(0, count).reduce((text, unit, index) => (index === 0 ? unit.text : `${text}${unit.starts ? "\n\n" : " "}${unit.text}`), "");
+}
+
+describe("speech", () => {
+  it("keeps speech of normal length on one slide", () => {
+    let decks = 0;
+    let cuts = 0;
+    for (const format of FORMATS) {
+      for (let count = 12; count <= 41; count += 4) {
+        const { deck } = createDeck({ text: storyOf(count), title: "Zkouška", subtitle: "", format }, measureFor);
+        decks += 1;
+        cuts += quoteCuts(textSlides(deck));
+      }
+    }
+    expect(decks).toBe(24);
+    expect(cuts).toBe(0);
+  });
+
+  it("breaks a long monologue at a sentence end", () => {
+    // As one unit the monologue was cut between words: "…kde ji ucítil i listonoš na kole a s úsměvem" ⏎ "zpomalil."
+    const monologue = `Pekař se usmál a řekl: „${BAKERY_SENTENCES.slice(0, 9).join(" ")}“ Potom odešel.`;
+    for (const format of FORMATS) {
+      const slides = textSlides(createDeck({ text: monologue, title: "Zkouška", subtitle: "", format }, measureFor).deck);
+      expect(slides.length).toBeGreaterThan(1);
+      for (const slide of slides) expect(plainText(slide.body).trim()).toMatch(/[.!?…]“?$/u);
+    }
+  });
+
+  it("does not glue the rest of a paragraph to a quote closed the English way", () => {
+    // 93 decks before: 10 slides ended in the middle of a sentence, 3 of them in a one-letter word.
+    const words = `„Tak pojďte dál,” řekl pekař. ${BAKERY}`.split(" ");
+    let decks = 0;
+    const cuts: string[] = [];
+    for (const format of FORMATS) {
+      for (let offset = 0; offset <= 30; offset += 3) {
+        const slides = textSlides(createDeck({ text: words.slice(offset).join(" "), title: "Zkouška", subtitle: "", format }, measureFor).deck);
+        decks += 1;
+        for (const slide of slides.slice(0, -1)) if (!/[.!?…]["“”]*$/u.test(plainText(slide.body).trim())) cuts.push(`${format} +${offset}: …${slide.body.slice(-24)}`);
+      }
+    }
+    expect(decks).toBe(33);
+    expect(cuts).toEqual([]);
+  });
+
+  it("keeps a two-sentence quotation whole wherever it falls in a paragraph", () => {
+    const speech = "„Tak pojďte dál a sedněte si ke kamnům. Venku je dnes opravdu zima,“ řekl pekař.";
+    let cuts = 0;
+    for (let at = 1; at < BAKERY_SENTENCES.length; at += 2) {
+      const text = [...BAKERY_SENTENCES.slice(0, at), speech, ...BAKERY_SENTENCES.slice(at)].join(" ");
+      cuts += quoteCuts(textSlides(createDeck({ text, title: "Zkouška", subtitle: "" }, measureFor).deck));
+    }
+    expect(cuts).toBe(0);
+  });
+
+  it("breaks inside speech when nothing else fits", () => {
+    const paragraph = "„První věta řeči je tady a je dost dlouhá. Druhá věta řeči je tady a je také dlouhá.“ Vyprávění pokračuje dál.";
+    // One line fits a slide, so every sentence gets its own.
+    const { bodies } = paginateStory([paragraph], { size: 36, measureFor, height: 60 });
+    expect(bodies).toEqual(["„První věta řeči je tady a je dost dlouhá.", "Druhá věta řeči je tady a je také dlouhá.“", "Vyprávění pokračuje dál."]);
+  });
+});

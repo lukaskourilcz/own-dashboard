@@ -60,19 +60,37 @@ export function sentences(paragraph: string): string[] {
   const out: string[] = [];
   for (const part of parts) {
     const last = out[out.length - 1];
-    if (last !== undefined && (!endsSentence(last, part) || insideQuote(last))) out[out.length - 1] += ` ${part}`;
+    if (last !== undefined && !endsSentence(last, part)) out[out.length - 1] += ` ${part}`;
     else out.push(part);
   }
   return out;
 }
 
-/** A sentence that opens a Czech quote („) it does not close (“) continues with the next one, so speech stays on one slide. */
-function insideQuote(text: string): boolean {
-  return (text.match(/„/g)?.length ?? 0) > (text.match(/“/g)?.length ?? 0);
+/**
+ * Whether a Czech quote („) is still open at each offset of a paragraph (offsets ascending). The marks “ and ” and
+ * a straight quote all close one, so a quote closed the English way does not count as open for the rest of the
+ * paragraph.
+ */
+function quoteOpenAt(paragraph: string, offsets: number[]): boolean[] {
+  const out: boolean[] = [];
+  let depth = 0;
+  let at = 0;
+  for (const offset of offsets) {
+    for (; at < offset && at < paragraph.length; at += 1) {
+      const char = paragraph[at];
+      if (char === "„") depth += 1;
+      else if (char === "“" || char === "”" || char === '"') depth = Math.max(0, depth - 1);
+    }
+    out.push(depth > 0);
+  }
+  return out;
 }
 
-/** A sentence (or a piece of one) with the formatting marks still open before it in its paragraph. */
-type Unit = { text: string; startsParagraph: boolean; open: InlineMark[] };
+/**
+ * A sentence (or a piece of one) with the formatting marks still open before it in its paragraph. `quoted` says
+ * that it starts inside speech, so a slide break before it parts a quotation.
+ */
+type Unit = { text: string; startsParagraph: boolean; open: InlineMark[]; quoted: boolean };
 
 /** Units of a paragraph: its sentences, each knowing which marks the paragraph has open where it starts. */
 function paragraphUnits(paragraph: string): Unit[] {
@@ -85,7 +103,8 @@ function paragraphUnits(paragraph: string): Unit[] {
     cursor = (at < 0 ? cursor : at) + text.length;
   }
   const open = marksOpenAt(paragraph, offsets);
-  return list.map((text, index) => ({ text, startsParagraph: index === 0, open: open[index] }));
+  const quoted = quoteOpenAt(paragraph, offsets);
+  return list.map((text, index) => ({ text, startsParagraph: index === 0, open: open[index], quoted: quoted[index] }));
 }
 
 function unitsOf(paragraphs: string[]): Unit[] {
@@ -106,6 +125,13 @@ function bodyOf(units: Unit[], next?: Unit): string {
 }
 
 export type Pagination = { bodies: string[]; size: number; truncated: boolean };
+
+/**
+ * What a slide break costs on the scale where a slide left half empty costs 25. A break inside a paragraph is
+ * worth leaving a slide a fifth empty to avoid; a break inside speech, a little more than a quarter.
+ */
+const PARAGRAPH_BREAK_COST = 4;
+const QUOTE_BREAK_COST = 8;
 
 type Options = { size: number; measureFor: MeasureFor; maxSlides?: number; height?: number; style?: TextStyle };
 
@@ -133,7 +159,7 @@ function splitTallUnit(unit: Unit, fits: (text: string) => boolean): Unit[] {
     cursor = (at < 0 ? cursor : at) + piece.length;
   }
   const open = marksOpenAt(whole, offsets);
-  return pieces.map((text, index) => ({ text, startsParagraph: index === 0 && unit.startsParagraph, open: index === 0 ? unit.open : open[index] }));
+  return pieces.map((text, index) => ({ text, startsParagraph: index === 0 && unit.startsParagraph, open: index === 0 ? unit.open : open[index], quoted: index === 0 && unit.quoted }));
 }
 
 /** Paragraph groups between forced slide breaks (`---`). */
@@ -153,7 +179,7 @@ function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, 
 function paginateGroup(paragraphs: string[], size: number, measureFor: MeasureFor, height: number, style: TextStyle): string[] {
   // The text measured is the text drawn: a mark still open where the slide ends is closed there.
   const heightOf = (units: Unit[], next?: Unit) => bodyHeight(setBody(bodyOf(units, next), size, measureFor, style), size, style.lineHeight);
-  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (heightOf([unit], all[index + 1]) <= height ? [unit] : splitTallUnit(unit, (text) => heightOf([{ text, startsParagraph: true, open: [] }]) <= height)));
+  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (heightOf([unit], all[index + 1]) <= height ? [unit] : splitTallUnit(unit, (text) => heightOf([{ text, startsParagraph: true, open: [], quoted: false }]) <= height)));
   const n = units.length;
   if (!n) return [];
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
@@ -167,7 +193,7 @@ function paginateGroup(paragraphs: string[], size: number, measureFor: MeasureFo
       const fill = Math.min(1, used / height);
       const last = end === n;
       let cost = 10;
-      if (!last) cost += 100 * (1 - fill) ** 2 + (units[end].startsParagraph ? 0 : 4);
+      if (!last) cost += 100 * (1 - fill) ** 2 + (units[end].startsParagraph ? 0 : PARAGRAPH_BREAK_COST) + (units[end].quoted ? QUOTE_BREAK_COST : 0);
       else if (fill < 0.3 && start > 0) cost += 40;
       if (best[start] + cost < best[end]) {
         best[end] = best[start] + cost;
@@ -209,7 +235,7 @@ export function splitOverflow(body: string, size: number, rawMeasureFor: Measure
   let count = 0;
   while (count < units.length && heightOf(units.slice(0, count + 1), units[count + 1]) <= height) count += 1;
   if (count === 0 && units.length) {
-    const pieces = splitTallUnit(units[0], (text) => heightOf([{ text, startsParagraph: true, open: units[0].open }]) <= height);
+    const pieces = splitTallUnit(units[0], (text) => heightOf([{ text, startsParagraph: true, open: units[0].open, quoted: false }]) <= height);
     const rest = [...pieces.slice(1), ...units.slice(1)];
     return { head: pieces[0] ? bodyOf([pieces[0]], rest[0] && { ...rest[0], startsParagraph: false }) : "", tail: tailBody(rest) };
   }
