@@ -32,7 +32,7 @@ export const SHORTCUT_KEYS: Record<ShortcutKey, string> = {
   find: "Cmd/Ctrl + F",
   save: "Cmd/Ctrl + S",
   download: "Cmd/Ctrl + Shift + E",
-  guides: "G",
+  guides: "Shift + G",
   proof: "Space",
   clear: "Esc",
   help: "?",

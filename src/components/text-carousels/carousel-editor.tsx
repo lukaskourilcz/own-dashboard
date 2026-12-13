@@ -694,7 +694,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     if (key === "ArrowLeft") run(() => go(-1));
     else if (key === "ArrowRight") run(() => go(1));
     else if (key === "?") run(() => setShortcutsOpen(true));
-    else if (letter === "g") run(toggleGuides);
+    // The shell arms its "g, then a letter" go-to chord on a plain g, so the grid takes Shift + G.
+    else if (letter === "g" && event.shiftKey) run(toggleGuides);
     else if (key === "Escape" && selected.length) run(() => setChecked(new Set()));
     else if (key === " " && !target.closest(PRESSABLE)) run(() => setProofing(true));
   };
@@ -845,7 +846,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 border-t border-border pt-2">
-            <Tooltip content={`${e.guidesHelp} (G)`}>
+            <Tooltip content={`${e.guidesHelp} (Shift + G)`}>
               <Button variant={guides ? "default" : "outline"} size="sm" aria-pressed={guides} aria-describedby={`${fieldId}-guides-help`} onClick={toggleGuides}>
                 <Grid3x3 aria-hidden="true" />{guides ? e.guidesHide : e.guidesShow}
               </Button>
