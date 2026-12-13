@@ -80,6 +80,8 @@ export type TextAlign = "left" | "center" | "right";
 export type DrawOp =
   | { kind: "photo"; photo: Photo | null; ground: string }
   | { kind: "rect"; x: number; y: number; w: number; h: number; color: string; alpha: number; radius?: number }
+  /** Rectangles filled together as one path: see-through ones that touch show no line where they meet. */
+  | { kind: "shape"; rects: Array<{ x: number; y: number; w: number; h: number }>; color: string; alpha: number }
   | { kind: "text"; text: string; x: number; y: number; font: FontSpec; color: string; align: TextAlign; shadow?: boolean }
   | { kind: "arrow"; x: number; y: number; size: number; color: string };
 
