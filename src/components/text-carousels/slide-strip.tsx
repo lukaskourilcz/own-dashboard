@@ -82,7 +82,7 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
         <span
           aria-hidden="true"
           title={issue.text}
-          className={cn("pointer-events-none absolute bottom-1.5 right-1.5 flex size-4 items-center justify-center rounded-full text-[11px] font-bold leading-none ring-2 ring-surface", issue.level === "error" ? "bg-destructive text-white" : "bg-warning text-black")}
+          className={cn("pointer-events-none absolute bottom-1.5 right-1.5 flex size-4 items-center justify-center rounded-full text-[11px] font-bold leading-none ring-2 ring-surface", issue.level === "error" ? "bg-destructive text-background" : "bg-warning text-background")}
         >
           !
         </span>
@@ -193,7 +193,8 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
         <p className="text-xs font-medium tabular-nums text-foreground">{e.slideCount(deck.slides.length)}</p>
         <Button variant="ghost" size="sm" onClick={onSelectAll} disabled={selected.size === deck.slides.length}>{e.selectAll}</Button>
         <p id={helpId} title={e.selectionHelp} className="hidden min-w-0 flex-1 truncate text-xs text-foreground-muted lg:block">{e.selectionHelp}</p>
-        <p className="sr-only" aria-live="polite">{e.selection(selected.size, deck.slides.length)}</p>
+        {/* Empty while nothing is ticked, so adding or deleting a slide does not read out "0 of N selected". */}
+        <p className="sr-only" aria-live="polite">{selected.size ? e.selection(selected.size, deck.slides.length) : ""}</p>
         <div role="group" aria-label={e.view} className="ml-auto flex items-center gap-0.5">
           <Tooltip content={e.viewStrip}>
             <Button variant={grid ? "ghost" : "outline"} size="icon-sm" aria-label={e.viewStrip} aria-pressed={!grid} onClick={() => onView("strip")}><GalleryHorizontal aria-hidden="true" /></Button>
