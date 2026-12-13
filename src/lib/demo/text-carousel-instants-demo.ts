@@ -12,6 +12,9 @@ import { closingDemoCarousel, PREVIEW_OWNER } from "./text-carousel-closing-demo
 const SIDE = 900;
 const MARK_WIDTH = 520;
 const MARK_HEIGHT = 150;
+/** The clear pixels the wordmark keeps on each side, so smoothing never cuts a letter at the file's edge. */
+const MARK_EDGE = 4;
+const WORD = "VZOR";
 
 const folder = `${PREVIEW_OWNER}/${closingDemoCarousel().id}`;
 const scenePath = (n: number) => `${folder}/1a57a000-0000-4000-8000-00000000000${n}.png`;
@@ -188,21 +191,27 @@ const lake: Draw = (context) => {
   for (const [index, width] of [180, 140, 110, 80, 60].entries()) context.fillRect(600 - width / 2, 545 + index * 34, width, 6);
 };
 
-/** The made-up wordmark: "VZOR" in white bold letters on a see-through ground. */
+/** The width and height of the letters' own ink, as `measureText` gives them. */
+const inkWidth = (metrics: TextMetrics) => metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight;
+const inkHeight = (metrics: TextMetrics) => metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
+
+/**
+ * The made-up wordmark: "VZOR" in white bold letters on a see-through ground. An uploaded logo is cropped to its
+ * ink, so the letters fill the file too, bar MARK_EDGE pixels on each side, whatever sans face the browser has.
+ */
 const wordmark: Draw = (context) => {
   context.clearRect(0, 0, MARK_WIDTH, MARK_HEIGHT);
   context.fillStyle = "#ffffff";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  let size = 132;
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  // The letters' ink at 100 px sets the size, so the wider or the taller side meets its edge.
+  context.font = "700 100px sans-serif";
+  const probe = context.measureText(WORD);
+  const size = Math.floor(100 * Math.min((MARK_WIDTH - 2 * MARK_EDGE) / inkWidth(probe), (MARK_HEIGHT - 2 * MARK_EDGE) / inkHeight(probe)));
   context.font = `700 ${size}px sans-serif`;
-  // The letters fill the width, whatever sans face the browser has.
-  const width = context.measureText("VZOR").width;
-  if (width > MARK_WIDTH - 24) {
-    size = Math.floor((size * (MARK_WIDTH - 24)) / width);
-    context.font = `700 ${size}px sans-serif`;
-  }
-  context.fillText("VZOR", MARK_WIDTH / 2, MARK_HEIGHT / 2 + size * 0.04);
+  // The ink is centred, not the em box, so the letters sit in the middle of the file.
+  const ink = context.measureText(WORD);
+  context.fillText(WORD, (MARK_WIDTH - inkWidth(ink)) / 2 + ink.actualBoundingBoxLeft, (MARK_HEIGHT - inkHeight(ink)) / 2 + ink.actualBoundingBoxAscent);
 };
 
 const PICTURES = new Map<string, { width: number; height: number; draw: Draw }>([
