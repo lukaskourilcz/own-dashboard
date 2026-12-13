@@ -490,18 +490,18 @@ describe("the dialogs in a DOM", () => {
       expect(alert()).toBe(e.photosMissing([2, 4]));
       expect(saved).toEqual([]);
       expect(closed).toBe(0);
-      // The check now names both slides, so the button warns.
+      // The check now names both slides. The button does not promise to download "anyway": it cannot.
       expect(box().textContent).toContain(e.checkSlide(2, e.photoFailed));
       expect(box().textContent).toContain(e.checkSlide(4, e.photoFailed));
-      expect(named(box(), e.download)).toBeUndefined();
-      expect(named(box(), e.downloadAnyway)).toBeDefined();
+      expect(named(box(), e.downloadAnyway)).toBeUndefined();
+      expect(named(box(), e.download)).toBeDefined();
 
       // Try again asks for the photo at once, also within the half minute a failed photo is left alone.
       await press(button(box(), e.tryAgain));
       await until(() => loads.length === 2 && alert() !== undefined);
       expect(saved).toEqual([]);
-      // "Download anyway" does not get past a missing photo either.
-      await press(button(box(), e.downloadAnyway));
+      // Download does the same, and stops again while the photo is missing.
+      await press(button(box(), e.download));
       await until(() => loads.length === 3 && alert() !== undefined);
       expect(saved).toEqual([]);
 
@@ -511,6 +511,15 @@ describe("the dialogs in a DOM", () => {
       expect(saved).toEqual(["nocni-vlak-2.zip"]);
       expect(loads).toEqual(["full", "full", "full", "full"]);
       expect(closed).toBe(1);
+    });
+
+    it("still offers Download anyway past a problem it can draw, such as an empty slide", async () => {
+      // The fifth slide of the plain deck has no text.
+      await open(deck(), "all");
+      expect(box().textContent).toContain(e.checkSlide(5, t.editor.warnings.empty));
+      await press(button(box(), e.downloadAnyway));
+      await until(() => saved.length === 1);
+      expect(saved).toEqual(["nocni-vlak.zip"]);
     });
 
     it("names the whole carousel's ZIP after it and gives one slide as a picture", async () => {

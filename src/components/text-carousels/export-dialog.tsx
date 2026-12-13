@@ -185,6 +185,11 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   };
   const issues = useMemo(() => (open ? checkDeck(deck, chosen, renderer, t) : []), [open, deck, chosen, renderer, t]);
   const blocking = issues.some((issue) => issue.level === "error");
+  // A photo that did not load cannot be downloaded "anyway": the press tries the photo again and stops if it fails.
+  const photoStuck = chosen.some((slide) => {
+    const photo = slidePhoto(deck, slide);
+    return photo !== null && renderer.failedPhotos.has(photoKey(photo));
+  });
   const caption = deck.caption.trim();
   const zipped = chosen.length > 1 || (withCaption && caption.length > 0 && chosen.length > 0 && scope !== "current");
   const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function" && typeof File !== "undefined" && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] });
@@ -405,7 +410,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
               ) : (
                 <Button variant="outline" disabled={!renderer.measureFor || !chosen.length} onClick={() => void prepareShare()}><Share2 aria-hidden="true" />{e.share}</Button>
               ))}
-              <Button disabled={!renderer.measureFor || !chosen.length} onClick={() => void download()}><Download aria-hidden="true" />{blocking ? e.downloadAnyway : e.download}</Button>
+              <Button disabled={!renderer.measureFor || !chosen.length} onClick={() => void download()}><Download aria-hidden="true" />{blocking && !photoStuck ? e.downloadAnyway : e.download}</Button>
             </>
           )}
         </DialogFooter>
