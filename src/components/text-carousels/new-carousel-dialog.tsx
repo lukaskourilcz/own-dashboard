@@ -208,7 +208,12 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       setText("");
       setPhotoQuery("");
       onOpenChange(false);
-      onCreated(carousel, [...(truncated ? [t.truncated] : []), ...(!photo && !store.preview ? [t.noPhoto] : [])]);
+      // The editor repeats what the preview warned about: a cut story, or text set smaller than asked for.
+      const asked = sourceDeck?.bodySize ?? size;
+      onCreated(carousel, [
+        ...(truncated ? [t.truncated] : deck.bodySize < asked ? [t.shrunk(deck.bodySize, asked)] : []),
+        ...(!photo && !store.preview ? [t.noPhoto] : []),
+      ]);
     } catch {
       setError(t.failed);
     } finally {
