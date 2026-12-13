@@ -6,7 +6,8 @@ import { plainText } from "./inline";
  * Text carousels of the Design studio (owner request, 13 December 2026): a long story split across slides for
  * Instagram and Threads. A cover slide carries the title and subtitle; a text slide carries formatted body text on a
  * band over a photo and, optionally, a large pull quote; a closing slide, always the last, shows the book and
- * audiobook covers and the shops that sell them. The deck is stored as one JSON document per carousel
+ * audiobook covers and the shops that sell them. A cover may also show up to three instant photos above its title,
+ * and any slide may show the owner's logo. The deck is stored as one JSON document per carousel
  * (`design_carousels.deck`); slides are drawn in the browser, so what the editor shows is what is exported.
  */
 
@@ -124,11 +125,73 @@ export const CoverStyleSchema = z.object({
 });
 export type CoverStyle = z.infer<typeof CoverStyleSchema>;
 
+/**
+ * Instant photos (owner request, 13 December 2026): up to three photos above the cover title, each in a white
+ * instant print frame with a short note written by hand on the frame's strip.
+ */
+export const MAX_INSTANTS = 3;
+export const INSTANT_NOTE_MAX = 40;
+export const INSTANT_TILT_MAX = 12;
+export const INSTANT_SHAPES = ["square", "wide"] as const;
+/** The first is the default. */
+export const INSTANT_INKS = ["ballpoint-blue", "ballpoint-black", "marker-black"] as const;
+export const INSTANT_SIZES = ["s", "m", "l"] as const;
+export type InstantShape = (typeof INSTANT_SHAPES)[number];
+export type InstantInk = (typeof INSTANT_INKS)[number];
+export type InstantSize = (typeof INSTANT_SIZES)[number];
+
+/** A photo above the cover title in an instant print frame, with a note written by hand on the frame's strip. */
+export const InstantPhotoSchema = z.object({
+  id: z.string().regex(UUID),
+  /** The frame's own copy of a carousel photo: focus, zoom, darken, blur and black and white apply inside the frame. */
+  photo: PhotoSchema,
+  /** Unset is the square frame. */
+  shape: z.enum(INSTANT_SHAPES).optional(),
+  /** Kept exactly as typed; drawn through `instantNote`. */
+  note: z.string().max(INSTANT_NOTE_MAX),
+  /** Degrees, clockwise. Unset follows the fan for this position and count. */
+  tilt: z.number().int().min(-INSTANT_TILT_MAX).max(INSTANT_TILT_MAX).optional(),
+});
+export type InstantPhoto = z.infer<typeof InstantPhotoSchema>;
+
+/** How all instant photos of one cover look. */
+export const InstantLookSchema = z.object({
+  size: z.enum(INSTANT_SIZES),
+  ink: z.enum(INSTANT_INKS),
+  /** Warmer colours, lifted blacks, a little less colour and darker corners. */
+  film: z.boolean(),
+});
+export type InstantLook = z.infer<typeof InstantLookSchema>;
+export const DEFAULT_INSTANT_LOOK: Readonly<InstantLook> = { size: "l", ink: "ballpoint-blue", film: false };
+
+/**
+ * The owner's logo (owner request, 13 December 2026): one picture per carousel, drawn white, black, picked by Auto
+ * or in its own colours, always on a transparent background. The interface lists the inks in this order and shows
+ * "own" only for a multi-colour mark.
+ */
+export const LOGO_INKS = ["white", "black", "auto", "own"] as const;
+export type LogoInk = (typeof LOGO_INKS)[number];
+export const COVER_LOGO_PLACES = ["top-left", "top-center", "top-right", "above-title"] as const;
+export const TEXT_LOGO_PLACES = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"] as const;
+export const CLOSING_LOGO_PLACES = ["under-shops", "top-left", "top-center", "top-right"] as const;
+export type CoverLogoPlace = (typeof COVER_LOGO_PLACES)[number];
+export type TextLogoPlace = (typeof TEXT_LOGO_PLACES)[number];
+export type ClosingLogoPlace = (typeof CLOSING_LOGO_PLACES)[number];
+export type LogoPlace = CoverLogoPlace | TextLogoPlace | ClosingLogoPlace;
+/** Optical size: the side of a square with the logo's area, as a share of the slide width. */
+export const LOGO_SIZE_MIN = 0.05;
+export const LOGO_SIZE_MAX = 0.2;
+export const LOGO_SIZE_STEP = 0.005;
+
 const SlideBase = {
   id: z.string().regex(UUID),
   photo: PhotoSchema.nullable().optional(),
   /** Kept in the editor but left out of downloads and sharing. */
   hidden: z.boolean().optional(),
+  /** The logo on this slide: true shows it, false hides it, unset follows the carousel's switch for this kind. */
+  showLogo: z.boolean().optional(),
+  /** This slide's own logo colour; unset follows `deck.logo.ink`. */
+  logoInk: z.enum(LOGO_INKS).optional(),
 };
 
 export const CoverSlideSchema = z.object({
@@ -141,6 +204,10 @@ export const CoverSlideSchema = z.object({
   /** Where the title band sits; unset is the lower part of the slide. */
   band: z.enum(BAND_POSITIONS).optional(),
   style: CoverStyleSchema.partial().optional(),
+  /** Left to right on the slide. Unset or empty is none. */
+  instants: z.array(InstantPhotoSchema).max(MAX_INSTANTS).optional(),
+  /** Unset keys follow DEFAULT_INSTANT_LOOK. */
+  instantLook: InstantLookSchema.partial().optional(),
 });
 export const TextSlideSchema = z.object({
   ...SlideBase,
@@ -257,8 +324,27 @@ export type TextSlide = z.infer<typeof TextSlideSchema>;
 export type ClosingSlide = z.infer<typeof ClosingSlideSchema>;
 export type Slide = z.infer<typeof SlideSchema>;
 
+const LogoSize = z.number().min(LOGO_SIZE_MIN).max(LOGO_SIZE_MAX);
+const logoSpot = <T extends readonly [string, ...string[]]>(places: T) => z.object({ on: z.boolean(), place: z.enum(places), size: LogoSize });
+
+/** The owner's logo: one picture per carousel, in this carousel's folder, and where it stands on each kind of slide. */
+export const DeckLogoSchema = z.object({
+  /** PNG. `alpha` is false only when the owner kept the file's own background. */
+  picture: PictureSchema,
+  /** One colour only, so white or black loses no detail. */
+  mono: z.boolean(),
+  ink: z.enum(LOGO_INKS),
+  cover: logoSpot(COVER_LOGO_PLACES),
+  text: logoSpot(TEXT_LOGO_PLACES),
+  closing: logoSpot(CLOSING_LOGO_PLACES),
+});
+export type DeckLogo = z.infer<typeof DeckLogoSchema>;
+/** The kinds of slide the logo has its own switch, place and size for. */
+export type LogoKind = Slide["kind"];
+
 export const DeckSchema = z.object({
-  version: z.literal(1),
+  /** 2 while the deck holds the logo, an instant photo or a setting of either (`storedVersion`), else 1. */
+  version: z.union([z.literal(1), z.literal(2)]),
   format: z.enum(FORMATS).default("4:5"),
   /** The photo every slide shows unless the slide has its own (`photo` set) or none (`photo: null`). */
   photo: PhotoSchema.nullable(),
@@ -278,6 +364,8 @@ export const DeckSchema = z.object({
   /** The post's caption, written next to the slides and saved with the downloads. */
   caption: z.string().max(CAPTION_MAX).default(""),
   slides: z.array(SlideSchema).min(1).max(MAX_SLIDES),
+  /** The owner's logo; unset or null is none. */
+  logo: DeckLogoSchema.nullable().optional(),
 });
 export type Deck = z.infer<typeof DeckSchema>;
 
@@ -319,6 +407,35 @@ export function pictureKey(picture: Picture): string {
   return `upload:${picture.path}`;
 }
 
+/** The photos of a cover's instant photos, in order; none for other slides. */
+export function instantPhotos(slide: Slide): Photo[] {
+  return slide.kind === "cover" ? (slide.instants ?? []).map((instant) => instant.photo) : [];
+}
+
+/** The note as drawn: NFC, invisible characters removed, runs of white space as one space, trimmed. */
+export function instantNote(text: string): string {
+  return text.normalize("NFC").replace(INVISIBLE_CHARACTERS, "").replace(/\s+/gu, " ").trim();
+}
+
+/**
+ * 2 while the deck holds the logo, an instant photo, a cover's instant look or a slide's own logo setting, else 1.
+ * A leftover look or setting counts too: a tab on the previous bundle would drop it on its next save.
+ */
+export function storedVersion(deck: Deck): 1 | 2 {
+  if (deck.logo) return 2;
+  for (const slide of deck.slides) {
+    if (slide.showLogo !== undefined || slide.logoInk !== undefined) return 2;
+    if (slide.kind === "cover" && (slide.instants?.length || slide.instantLook !== undefined)) return 2;
+  }
+  return 1;
+}
+
+/** The deck with the version `storedVersion` gives it; the same object when it already has it. */
+export function withStoredVersion(deck: Deck): Deck {
+  const version = storedVersion(deck);
+  return deck.version === version ? deck : { ...deck, version };
+}
+
 /** Every uploaded file the deck still uses, so replaced uploads can be removed from storage. */
 export function uploadPaths(deck: Deck): Set<string> {
   const paths = new Set<string>();
@@ -327,17 +444,20 @@ export function uploadPaths(deck: Deck): Set<string> {
   for (const photo of deck.library) add(photo);
   for (const slide of deck.slides) {
     add(slide.photo);
-    // Covers and logo files are uploads too: without them here, closing the editor would delete them.
+    // Covers, logo files and the photos in instant frames are uploads too: without them here, closing the editor
+    // would delete them.
     for (const picture of closingPictures(slide)) paths.add(picture.path);
+    for (const photo of instantPhotos(slide)) add(photo);
   }
+  if (deck.logo) paths.add(deck.logo.picture.path);
   return paths;
 }
 
-/** Plain text of a slide for the canvas's accessible name and the slide list. */
+/** Plain text of a slide for the canvas's accessible name and the slide list. A cover ends with its notes. */
 export function slideText(slide: Slide): string {
   const parts =
     slide.kind === "cover"
-      ? [slide.title, slide.subtitle]
+      ? [slide.title, slide.subtitle, ...(slide.instants ?? []).map((instant) => instantNote(instant.note))]
       : slide.kind === "closing"
         ? [slide.heading, slide.caption, slide.logos.map((logo) => logo.name.trim()).join(", ")]
         : [plainText(slide.body), plainText(slide.quote)];
