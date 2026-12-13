@@ -14,11 +14,13 @@ type Strings = (typeof textCarousels)["en"]["count"];
  * `value` null is automatic. On automatic the field shows, in muted text, the number the automatic split gives
  * once that is known, and the first press of a button counts on from it. An emptied field is automatic again.
  */
-export function SlideCountField({ value, onChange, auto, max, t, className }: {
+export function SlideCountField({ value, onChange, auto, waiting, max, t, className }: {
   value: number | null;
   onChange: (value: number | null) => void;
   /** The number of text slides the automatic split gives; null while it is not known. */
   auto: number | null;
+  /** The automatic number is on its way: the two buttons are off until it is here, so they count on from it. */
+  waiting?: boolean;
   /** The most text slides the carousel has room for. */
   max: number;
   t: Strings;
@@ -32,7 +34,7 @@ export function SlideCountField({ value, onChange, auto, max, t, className }: {
       <Legend>{t.label}</Legend>
       <div className="flex flex-wrap items-center gap-1">
         <Button type="button" variant={value === null ? "default" : "outline"} size="sm" aria-pressed={value === null} onClick={() => onChange(null)}>{t.auto}</Button>
-        <Button type="button" variant="outline" size="icon-sm" aria-label={t.fewer} disabled={base !== null && base <= 1} onClick={() => onChange(held((base ?? 1) - 1))}><Minus aria-hidden="true" /></Button>
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t.fewer} disabled={waiting || (base !== null && base <= 1)} onClick={() => onChange(held((base ?? 1) - 1))}><Minus aria-hidden="true" /></Button>
         <Input
           inputMode="numeric"
           autoComplete="off"
@@ -46,7 +48,7 @@ export function SlideCountField({ value, onChange, auto, max, t, className }: {
             onChange(digits ? held(Number(digits)) : null);
           }}
         />
-        <Button type="button" variant="outline" size="icon-sm" aria-label={t.more} disabled={base !== null && base >= max} onClick={() => onChange(held((base ?? 0) + 1))}><Plus aria-hidden="true" /></Button>
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t.more} disabled={waiting || (base !== null && base >= max)} onClick={() => onChange(held((base ?? 0) + 1))}><Plus aria-hidden="true" /></Button>
       </div>
       <p id={`${id}-help`} className="mt-1 text-xs text-foreground-muted">{value === null ? t.helpAuto : t.helpChosen}</p>
     </fieldset>

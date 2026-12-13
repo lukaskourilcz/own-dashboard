@@ -451,6 +451,67 @@ describe("New carousel dialog: number of slides", () => {
     expect(button(c.auto).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("waits for the automatic number before the buttons count on from it", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), EVEN_STORY);
+    // The split is not in yet. The buttons wait for it, so they do not start from one slide.
+    expect(count().placeholder).toBe("");
+    expect(button(c.more).disabled).toBe(true);
+    expect(button(c.fewer).disabled).toBe(true);
+    await wait(400);
+    expect(count().placeholder).toBe("4");
+    expect(button(c.fewer).disabled).toBe(false);
+    await press(c.more);
+    expect(count().value).toBe("5");
+  });
+
+  it("counts on from the automatic number right after going back to automatic", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), EVEN_STORY);
+    await wait(400);
+    await type(count(), "8");
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(8, 36));
+    // Automatic and a button at once: the preview still shows eight slides, and the field knows the story gives four.
+    await press(c.auto);
+    expect(count().placeholder).toBe("4");
+    await press(c.more);
+    expect(count().value).toBe("5");
+  });
+
+  it("does not count on from the automatic number of another story", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), EVEN_STORY);
+    await wait(400);
+    expect(count().placeholder).toBe("4");
+    await type(count(), "8");
+    await type(field<HTMLTextAreaElement>(t.text), `${SENTENCE} ${SENTENCE}`);
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(2, 36));
+    await press(c.auto);
+    // The four belonged to the story before, so the buttons wait for the new story's number.
+    expect(count().placeholder).toBe("");
+    expect(button(c.more).disabled).toBe(true);
+    await wait(400);
+    expect(count().placeholder).toBe("1");
+    await press(c.more);
+    expect(count().value).toBe("2");
+  });
+
+  it("leaves the buttons on when no automatic number can come", async () => {
+    const { store } = memoryStore();
+    // The slide font did not load: nothing is split, so the buttons start from one slide as with no story.
+    await open(store, EVEN_STORY, { ...renderer, status: "failed", measureFor: null });
+    await wait(400);
+    expect(status().textContent).toBe(t.previewFontsFailed);
+    expect(button(c.more).disabled).toBe(false);
+    await press(c.more);
+    expect(count().value).toBe("1");
+  });
+
   it("says so when the text needs more slides than the number", async () => {
     const { store, created } = memoryStore();
     await open(store);

@@ -92,6 +92,9 @@ const LINE_BREAKS = ["auto", "join", "keep"] as const satisfies readonly LineBre
 /** A line break with text right before and right after it: the story has lines that may be wraps. */
 const SINGLE_BREAK = /[^\n\r]\r?\n[^\n\r]/;
 
+/** What the automatic number of slides depends on: every field the split reads but the chosen number. */
+const AUTO_FIELDS = ["text", "title", "subtitle", "sourceDeck", "format", "size", "lineBreaks"] as const;
+
 /** How long the story has to rest before it is split for the preview. */
 const PREVIEW_DELAY_MS = 200;
 
@@ -203,8 +206,14 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   // What the split made of the line breaks, shown under the choice once the split has caught up with the form.
   const lines = hasLines && split && split !== "failed" && shown === draft ? { paragraphs: split.paragraphs, wrapped: split.wrapped } : null;
   // The number the automatic split gives, for the count field: known once a split without a chosen number is in.
-  const autoSlides = split && split !== "failed" && shown.slides === null ? split.bodies.length : null;
+  const autoNow = split && split !== "failed" && shown.slides === null ? split.bodies.length : null;
+  // It is kept with the form it was counted for, so the buttons count on from it while a chosen number is previewed.
+  const [lastAuto, setLastAuto] = useState<{ of: typeof draft; count: number } | null>(null);
+  if (autoNow !== null && (lastAuto?.of !== shown || lastAuto.count !== autoNow)) setLastAuto({ of: shown, count: autoNow });
+  const autoSlides = autoNow ?? (lastAuto && AUTO_FIELDS.every((key) => lastAuto.of[key] === draft[key]) ? lastAuto.count : null);
   const fontsFailed = renderer.status === "failed" || (sourceDeck !== null && failedFonts === sourceDeck);
+  // A story is in and its automatic number is on its way: the buttons wait for it instead of starting from one slide.
+  const countWaiting = slides === null && autoSlides === null && text.trim() !== "" && split !== "failed" && !fontsFailed;
   const preview: SplitState = !text.trim()
     ? { kind: "empty" }
     : fontsFailed
@@ -299,7 +308,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
         >
           {/* One column on a narrow screen: number of slides, story, preview, the other fields. From lg the preview is a second column as tall as the form. */}
           <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-            <SlideCountField className="lg:col-start-1 lg:row-start-1" value={slides} onChange={setSlides} auto={autoSlides} max={MAX_SLIDES - 1} t={strings.count} />
+            <SlideCountField className="lg:col-start-1 lg:row-start-1" value={slides} onChange={setSlides} auto={autoSlides} waiting={countWaiting} max={MAX_SLIDES - 1} t={strings.count} />
             <div className="space-y-1 lg:col-start-1 lg:row-start-2">
               <Label htmlFor={`${id}-text`}>{t.text}</Label>
               <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y max-md:text-base" onChange={(event) => setText(event.target.value)} />
