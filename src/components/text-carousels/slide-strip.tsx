@@ -13,6 +13,7 @@ import type { SlidePosition } from "@/lib/text-carousels/layout";
 import { slideText, type Deck, type Slide } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
+import { scrollShift } from "./editor-helpers";
 import type { SlideIssue } from "./slide-issues";
 import type { StudioRenderer } from "./use-studio-renderer";
 
@@ -171,6 +172,16 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
     const focused = document.activeElement;
     if (thumb && focused !== thumb && focused instanceof HTMLElement && focused.id.startsWith(THUMB_ID) && list.current?.contains(focused)) thumb.focus();
   }, [activeId]);
+  // The thumbnail of the slide being edited stays in view. In the strip only the strip scrolls, never the page, so
+  // stepping through slides from the text field leaves the field where it is.
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const thumb = document.getElementById(`${THUMB_ID}${activeId}`);
+    const box = scroller.current;
+    if (!thumb || !box) return;
+    if (view === "grid") thumb.scrollIntoView({ block: "nearest", inline: "nearest" });
+    else box.scrollLeft += scrollShift(box.getBoundingClientRect(), thumb.getBoundingClientRect());
+  }, [activeId, view]);
   const helpId = useId();
   const grid = view === "grid";
   return (
@@ -191,7 +202,7 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
       </div>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={deck.slides.map((slide) => slide.id)} strategy={grid ? rectSortingStrategy : horizontalListSortingStrategy}>
-          <div className={cn("flex", grid ? "flex-wrap gap-3" : "gap-1.5 overflow-x-auto pb-1")}>
+          <div ref={scroller} className={cn("flex", grid ? "flex-wrap gap-3" : "gap-1.5 overflow-x-auto pb-1")}>
             <ol ref={list} aria-label={e.slideList} aria-describedby={helpId} className={grid ? "contents" : "flex gap-1.5"}>
               {deck.slides.map((slide, index) => (
                 <Thumb

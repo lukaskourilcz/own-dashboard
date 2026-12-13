@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { slideAfterHistoryStep, unusedUploads } from "@/components/text-carousels/editor-helpers";
+import { scrollShift, slideAfterHistoryStep, unusedUploads } from "@/components/text-carousels/editor-helpers";
 import { applyPhoto, createDeck, duplicateSlide, insertTextSlide, moveSlideTo, removeFromLibrary, removeSlide, removeSlides, replaceInDeck, splitSlideAt, updateSlide } from "@/lib/text-carousels/deck";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import type { Deck, Photo } from "@/lib/text-carousels/model";
@@ -24,6 +24,20 @@ describe("uploads to remove when the editor closes", () => {
     const deck = removeFromLibrary(applyPhoto(story(), upload(2), "all"), upload(2));
     expect(unusedUploads([upload(1).path, upload(2).path, upload(2).path], deck)).toEqual([upload(2).path]);
     expect(unusedUploads([], deck)).toEqual([]);
+  });
+});
+
+describe("keeping the open slide's thumbnail in view", () => {
+  const strip = { left: 100, right: 500 };
+
+  it("leaves the strip alone when the thumbnail is in view", () => {
+    expect(scrollShift(strip, { left: 200, right: 280 })).toBe(0);
+  });
+
+  it("moves just far enough to show a thumbnail cut off on either side, with a little room beside it", () => {
+    expect(scrollShift(strip, { left: 460, right: 540 })).toBe(48);
+    expect(scrollShift(strip, { left: 60, right: 140 })).toBe(-48);
+    expect(scrollShift(strip, { left: 700, right: 780 }, 0)).toBe(280);
   });
 });
 

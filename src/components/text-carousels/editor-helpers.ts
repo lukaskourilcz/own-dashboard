@@ -8,6 +8,16 @@ export function unusedUploads(tracked: Iterable<string>, deck: Deck): string[] {
   return [...new Set(tracked)].filter((path) => !used.has(path));
 }
 
+/**
+ * How far a sideways scroller has to move to show an item whole, with a little of its neighbour: negative to the
+ * left, positive to the right, 0 when the item is in view already. Both boxes are measured from the same origin.
+ */
+export function scrollShift(box: { left: number; right: number }, item: { left: number; right: number }, margin = 8): number {
+  if (item.left < box.left + margin) return item.left - box.left - margin;
+  if (item.right > box.right - margin) return item.right - box.right + margin;
+  return 0;
+}
+
 function sameSlide(a: Slide, b: Slide): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
