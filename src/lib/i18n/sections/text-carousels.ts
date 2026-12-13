@@ -362,6 +362,13 @@ const en = {
     totals: (slides: number, characters: number) => `${slides === 1 ? "1 slide" : `${slides} slides`} · ${characters === 1 ? "1 character" : `${characters.toLocaleString("en")} characters`}`,
   },
 
+  captionPreview: {
+    title: "Roughly how the caption shows in the feed",
+    more: "… more",
+    hidden: "Shown after tapping more",
+    empty: "No caption yet.",
+  },
+
   photo: {
     none: "No photo yet",
     choose: "Choose photo",
@@ -755,6 +762,13 @@ const cs: typeof en = {
     remove: "Smazat slide",
     removeSlide: (index: number) => `Smazat slide ${index}`,
     totals: (slides: number, characters: number) => `${slides === 1 ? "1 slide" : slides < 5 ? `${slides} slidy` : `${slides} slidů`} · ${characters === 1 ? "1 znak" : characters > 1 && characters < 5 ? `${characters} znaky` : `${characters.toLocaleString("cs")} znaků`}`,
+  },
+
+  captionPreview: {
+    title: "Zhruba takhle se popisek ukáže ve feedu",
+    more: "… více",
+    hidden: "Po rozkliknutí",
+    empty: "Zatím bez popisku.",
   },
 
   photo: {
