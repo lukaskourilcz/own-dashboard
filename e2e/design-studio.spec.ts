@@ -560,6 +560,11 @@ for (const lang of ["en", "cs"] as const) {
     };
     await targets(instants);
     const scan = async (include: string) => {
+      // From the top, as in the test above, so no control sits under the sticky editor header.
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        for (const scroller of document.querySelectorAll(".mac-content-scroll")) scroller.scrollTop = 0;
+      });
       const result = await new AxeBuilder({ page: page as unknown as AxePage }).include(include).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
       return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(" | ")}`);
     };
