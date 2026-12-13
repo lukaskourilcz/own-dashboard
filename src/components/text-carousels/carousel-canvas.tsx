@@ -33,11 +33,57 @@ export function gridCropSide(height: number): number {
   return Math.max(0, (SLIDE_WIDTH - visible) / 2 / SLIDE_WIDTH);
 }
 
+/** One square of the guide grid, in slide pixels: 12 columns across the 1080 px width. */
+export const GUIDE_STEP = SLIDE_WIDTH / 12;
+
+/**
+ * Guides over the preview, never drawn into downloads: a square grid, the thirds, the two lines through the
+ * centre, and ruler ticks along the top and left edges. Lines are drawn twice, dark under light, so they show on
+ * both bright and dark photos.
+ */
+function Guides({ height }: { height: number }) {
+  const lines: Array<{ d: string; kind: "grid" | "third" | "centre" | "tick" }> = [];
+  for (let x = GUIDE_STEP; x < SLIDE_WIDTH; x += GUIDE_STEP) if (Math.abs(x - SLIDE_WIDTH / 2) > 1) lines.push({ d: `M${x} 0V${height}`, kind: "grid" });
+  for (let y = GUIDE_STEP; y < height; y += GUIDE_STEP) if (Math.abs(y - height / 2) > 1) lines.push({ d: `M0 ${y}H${SLIDE_WIDTH}`, kind: "grid" });
+  for (const share of [1 / 3, 2 / 3]) {
+    lines.push({ d: `M${SLIDE_WIDTH * share} 0V${height}`, kind: "third" });
+    lines.push({ d: `M0 ${height * share}H${SLIDE_WIDTH}`, kind: "third" });
+  }
+  lines.push({ d: `M${SLIDE_WIDTH / 2} 0V${height}`, kind: "centre" }, { d: `M0 ${height / 2}H${SLIDE_WIDTH}`, kind: "centre" });
+  // Ruler ticks every half square; longer at every square and longest at the centre.
+  const half = GUIDE_STEP / 2;
+  for (let x = half; x < SLIDE_WIDTH; x += half) {
+    const length = Math.abs(x - SLIDE_WIDTH / 2) < 1 ? 44 : Math.round(x / half) % 2 === 0 ? 24 : 12;
+    lines.push({ d: `M${x} 0V${length}`, kind: "tick" });
+  }
+  for (let y = half; y < height; y += half) {
+    const length = Math.abs(y - height / 2) < 1 ? 44 : Math.round(y / half) % 2 === 0 ? 24 : 12;
+    lines.push({ d: `M0 ${y}H${length}`, kind: "tick" });
+  }
+  const style = {
+    grid: { light: "rgba(255,255,255,0.22)", dark: "rgba(0,0,0,0.18)", dash: undefined },
+    third: { light: "rgba(255,255,255,0.45)", dark: "rgba(0,0,0,0.3)", dash: "6 6" },
+    centre: { light: "#ff3fa4", dark: "rgba(0,0,0,0.45)", dash: undefined },
+    tick: { light: "rgba(255,255,255,0.9)", dark: "rgba(0,0,0,0.55)", dash: undefined },
+  } as const;
+  return (
+    <svg aria-hidden="true" data-testid="carousel-guides" viewBox={`0 0 ${SLIDE_WIDTH} ${height}`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden rounded-md">
+      {(["dark", "light"] as const).map((tone) => (
+        <g key={tone} fill="none" transform={tone === "dark" ? "translate(1 1)" : undefined}>
+          {lines.map((line, index) => (
+            <path key={index} d={line.d} stroke={style[line.kind][tone]} strokeWidth={line.kind === "centre" ? 1.5 : 1} strokeDasharray={style[line.kind].dash} vectorEffect="non-scaling-stroke" />
+          ))}
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 /**
  * One slide drawn on a canvas at the width of its container (or `width`), sharp on high-density screens. The
  * canvas is an image to assistive technology; `label` carries the slide's text.
  */
-export function CarouselCanvas({ layout, renderer, label, width, className, decorative = false, format = "4:5", gridCrop = false }: {
+export function CarouselCanvas({ layout, renderer, label, width, className, decorative = false, format = "4:5", gridCrop = false, guides = false }: {
   layout: SlideLayout | null;
   renderer: StudioRenderer;
   label: string;
@@ -48,6 +94,8 @@ export function CarouselCanvas({ layout, renderer, label, width, className, deco
   format?: Deck["format"];
   /** Shades the parts of the slide the 3:4 profile grid crops away. */
   gridCrop?: boolean;
+  /** Shows the grid, the centre lines and the rulers over the slide. */
+  guides?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [measured, setMeasured] = useState(width ?? 0);
@@ -88,6 +136,7 @@ export function CarouselCanvas({ layout, renderer, label, width, className, deco
         className={cn("block h-auto rounded-md bg-surface-inset", width === undefined && "w-full", className)}
         style={{ aspectRatio: `${SLIDE_WIDTH} / ${height}`, ...(width !== undefined ? { width } : {}) }}
       />
+      {guides && <Guides height={height} />}
       {crop > 0 && (
         <>
           <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 rounded-l-md bg-black/55" style={{ width: `${crop * 100}%` }} />

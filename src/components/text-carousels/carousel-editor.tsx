@@ -10,6 +10,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Grid3x3,
   Merge,
   Minus,
   Paintbrush,
@@ -91,6 +92,25 @@ const TABS: Tab[] = ["text", "look", "photos", "carousel", "caption"];
 const SAVE_DELAY_MS = 800;
 type Strings = (typeof textCarousels)["en"];
 
+const GUIDES_KEY = "ods.text-carousels.guides";
+
+/** The grid over the preview is on unless the owner turned it off; the choice is remembered in this browser. */
+function readGuides(): boolean {
+  try {
+    return window.localStorage.getItem(GUIDES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function saveGuides(on: boolean) {
+  try {
+    window.localStorage.setItem(GUIDES_KEY, on ? "on" : "off");
+  } catch {
+    // A browser that blocks storage just forgets the choice.
+  }
+}
+
 function warningText(warning: SlideWarning, t: Strings["editor"]): string {
   if (warning.kind === "empty") return t.warnings.empty;
   if (warning.kind === "shrunk") return t.warnings.shrunk(warning.size);
@@ -170,6 +190,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [limitNotice, setLimitNotice] = useState(false);
   const [formatNotice, setFormatNotice] = useState(false);
   const [gridCrop, setGridCrop] = useState(false);
+  const [guides, setGuides] = useState(readGuides);
   const [exportScope, setExportScope] = useState<ExportScope | null>(null);
   const [finding, setFinding] = useState(false);
   const [fontError, setFontError] = useState(false);
@@ -409,7 +430,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
         <div className="space-y-2 lg:sticky lg:top-0 lg:self-start">
           <div className="mx-auto w-full max-w-[28rem]">
-            <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} />
+            <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
           </div>
           <div className="flex flex-wrap items-center justify-center gap-1">
             <IconButton label={e.previous} disabled={index === 0} onClick={() => go(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
@@ -433,7 +454,23 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
           {limitNotice && <p role="status" className="text-center text-xs text-foreground-muted">{e.full}</p>}
-          <div className="flex justify-center pt-1">
+          <div className="flex flex-wrap items-start justify-center gap-x-5 gap-y-3 border-t border-border pt-3">
+            <div className="flex flex-col items-center gap-1">
+              <Button
+                variant={guides ? "default" : "outline"}
+                size="sm"
+                aria-pressed={guides}
+                aria-describedby={`${fieldId}-guides-help`}
+                onClick={() => {
+                  const next = !guides;
+                  setGuides(next);
+                  saveGuides(next);
+                }}
+              >
+                <Grid3x3 aria-hidden="true" />{guides ? e.guidesHide : e.guidesShow}
+              </Button>
+              <p id={`${fieldId}-guides-help`} className="max-w-56 text-center text-[11px] text-foreground-muted">{e.guidesHelp}</p>
+            </div>
             <SwitchField label={e.gridCrop} help={e.gridCropHelp} checked={gridCrop} onChange={setGridCrop} />
           </div>
         </div>
