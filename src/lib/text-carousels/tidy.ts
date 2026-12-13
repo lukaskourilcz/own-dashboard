@@ -389,6 +389,15 @@ export function boldLineHeading(line: string): string | null {
   return match && match[1].trim().length <= 80 ? match[1].trim() : null;
 }
 
+/**
+ * A line with a row of "=" or of four or more hyphens under it is a heading, Markdown's second way to write one.
+ * The row is at least as long as the line and the line is short and no sentence; otherwise the row is a rule the
+ * writer drew. Three hyphens are always the slide break.
+ */
+export function underlinedHeading(line: string, below: string): boolean {
+  return /^(?:={3,}|-{4,})$/u.test(below) && below.length >= line.length && line !== "" && line.length <= 60 && !/[.!?…,;:]$/u.test(line) && classifyLine(line).kind === "text";
+}
+
 /** "1/ text", "2/8 text": the numbered parts of a pasted thread. Returns the part number and the text after it. */
 export function threadPart(line: string): { part: number; text: string } | null {
   const match = /^(\d{1,2})\/(?:\d{1,2})?(?:\s+(.*))?$/u.exec(line.trim());
@@ -445,6 +454,8 @@ export function leadingTitle(raw: string): { title: string; rest: string; subtit
   const lines = cleanLines(raw);
   const at = lines.findIndex(Boolean);
   if (at < 0) return null;
+  // An underlined first line reads as the heading it is.
+  if (underlinedHeading(lines[at], lines[at + 1] ?? "")) lines.splice(at, 2, `# ${lines[at]}`);
   const title = titleText(lines[at]);
   if (!title) return null;
   const second = lines[at + 1] ?? "";

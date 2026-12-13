@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bondAfter, isOneLetterWord } from "@/lib/text-carousels/czech";
-import { boldLineHeading, classifyLine, isThread, leadingTitle, markdownInline, plainSpaces, threadPart, tidyParagraph } from "@/lib/text-carousels/tidy";
+import { boldLineHeading, classifyLine, isThread, leadingTitle, markdownInline, plainSpaces, threadPart, tidyParagraph, underlinedHeading } from "@/lib/text-carousels/tidy";
 
 describe("Czech bonds between words", () => {
   it("ties one-letter prepositions and conjunctions to the next word", () => {
@@ -303,6 +303,16 @@ describe("reading pasted lines", () => {
     expect(isThread(["1/ a", "text", "2/ b", "3/8 c"])).toBe(true);
     expect(isThread(["1/2 kg mouky", "text"])).toBe(false);
     expect(isThread(["2/ b", "3/ c"])).toBe(false);
+  });
+
+  it("reads a row of = or of hyphens under a short line as its underline", () => {
+    expect(underlinedHeading("Co bylo potom", "=============")).toBe(true);
+    expect(underlinedHeading("Co bylo potom", "-------------")).toBe(true);
+    // Three hyphens are the slide break, and a row shorter than its line is a rule.
+    expect(underlinedHeading("Ano", "---")).toBe(false);
+    expect(underlinedHeading("Co bylo potom", "=====")).toBe(false);
+    // A sentence, a question, a list item, a heading and a blank line have no underline.
+    for (const line of ["Pátá část.", "Kam teď?", "- první bod", "# Nadpis", ""]) expect(underlinedHeading(line, "=".repeat(20)), line).toBe(false);
   });
 
   it("finds a title on the first line", () => {

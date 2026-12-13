@@ -684,6 +684,25 @@ describe("reading what a line is", () => {
     expect(normalizeStoryText(MARKED.headingChain)).toEqual(["**Jak upéct chleba**", "**Co budete potřebovat**", "Mouku, vodu a sůl.", SLIDE_BREAK, "**Postup**", "Smíchat a péct."]);
   });
 
+  it("reads a line underlined with a row of = or - as a heading", () => {
+    // Markdown's second way to write a heading. The row is at least as long as the line above it.
+    for (const row of ["=============", "-------------", "================"]) {
+      expect(normalizeStoryText(`Úvodní odstavec končí tady.\n\nCo bylo potom\n${row}\n\nMuž nastoupil do tramvaje a sedl si k oknu.`), row).toEqual([
+        "Úvodní odstavec končí tady.",
+        SLIDE_BREAK,
+        "**Co bylo potom**",
+        "Muž nastoupil do tramvaje a sedl si k oknu.",
+      ]);
+    }
+    expect(normalizeStoryText("Noční vlak\n==========\nVlak zastavil na malé stanici.")).toEqual(["**Noční vlak**", "Vlak zastavil na malé stanici."]);
+    // Three hyphens are the slide break, whatever stands above them.
+    expect(normalizeStoryText("Nikdy jsem nevěřil na náhody\n---\nAž do toho dne")).toEqual(["Nikdy jsem nevěřil na náhody", SLIDE_BREAK, "Až do toho dne"]);
+    // A row under a sentence, under the last line of a paragraph or shorter than its line is the owner's own rule.
+    expect(normalizeStoryText("Pátá část.\n==========\nŠestá část.")).toEqual(["Pátá část.", SLIDE_BREAK, "Šestá část."]);
+    expect(normalizeStoryText("Šli jsme dál\nCo bylo potom\n=============\nMuž nastoupil.")).toEqual(["Šli jsme dál", "Co bylo potom", SLIDE_BREAK, "Muž nastoupil."]);
+    expect(normalizeStoryText("Co bylo potom, když se setmělo\n=====\nMuž nastoupil.")).toEqual(["Co bylo potom, když se setmělo", SLIDE_BREAK, "Muž nastoupil."]);
+  });
+
   it("keeps list items apart and tells them from speech, a footnote and a date", () => {
     expect(normalizeStoryText(MARKED.starList)).toEqual(["• první odrážka", "• druhá odrážka", "Text pod seznamem."]);
     expect(normalizeStoryText(MARKED.numbered)).toEqual(["Postup:", "1. Smíchejte mouku se solí.", "2. Přidejte vodu.", "3. Pečte 40 minut."]);
@@ -970,5 +989,10 @@ describe("the title above a paste", () => {
     expect(leadingTitle(shape("title-then-wrapped"))?.title).toBe("Noc na horské chatě");
     expect(leadingTitle(shape("wrapped-heading-inside"))?.title).toBe("Jak to začalo");
     expect(leadingTitle(MARKED.capitals)?.title).toBe("JAK TO ZAČALO");
+    // An underlined first line is a heading too, with or without a blank line after its row.
+    const body = "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího.";
+    expect(leadingTitle(`Noční vlak\n==========\n\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    expect(leadingTitle(`Noční vlak\n----------\n${body}`)).toEqual({ title: "Noční vlak", rest: body });
+    expect(leadingTitle(`Noční vlak\n==========\nPříběh jedné cesty\n\n${body}`)).toEqual({ title: "Noční vlak", subtitle: "Příběh jedné cesty", rest: body });
   });
 });

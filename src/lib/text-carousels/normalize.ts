@@ -10,7 +10,7 @@
  * changes nothing.
  */
 
-import { boldLineHeading, classifyLine, cleanLines, escapeStrayMarks, isThread, markdownInline, threadPart, tidyParagraph } from "./tidy";
+import { boldLineHeading, classifyLine, cleanLines, escapeStrayMarks, isThread, markdownInline, threadPart, tidyParagraph, underlinedHeading } from "./tidy";
 
 /** A line of three or more dashes forces a new slide when a story is split. */
 export const SLIDE_BREAK = "---";
@@ -204,7 +204,18 @@ function readLines(lines: string[]): Line[] {
   const thread = isThread(stripped.filter(Boolean));
   const out: Line[] = [];
   let fenced = false;
-  for (const line of stripped) {
+  // A line that is a paragraph by itself: no running text stands right above it.
+  const lone = (index: number) => !stripped[index - 1] || classifyLine(stripped[index - 1]).kind !== "text";
+  for (const [index, line] of stripped.entries()) {
+    // A lone line with a row under it is a heading, and the row goes.
+    if (!fenced && lone(index) && underlinedHeading(line, stripped[index + 1] ?? "")) {
+      out.push({ kind: "heading", text: line });
+      continue;
+    }
+    if (!fenced && index > 0 && lone(index - 1) && underlinedHeading(stripped[index - 1], line)) {
+      out.push({ kind: "blank" });
+      continue;
+    }
     const part = thread ? threadPart(line) : null;
     const read = part ? ({ kind: "break", text: part.text } as const) : classifyLine(line);
     if (read.kind === "skip") {
