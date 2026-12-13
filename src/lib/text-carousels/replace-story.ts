@@ -44,6 +44,11 @@ export type ReplaceStoryResult = {
   asked: number;
 };
 
+/** How many text slides the carousel has room for: 19 beside one cover, as a new carousel, and fewer beside more. */
+export function textRoom(deck: Deck): number {
+  return Math.min(MAX_SLIDES - 1, MAX_SLIDES - deck.slides.filter((slide) => slide.kind !== "text").length);
+}
+
 /** Line ends as `cleanLines` reads them, so the raw lines and the cleaned ones keep the same numbers. */
 const LINE_SPLIT = /\r\n?|[\n\u000b\u000c\u0085\u2028\u2029]/u;
 /** A row of = or of four or more hyphens under a line makes that line a heading. */
@@ -115,10 +120,8 @@ function storyOf(text: string, title: string, subtitle: string): string {
 export function replaceStory(deck: Deck, input: StoryInput, measureFor: MeasureFor, options: { size?: number } = {}): ReplaceStoryResult {
   const asked = options.size ?? deck.bodySize;
   const oldText = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
-  const kept = deck.slides.filter((slide) => slide.kind !== "text");
   const cover = deck.slides.find((slide): slide is CoverSlide => slide.kind === "cover") ?? null;
-  // A new carousel holds 19 text slides beside its cover; slides kept besides the cover take room from the text.
-  const room = Math.min(MAX_SLIDES - 1, MAX_SLIDES - kept.length);
+  const room = textRoom(deck);
   const unchanged: ReplaceStoryResult = { deck, truncated: false, rest: [], detectedTitle: null, detectedSubtitle: null, otherTitle: null, paragraphs: 0, wrapped: false, size: deck.bodySize, asked };
   if (!cleanLines(input.text).some(Boolean)) return unchanged;
 
