@@ -14,6 +14,7 @@ import {
   makeDefaultStyle,
   mergeUp,
   mergeWithNext,
+  moveOverflowOnward,
   moveSlideTo,
   removeFromLibrary,
   removeSlides,
@@ -23,6 +24,7 @@ import {
   updateSlide,
 } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
+import { bodyHeight, bodyRoom, setBody } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { DeckSchema, MAX_BODY_CHARS, MAX_LIBRARY, MAX_SLIDES, slidePhoto, textStyle, uploadPaths, type Deck, type Format, type Photo, type TextSlide } from "@/lib/text-carousels/model";
 
@@ -209,8 +211,18 @@ describe("slides", () => {
 /** Sentences about trains, numbered so that a lost or doubled one shows. */
 const sentence = (index: number) => `Vlak ${index} projel údolím a zastavil u malé stanice pod lesem.`;
 const paragraph = (from: number, count: number) => Array.from({ length: count }, (_, index) => sentence(from + index)).join(" ");
+/** Three paragraphs of 14, 9 and 17 sentences, about 2,400 characters: some slides start inside a paragraph. */
+const LONG = [paragraph(1, 14), paragraph(15, 9), paragraph(24, 17)].join("\n\n");
 const make = (text: string, format: Format = "4:5") => createDeck({ text, title: "Vlak", subtitle: "", format }, metricsMeasureFor).deck;
 const bodies = (deck: Deck) => texts(deck).map((slide) => slide.body);
+/** The whole text of a deck on one line, a slide that continues a paragraph read as one with the slide before. */
+const wholeText = (deck: Deck) => bodies(deck).join(" ").replace(/\s+/g, " ");
+const heightOf = (deck: Deck, slide: TextSlide) => {
+  const size = slide.size ?? deck.bodySize;
+  const style = textStyle(deck, slide);
+  return bodyHeight(setBody(slide.body, size, metricsMeasureFor, style), size, style.lineHeight);
+};
+const holdsAll = (deck: Deck) => texts(deck).every((slide) => heightOf(deck, slide) <= bodyRoom(slide, deck, metricsMeasureFor));
 
 describe("splitting at the caret", () => {
   it("says why a slide cannot be split", () => {
@@ -289,5 +301,66 @@ describe("joining into the slide before", () => {
     const two = insertTextSlide(updateSlide(deck, slide.id, { body: long }), slide.id, long);
     expect(long.length * 2).toBeGreaterThan(MAX_BODY_CHARS);
     expect(mergeUp(two.deck, two.id as string)).toEqual({ deck: two.deck, id: null, offset: 0 });
+  });
+});
+
+describe("moving overflow onward", () => {
+  /** A deck whose slides are all full to the brim: split at the usual size, then set in larger text. */
+  const brimful = () => {
+    const deck = make(Array.from({ length: 4 }, (_, index) => paragraph(index * 30 + 1, 30)).join("\n\n"));
+    return { ...deck, bodySize: 44 };
+  };
+
+  it("leaves a deck alone when every slide holds its text", () => {
+    const deck = make(LONG);
+    expect(moveOverflowOnward(deck, metricsMeasureFor)).toEqual({ deck, moved: 0, truncated: false });
+    expect(moveOverflowOnward(deck, metricsMeasureFor).deck).toBe(deck);
+  });
+
+  it("passes text on from slide to slide until every slide holds its text", () => {
+    const deck = brimful();
+    const [first] = texts(deck);
+    // One more paragraph on the first slide: one step would only push the trouble to the second slide.
+    const crowded = updateSlide(deck, first.id, { body: `${paragraph(900, 4)}\n${first.body}` });
+    expect(holdsAll(crowded)).toBe(false);
+    const { deck: fixed, moved, truncated } = moveOverflowOnward(crowded, metricsMeasureFor);
+    expect(truncated).toBe(false);
+    expect(moved).toBeGreaterThan(3);
+    expect(holdsAll(fixed)).toBe(true);
+    expect(wholeText(fixed)).toBe(wholeText(crowded));
+    expect(texts(fixed).length).toBeGreaterThanOrEqual(texts(crowded).length);
+    expect(texts(fixed).every((slide) => slide.body.length <= MAX_BODY_CHARS)).toBe(true);
+    expect(DeckSchema.safeParse(fixed).success).toBe(true);
+    expect(moveOverflowOnward(fixed, metricsMeasureFor)).toEqual({ deck: fixed, moved: 0, truncated: false });
+  });
+
+  it("starts at the slide it is given", () => {
+    const deck = brimful();
+    const [first, second] = texts(deck);
+    const crowded = updateSlide(updateSlide(deck, first.id, { body: `${paragraph(900, 4)}\n${first.body}` }), second.id, { body: `${paragraph(950, 4)}\n${second.body}` });
+    const { deck: fixed, moved } = moveOverflowOnward(crowded, metricsMeasureFor, second.id);
+    expect(moved).toBeGreaterThan(0);
+    expect(texts(fixed)[0].body).toBe(texts(crowded)[0].body);
+    expect(wholeText(fixed)).toBe(wholeText(crowded));
+    expect(holdsAll({ ...fixed, slides: fixed.slides.filter((slide) => slide.id !== first.id) })).toBe(true);
+  });
+
+  it("says so when the carousel is full and loses no text", () => {
+    let deck = make(LONG);
+    const [first] = texts(deck);
+    while (deck.slides.length < MAX_SLIDES) deck = insertTextSlide(deck, deck.slides[deck.slides.length - 1].id, "Krátký text.").deck;
+    const last = texts(deck)[texts(deck).length - 1];
+    const crowded = updateSlide(deck, last.id, { body: paragraph(1, 28) });
+    expect(holdsAll(crowded)).toBe(false);
+    const { deck: stuck, moved, truncated } = moveOverflowOnward(crowded, metricsMeasureFor);
+    expect({ moved, truncated }).toEqual({ moved: 0, truncated: true });
+    expect(stuck).toBe(crowded);
+    // Overflow further up still moves on, into the slides that have room.
+    const early = updateSlide(deck, first.id, { body: `${texts(deck)[0].body} ${paragraph(900, 12)}` });
+    const result = moveOverflowOnward(early, metricsMeasureFor);
+    expect(result.truncated).toBe(false);
+    expect(result.deck.slides).toHaveLength(MAX_SLIDES);
+    expect(wholeText(result.deck)).toBe(wholeText(early));
+    expect(holdsAll(result.deck)).toBe(true);
   });
 });

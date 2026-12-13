@@ -163,19 +163,13 @@ export function moveSlide(deck: Deck, id: string, by: -1 | 1): Deck {
   return { ...deck, slides: settleContinues(deck.slides, slides) };
 }
 
-/**
- * Moves the part of a text slide that does not fit at the deck size to the start of the next text slide, or to a
- * new slide after it. A paragraph cut by the move stays one paragraph: the slide that takes its end is marked as
- * continuing, and text moved in front of a slide that continued this one joins it after a space. Returns the deck
- * unchanged when everything fits, and when the moved text has nowhere to go.
- */
-export function moveOverflow(deck: Deck, id: string, measureFor: MeasureFor): Deck {
-  const index = deck.slides.findIndex((slide) => slide.id === id);
+/** One slide gives the text it cannot hold to the slide after it. "stuck": it holds too much and there is nowhere to put it. */
+function overflowStep(deck: Deck, index: number, measureFor: MeasureFor): { deck: Deck; state: "fits" | "moved" | "stuck" } {
   const slide = deck.slides[index];
-  if (!slide || slide.kind !== "text") return deck;
+  if (!slide || slide.kind !== "text") return { deck, state: "fits" };
   const size = slide.size ?? deck.bodySize;
   const { head, tail, continues } = splitOverflow(slide.body, size, measureFor, bodyRoom(slide, deck, measureFor), textStyle(deck, slide));
-  if (!tail || !head) return deck;
+  if (!tail || !head) return { deck, state: "fits" };
   const slides = [...deck.slides];
   slides[index] = { ...slide, body: head };
   const next = slides[index + 1];
@@ -183,8 +177,37 @@ export function moveOverflow(deck: Deck, id: string, measureFor: MeasureFor): De
   // A next slide that cannot take the text (a body holds 2,000 characters) is left alone and a slide is added.
   if (next?.kind === "text" && joined !== null && joined.length <= MAX_BODY_CHARS) slides[index + 1] = continuing({ ...next, body: joined }, continues);
   else if (slides.length < MAX_SLIDES) slides.splice(index + 1, 0, continuing(emptyTextSlide(tail), continues));
-  else return deck;
-  return { ...deck, slides };
+  else return { deck, state: "stuck" };
+  return { deck: { ...deck, slides }, state: "moved" };
+}
+
+/**
+ * Moves the part of a text slide that does not fit at the deck size to the start of the next text slide, or to a
+ * new slide after it. A paragraph cut by the move stays one paragraph: the slide that takes its end is marked as
+ * continuing, and text moved in front of a slide that continued this one joins it after a space. Returns the deck
+ * unchanged when everything fits, and when the moved text has nowhere to go.
+ */
+export function moveOverflow(deck: Deck, id: string, measureFor: MeasureFor): Deck {
+  return overflowStep(deck, deck.slides.findIndex((slide) => slide.id === id), measureFor).deck;
+}
+
+/**
+ * Moves overflow onward through the carousel. Every text slide from the first (or from `fromId`) to the last gives
+ * the text it cannot hold to the slide after it, which may then have to pass text on in turn; a slide is added
+ * where there is none to take it. `moved` counts the slides that gave text away. `truncated` is true when a slide
+ * still holds more than fits because the carousel is full.
+ */
+export function moveOverflowOnward(deck: Deck, measureFor: MeasureFor, fromId?: string): { deck: Deck; moved: number; truncated: boolean } {
+  let current = deck;
+  let moved = 0;
+  let truncated = false;
+  for (let index = fromId ? Math.max(0, deck.slides.findIndex((slide) => slide.id === fromId)) : 0; index < current.slides.length; index += 1) {
+    const step = overflowStep(current, index, measureFor);
+    current = step.deck;
+    if (step.state === "moved") moved += 1;
+    if (step.state === "stuck") truncated = true;
+  }
+  return { deck: current, moved, truncated };
 }
 
 /** Moves a slide to a new position (drag and drop). */
