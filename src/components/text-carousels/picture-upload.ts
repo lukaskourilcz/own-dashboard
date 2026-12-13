@@ -41,6 +41,20 @@ export type PreparedCover = PreparedPicture & {
   cutInPieces?: boolean;
 };
 
+/**
+ * What happened to a logo's background: the file had see-through parts already ("clear"), its plain background was
+ * taken away ("removed"), or none was found and the logo keeps it ("kept").
+ */
+export type LogoStatus = "clear" | "removed" | "kept";
+
+export type PreparedLogo = {
+  /** The file as stored when the owner keeps it. `mono` is true for a mark in one colour. */
+  original: PreparedPicture & { mono: boolean };
+  /** The mark without its background; null when the file was clear already or no plain background was found. */
+  cut: (PreparedPicture & { mono: boolean }) | null;
+  status: LogoStatus;
+};
+
 /** The size a picture is stored at: its longer side at most `maxSide`. A bitmap is never made larger. */
 export function scaledSize(width: number, height: number, maxSide: number, enlarge = false): { width: number; height: number } {
   const longer = Math.max(width, height);
@@ -191,6 +205,17 @@ export async function preparePicture(file: Blob, maxSide: number, options: { svg
   const cut = removeBackdrop(pixels, backdrop);
   if (!cut) return { ...original, cut: null, backdropFailed: true };
   return { ...original, cut: { blob: await encode(cut, true), width: cut.width, height: cut.height, alpha: true, sample: samplePixels(cut) }, backdropFailed: false, cutInPieces: cut.whole < ONE_PIECE };
+}
+
+/**
+ * A logo file as it is uploaded, at most LOGO_SIDE on its longer side; an SVG is allowed. The background is not
+ * taken away yet and the colours are not read yet: a logo with see-through parts is "clear", any other is "kept",
+ * and neither counts as one colour. A file that cannot be read as a picture fails with NOT_IMAGE.
+ */
+export async function prepareLogo(file: Blob): Promise<PreparedLogo> {
+  const prepared = await preparePicture(file, LOGO_SIDE, { svg: true });
+  const original = { blob: prepared.blob, width: prepared.width, height: prepared.height, alpha: prepared.alpha, sample: prepared.sample, mono: false };
+  return { original, cut: null, status: prepared.alpha ? "clear" : "kept" };
 }
 
 /** A small copy of a picture that is already loaded, for the palette; null where no canvas can be made. */
