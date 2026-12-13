@@ -435,6 +435,27 @@ describe("text with no place to break within what a slide holds", () => {
     }
     expect(changed).toEqual([]);
   });
+
+  it("cuts a long word before the marks that stand at the cut", () => {
+    // Parts of one long word in up to five styles, with the cut falling on every character of the marks between
+    // them. A cut inside the marks parts a mark in two or leaves marks that format nothing at the end of a slide.
+    // A cut that stepped back 8 characters at most did that in 13 of these 258 words.
+    const WORDS = {
+      "three styles": `**__==${"b".repeat(40)}==__****__==${"c".repeat(600)}==__**`,
+      "five styles": `**__~~==*${"b".repeat(40)}*==~~__****__~~==*${"c".repeat(600)}*==~~__**`,
+      "stars behind backslashes, then bold": `${"\\*".repeat(6)}**${"c".repeat(600)}**`,
+    };
+    const changed: string[] = [];
+    for (const [name, word] of Object.entries(WORDS)) {
+      for (let before = 1_900; before <= 1_985; before += 1) {
+        const text = `Slovo ${"a".repeat(before)}${word} konec.`;
+        const { bodies } = paginateStory([text], { size: 36, measureFor, height: splitHeight(FORMAT_HEIGHTS["4:5"]) });
+        const whole = bodies.map(styled).join("") === styled(text);
+        if (!whole || bodies.some((body) => /(?:\*\*\*\*|____|~~~~|====)$/u.test(body))) changed.push(`${name}, ${before} letters before`);
+      }
+    }
+    expect(changed).toEqual([]);
+  });
 });
 
 describe("even slides", () => {
