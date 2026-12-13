@@ -274,7 +274,7 @@ describe("2026-10-23 TikTok chart spend (#167)", () => {
 
 describe("2026-12-13 Design studio carousels", () => {
   it("keeps carousels own-only and their photos private to the owner's folder", () => {
-    const sql = code("20261213090000_design_carousels.sql");
+    const sql = code("20261213042759_design_carousels.sql");
     expect(sql).toMatch(/revoke all on public\.design_carousels from public, anon, authenticated/);
     expect(sql).toMatch(/alter table public\.design_carousels enable row level security/);
     for (const action of ["select", "insert", "update", "delete"]) expect(sql).toMatch(new RegExp(`design_carousels_${action}_own[^;]*\\(select auth\\.uid\\(\\)\\) = user_id`));

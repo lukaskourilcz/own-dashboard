@@ -226,7 +226,7 @@ The migrations, in the order they run:
 126. `20261210200000_growth_plan_checks.sql` — Growth plans: the ticks for the daily tasks of the two 21-day plans, own-only.
 127. `20261210210000_public_link_library.sql` — Links: `public_description`, the text a link needs to show on the public link library page.
 128. `20261210230000_link_icons.sql` — Links: `icon_url`, an icon address for a link whose site the favicon service does not know.
-129. `20261213090000_design_carousels.sql` — Design studio: `design_carousels`, the owner's text carousels, and the private `design-studio-photos` bucket for their photos.
+129. `20261213042759_design_carousels.sql` — Design studio: `design_carousels`, the owner's text carousels, and the private `design-studio-photos` bucket for their photos.
 
 
 The migration guide describes migrations 1–6 under Apply and Verify and gives every later migration its own entry. The first 38 migrations were verified in production on 2026-09-28. Production holds migrations 1–63 (through `20261021125123`); its history matches this list since the 22 October reconciliation. Migrations 64–86, the 23 files marked unapplied, wait for the owner's `npx supabase db push --linked`.
