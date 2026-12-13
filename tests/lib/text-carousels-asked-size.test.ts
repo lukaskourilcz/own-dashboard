@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { historyReducer } from "@/components/text-carousels/use-deck-history";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { askedSizeOf, createDeck, duplicateSlide, insertTextSlide, moveSlideTo, removeSlide, resizeText, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
+import { askedSizeOf, createDeck, duplicateSlide, hasTextToSplit, insertTextSlide, moveSlideTo, removeSlide, resizeText, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { memoMeasureFor } from "@/lib/text-carousels/layout";
 import { figtreeMeasureFor, metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { BODY_SIZE_MAX, BODY_SIZE_MIN, DeckSchema, parseDeck, slidePhoto, type Deck, type TextSlide } from "@/lib/text-carousels/model";
@@ -272,6 +272,23 @@ describe("a new split keeps the carousel whole and in order", () => {
     const story = resplitDeck(updateSlide(front, emptyId, { body: "Ráno jsme vyšli z chaty." }), measureFor).deck;
     expect(story.slides[0]).toMatchObject({ kind: "text" });
     expect(story.slides[story.slides.length - 1]).toBe(cover);
+  });
+
+  it("knows which slides hold text a split keeps, as the editor asks before it offers a split", () => {
+    const made = createDeck({ text: "Text.", title: "Noční vlak", subtitle: "" }, measureFor).deck;
+    const given = (change: { body: string; quote?: string }) => updateSlide(made, made.slides[1].id, change);
+    const splitInto = (deck: Deck) => textSlides(resplitDeck(deck, measureFor).deck).length;
+    // Blank lines, break lines and a pull quote are not text: the split gives no text slide.
+    for (const change of [{ body: "" }, { body: " \n " }, { body: "---" }, { body: " --- " }, { body: "---\n\n---" }, { body: "", quote: "Ticho před bouřkou." }]) {
+      expect(hasTextToSplit(given(change).slides[1])).toBe(false);
+      expect(splitInto(given(change))).toBe(0);
+    }
+    // Any other line is text, also beside a break line and when it only looks like one.
+    for (const body of ["Text.", "---\nText.", "Text.\n---", "----", "- - -"]) {
+      expect(hasTextToSplit(given({ body }).slides[1])).toBe(true);
+      expect(splitInto(given({ body }))).toBe(1);
+    }
+    expect(hasTextToSplit(made.slides[0])).toBe(false);
   });
 
   it("leaves one empty slide when there is no cover and no text", () => {

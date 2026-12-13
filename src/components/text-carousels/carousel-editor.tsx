@@ -45,6 +45,7 @@ import {
   clearPhoto,
   copyFormat,
   duplicateSlide,
+  hasTextToSplit,
   insertTextSlide,
   makeDefaultStyle,
   mergeUp,
@@ -647,8 +648,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
 
   /** The dialog that splits the text again, open on a number of text slides or on automatic (null). */
   const [resplitting, setResplitting] = useState<{ slides: number | null } | null>(null);
-  /** Nothing to split: the slide font is still loading or no text slide has text. Both buttons that open the dialog are off then. */
-  const nothingToSplit = !canMeasure || !deck.slides.some((item) => item.kind === "text" && item.body.trim());
+  /** Nothing to split: the slide font is still loading or no text slide has text a split would keep. Both buttons that open the dialog are off then. */
+  const nothingToSplit = !canMeasure || !deck.slides.some(hasTextToSplit);
   /**
    * Splits the text again. A split that made the text smaller leaves the size the owner asked for in the deck
    * (`askedSize`) and the next split asks for it again. It travels with the deck, so that also works in a carousel

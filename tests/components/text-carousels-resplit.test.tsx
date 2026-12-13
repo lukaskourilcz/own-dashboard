@@ -320,6 +320,37 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(notice().textContent).toBe("");
   });
 
+  it("does not offer a new split when the text slides hold only break lines or a pull quote", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    // Three text slides a split would drop: break lines only, and a pull quote with no text.
+    const dropped = [{ body: "---" }, { body: " --- \n\n---" }, { body: "", quote: "Ticho před bouřkou." }];
+    const slides = carousel.deck.slides.slice(0, 4).map((slide, index) => (slide.kind === "text" ? { ...slide, ...dropped[index - 1] } : slide));
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
+    expect(thumbs()).toBe(4);
+    expect(button(e.changeCount, editor()).disabled).toBe(true);
+    await press(button(e.changeCount, editor()));
+    expect(dialog()).toBeNull();
+    // The split used to run here too and answered "Text split again into 0 slides."
+    await press(carouselTab());
+    expect(button(e.resplit, editor()).disabled).toBe(true);
+    await press(button(e.resplit, editor()));
+    expect(dialog()).toBeNull();
+    expect(notice().textContent).toBe("");
+  });
+
+  it("offers a new split when a slide holds text beside a break line", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    const slides = carousel.deck.slides.slice(0, 2).map((slide) => (slide.kind === "text" ? { ...slide, body: "První část cesty vlakem.\n---\nDruhá část cesty vlakem." } : slide));
+    await openEditor({ ...carousel, deck: { ...carousel.deck, slides } });
+    expect(thumbs()).toBe(2);
+    expect(button(e.changeCount, editor()).disabled).toBe(false);
+    await openFromTab();
+    await press(button(e.resplitConfirm, dialog()!));
+    // The break line still divides the text: the cover and two text slides.
+    expect(thumbs()).toBe(3);
+    expect(notice().textContent).toContain(e.resplitDone(2));
+  });
+
   it("offers a new split from both places as soon as one text slide has text", async () => {
     const carousel = carouselOf(EVEN_STORY);
     const slides = carousel.deck.slides.slice(0, 3).map((slide, index) => (slide.kind === "text" && index === 1 ? { ...slide, body: "" } : slide));
