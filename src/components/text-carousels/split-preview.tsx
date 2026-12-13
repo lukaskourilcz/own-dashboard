@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { plainText } from "@/lib/text-carousels/inline";
 import type { Deck } from "@/lib/text-carousels/model";
+import type { SlideCount } from "@/lib/text-carousels/paginate";
 import { cn } from "@/lib/utils";
 
 type Strings = (typeof textCarousels)["en"]["create"];
@@ -27,6 +28,8 @@ export type SplitState =
       rest: string;
       /** The story changed since this split and the next one is on its way. */
       stale: boolean;
+      /** How a number of slides the owner chose came out; left out when the split was automatic. */
+      count?: SlideCount;
     };
 
 /** The text slides of a split as the preview lists them: marks like **bold** removed, paragraphs run together. */
@@ -53,7 +56,7 @@ function statusText(state: SplitState, t: Strings): string {
 
 /**
  * How the pasted story splits, shown while it is still in the dialog: the slide count and text size, a warning
- * when the text had to shrink or was cut, and the text of every slide. From the `lg` breakpoint it fills the
+ * when the text had to shrink, was cut or could not have the chosen number of slides, and the text of every slide. From the `lg` breakpoint it fills the
  * column beside the form and its list scrolls; below it the list opens with a button.
  */
 export function SplitPreview({ state, t, className }: { state: SplitState; t: Strings; className?: string }) {
@@ -79,6 +82,8 @@ export function SplitPreview({ state, t, className }: { state: SplitState; t: St
           {statusText(state, t)}
         </p>
         {ready && !ready.truncated && ready.size < ready.asked && <p className="text-xs text-warning">{t.shrunk(ready.size, ready.asked)}</p>}
+        {ready && !ready.truncated && ready.count?.outcome === "more" && <p className="text-xs text-warning">{t.countMore(ready.count.asked, ready.bodies.length)}</p>}
+        {ready && !ready.truncated && ready.count?.outcome === "fewer" && <p className="text-xs text-warning">{t.countFewer(ready.count.asked, ready.bodies.length)}</p>}
         {ready?.truncated && (
           <div className="space-y-1.5">
             <p role="alert" className="text-sm text-destructive">{t.previewTruncated(ready.rest.length)}</p>

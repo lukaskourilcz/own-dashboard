@@ -21,6 +21,8 @@ const STORY = [`${SENTENCE} Sníh padal na **střechy vagonů** a nikdo nevystou
 const LONG_STORY = Array.from({ length: 12 }, () => Array.from({ length: 10 }, () => SENTENCE).join(" ")).join("\n\n");
 /** Twenty-five forced slides: more than a carousel holds at any size. */
 const CUT_STORY = Array.from({ length: 25 }, (_, index) => `Část ${index + 1}. ${SENTENCE}`).join("\n\n---\n\n");
+/** Four paragraphs of five sentences: four slides at 36 px on its own, two only at 34 px. */
+const EVEN_STORY = Array.from({ length: 4 }, () => Array.from({ length: 5 }, () => SENTENCE).join(" ")).join("\n\n");
 const CHOICES_KEY = "ods.text-carousels.new";
 
 type Created = { title: string; deck: Deck };
@@ -341,6 +343,180 @@ describe("New carousel dialog", () => {
     // With nothing being created, Esc closes the dialog as usual.
     await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(closed).toEqual([false]);
+  });
+});
+
+describe("New carousel dialog: number of slides", () => {
+  const c = textCarousels.en.count;
+  const count = () => dialog().querySelector<HTMLInputElement>(`input[aria-label="${c.label}"]`)!;
+  const listed = () => dialog().querySelectorAll("ol > li").length;
+  const textSlides = (deck: Deck) => deck.slides.filter((slide) => slide.kind === "text").length;
+  const press = (name: string) => act(async () => { button(name).click(); });
+
+  it("opens on automatic and shows the number the split gives", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    expect(button(c.auto).getAttribute("aria-pressed")).toBe("true");
+    expect(count().value).toBe("");
+    expect(count().placeholder).toBe("");
+    expect(dialog().textContent).toContain(c.helpAuto);
+    // The control sits above the story field.
+    expect(count().compareDocumentPosition(field(t.text)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await type(field<HTMLTextAreaElement>(t.text), EVEN_STORY);
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(4, 36));
+    expect(count().value).toBe("");
+    expect(count().placeholder).toBe("4");
+    expect(button(c.auto).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("counts on from the automatic number with the buttons, and the preview follows", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), EVEN_STORY);
+    await wait(400);
+
+    await press(c.more);
+    expect(count().value).toBe("5");
+    expect(button(c.auto).getAttribute("aria-pressed")).toBe("false");
+    expect(dialog().textContent).toContain(c.helpChosen);
+    expect(dialog().textContent).not.toContain(c.helpAuto);
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(5, 36));
+    expect(listed()).toBe(5);
+
+    await press(c.fewer);
+    await press(c.fewer);
+    expect(count().value).toBe("3");
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(3, 36));
+    expect(listed()).toBe(3);
+
+    // The carousel is made with the same number: three text slides after the cover.
+    await submit();
+    expect(textSlides(created[0].deck)).toBe(3);
+    expect(created[0].deck.slides[0].kind).toBe("cover");
+    expect(created[0].deck.bodySize).toBe(36);
+    expect(notices).toEqual([[]]);
+  });
+
+  it("takes a typed number, sets the text smaller for it and goes back to automatic", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), EVEN_STORY);
+    await wait(400);
+
+    await type(count(), "2");
+    expect(count().value).toBe("2");
+    expect(button(c.auto).getAttribute("aria-pressed")).toBe("false");
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(2, 34));
+    expect(listed()).toBe(2);
+    // Two slides hold the story only at 34 px: the notice about smaller text covers a chosen number too.
+    expect(dialog().textContent).toContain(t.shrunk(34, 36));
+    expect(dialog().querySelector('[role="alert"]')).toBeNull();
+
+    await press(c.auto);
+    expect(count().value).toBe("");
+    expect(button(c.auto).getAttribute("aria-pressed")).toBe("true");
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(4, 36));
+    expect(count().placeholder).toBe("4");
+    expect(dialog().textContent).not.toContain(t.shrunk(34, 36));
+
+    await type(count(), "2");
+    await submit();
+    expect(textSlides(created[0].deck)).toBe(2);
+    expect(created[0].deck.bodySize).toBe(34);
+    expect(notices).toEqual([[t.shrunk(34, 36)]]);
+  });
+
+  it("keeps the number between 1 and 19 and takes an emptied field for automatic", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    // Before a story is in, the buttons start from one slide.
+    await press(c.more);
+    expect(count().value).toBe("1");
+    expect(button(c.fewer).disabled).toBe(true);
+    await type(count(), "40");
+    expect(count().value).toBe("19");
+    expect(button(c.more).disabled).toBe(true);
+    await type(count(), "0");
+    expect(count().value).toBe("1");
+    await type(count(), "7 slidů");
+    expect(count().value).toBe("7");
+    await type(count(), "");
+    expect(count().value).toBe("");
+    expect(button(c.auto).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("says so when the text needs more slides than the number", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), EVEN_STORY);
+    await type(count(), "1");
+    await wait(400);
+    // One slide holds 2,000 characters at most, so the story takes two.
+    expect(status().textContent).toBe(t.previewStatus(2, 34));
+    expect(dialog().textContent).toContain(t.countMore(1, 2));
+    expect(dialog().querySelector('[role="alert"]')).toBeNull();
+
+    await submit();
+    expect(textSlides(created[0].deck)).toBe(2);
+    expect(notices).toEqual([[t.shrunk(34, 36), t.countMore(1, 2)]]);
+  });
+
+  it("says so when the text has too few sentences for the number", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), `${SENTENCE} ${SENTENCE}`);
+    await type(count(), "6");
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(2, 36));
+    expect(dialog().textContent).toContain(t.countFewer(6, 2));
+    expect(dialog().textContent).not.toContain(t.countMore(6, 2));
+
+    await submit();
+    expect(textSlides(created[0].deck)).toBe(2);
+    expect(notices).toEqual([[t.countFewer(6, 2)]]);
+  });
+
+  it("leaves the story cut as before when it needs more slides than a carousel holds", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), CUT_STORY);
+    await type(count(), "5");
+    await wait(500);
+    const rest = createDeck({ text: CUT_STORY, title: "", subtitle: "", photo: null, format: "4:5", size: 36 }, metricsMeasureFor).rest.join("\n\n");
+    expect(status().textContent).toBe(t.previewStatus(19, 22));
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.previewTruncated(rest.length));
+    // The alert about the cut says it all: no second line about the number.
+    expect(dialog().textContent).not.toContain(t.countMore(5, 19));
+
+    await submit();
+    expect(notices).toEqual([[t.truncated(rest.length)]]);
+  });
+
+  it("starts every opening on automatic", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), EVEN_STORY);
+    await type(count(), "6");
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(6, 36));
+
+    await act(async () => {
+      root.render(<NewCarouselDialog open={false} onOpenChange={(next) => closed.push(next)} store={store} renderer={renderer} onCreated={(_, list) => notices.push(list)} />);
+    });
+    expect(dialog()).toBeNull();
+    await open(store);
+    // The story is still there; the number is not.
+    expect(field<HTMLTextAreaElement>(t.text).value).toBe(EVEN_STORY);
+    expect(count().value).toBe("");
+    expect(button(c.auto).getAttribute("aria-pressed")).toBe("true");
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(4, 36));
   });
 });
 

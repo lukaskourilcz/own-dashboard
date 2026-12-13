@@ -11,10 +11,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { applyPhoto, createDeck } from "@/lib/text-carousels/deck";
-import { BODY_SIZE_DEFAULT, BODY_SIZE_MAX, BODY_SIZE_MIN, FORMATS, MAX_SOURCE_CHARS, type Carousel, type Deck, type Format, type Photo } from "@/lib/text-carousels/model";
+import { BODY_SIZE_DEFAULT, BODY_SIZE_MAX, BODY_SIZE_MIN, FORMATS, MAX_SLIDES, MAX_SOURCE_CHARS, type Carousel, type Deck, type Format, type Photo } from "@/lib/text-carousels/model";
 import type { LineBreaks } from "@/lib/text-carousels/normalize";
 import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
 import type { CarouselStore } from "./use-carousel-store";
+import { SlideCountField } from "./slide-count-field";
 import { previewBodies, SplitPreview, type SplitState } from "./split-preview";
 import { Choice, Legend } from "./style-controls";
 import type { StudioRenderer } from "./use-studio-renderer";
@@ -143,6 +144,14 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   // How this paste's line breaks are read; a choice for one story, so it is not remembered.
   const [lineBreaks, setLineBreaks] = useState<LineBreaks>("auto");
   const hasLines = useMemo(() => SINGLE_BREAK.test(text), [text]);
+  // How many text slides the story is split into; null is automatic. A choice for one story: every opening of
+  // the dialog starts on automatic.
+  const [slides, setSlides] = useState<number | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setSlides(null);
+  }
   const [choices, setChoices] = useState(readChoices);
   const { format, size } = choices;
   const choose = (change: Partial<NewCarouselChoices>) => {
@@ -175,14 +184,14 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
 
   // The split is previewed from a settled, deferred copy of the form, so typing and pasting stay quick; the same
   // copy is never split twice.
-  const draft = useMemo(() => ({ open, text, title, subtitle, sourceDeck, format, size, lineBreaks }), [open, text, title, subtitle, sourceDeck, format, size, lineBreaks]);
+  const draft = useMemo(() => ({ open, text, title, subtitle, sourceDeck, format, size, lineBreaks, slides }), [open, text, title, subtitle, sourceDeck, format, size, lineBreaks, slides]);
   const shown = useDeferredValue(useSettled(draft, PREVIEW_DELAY_MS));
   const shownMeasure = measurer && (!shown.sourceDeck || fontsReady(shown.sourceDeck)) ? measurer : null;
   const split = useMemo(() => {
     if (!shown.open || !shownMeasure || !shown.text.trim()) return null;
     try {
-      const made = createDeck({ text: shown.text, title: shown.title, subtitle: shown.subtitle, photo: null, lineBreaks: shown.lineBreaks, ...lookOf(shown.sourceDeck, shown.format, shown.size) }, shownMeasure);
-      return { bodies: previewBodies(made.deck), size: made.deck.bodySize, truncated: made.truncated, rest: made.rest.join("\n\n"), detectedTitle: made.detectedTitle, detectedSubtitle: made.detectedSubtitle, paragraphs: made.paragraphs, wrapped: made.wrapped };
+      const made = createDeck({ text: shown.text, title: shown.title, subtitle: shown.subtitle, photo: null, lineBreaks: shown.lineBreaks, slides: shown.slides ?? undefined, ...lookOf(shown.sourceDeck, shown.format, shown.size) }, shownMeasure);
+      return { bodies: previewBodies(made.deck), size: made.deck.bodySize, truncated: made.truncated, rest: made.rest.join("\n\n"), detectedTitle: made.detectedTitle, detectedSubtitle: made.detectedSubtitle, paragraphs: made.paragraphs, wrapped: made.wrapped, count: made.count };
     } catch {
       return "failed" as const;
     }
@@ -192,6 +201,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const detectedSubtitle = detectedTitle && split && split !== "failed" && !subtitle.trim() ? split.detectedSubtitle : null;
   // What the split made of the line breaks, shown under the choice once the split has caught up with the form.
   const lines = hasLines && split && split !== "failed" && shown === draft ? { paragraphs: split.paragraphs, wrapped: split.wrapped } : null;
+  // The number the automatic split gives, for the count field: known once a split without a chosen number is in.
+  const autoSlides = split && split !== "failed" && shown.slides === null ? split.bodies.length : null;
   const fontsFailed = renderer.status === "failed" || (sourceDeck !== null && failedFonts === sourceDeck);
   const preview: SplitState = !text.trim()
     ? { kind: "empty" }
@@ -200,7 +211,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       : split === "failed"
         ? { kind: "failed" }
         : split
-          ? { kind: "ready", bodies: split.bodies, size: split.size, asked: shown.sourceDeck?.bodySize ?? shown.size, truncated: split.truncated, rest: split.rest, stale: shown !== draft }
+          ? { kind: "ready", bodies: split.bodies, size: split.size, asked: shown.sourceDeck?.bodySize ?? shown.size, truncated: split.truncated, rest: split.rest, stale: shown !== draft, count: split.count }
           : { kind: measurer && (!sourceDeck || fontsReady(sourceDeck)) ? "working" : "fonts" };
 
   const submit = async () => {
@@ -223,7 +234,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
         : store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1).then((found) => (found.photos[0] ? pexelsPhoto(found.photos[0]) : null), () => null);
       // A look taken from another carousel needs its faces loaded before the story is split at that look.
       if (sourceDeck) await ensureFonts(sourceDeck);
-      const { deck, truncated, rest, detectedTitle: lead } = createDeck({ text, title, subtitle, photo: null, lineBreaks, ...lookOf(sourceDeck, format, size) }, measureFor);
+      const { deck, truncated, rest, detectedTitle: lead, count } = createDeck({ text, title, subtitle, photo: null, lineBreaks, slides: slides ?? undefined, ...lookOf(sourceDeck, format, size) }, measureFor);
       const photo = await search;
       const carousel = await store.create((name.trim() || title.trim() || lead || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
       setName("");
@@ -233,10 +244,13 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       setPhotoQuery("");
       setLineBreaks("auto");
       onOpenChange(false);
-      // The editor repeats what the preview warned about: a cut story, or text set smaller than asked for.
+      // The editor repeats what the preview warned about: a cut story, text set smaller than asked for, or a
+      // number of slides the story could not have.
       const asked = sourceDeck?.bodySize ?? size;
+      const made = previewBodies(deck).length;
       onCreated(carousel, [
         ...(truncated ? [t.truncated(rest.join("\n\n").length)] : deck.bodySize < asked ? [t.shrunk(deck.bodySize, asked)] : []),
+        ...(truncated || !count ? [] : count.outcome === "more" ? [t.countMore(count.asked, made)] : count.outcome === "fewer" ? [t.countFewer(count.asked, made)] : []),
         ...(!photo && !store.preview ? [t.noPhoto] : []),
       ]);
     } catch {
@@ -282,9 +296,10 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
             void submit();
           }}
         >
-          {/* One column on a narrow screen: story, preview, the other fields. From lg the preview is a second column as tall as the form. */}
+          {/* One column on a narrow screen: number of slides, story, preview, the other fields. From lg the preview is a second column as tall as the form. */}
           <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-            <div className="space-y-1 lg:col-start-1 lg:row-start-1">
+            <SlideCountField className="lg:col-start-1 lg:row-start-1" value={slides} onChange={setSlides} auto={autoSlides} max={MAX_SLIDES - 1} t={strings.count} />
+            <div className="space-y-1 lg:col-start-1 lg:row-start-2">
               <Label htmlFor={`${id}-text`}>{t.text}</Label>
               <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y max-md:text-base" onChange={(event) => setText(event.target.value)} />
               <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
@@ -300,8 +315,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
                 </div>
               )}
             </div>
-            <SplitPreview className="lg:col-start-2 lg:row-span-2 lg:row-start-1" state={preview} t={t} />
-            <div className="space-y-3 lg:col-start-1 lg:row-start-2">
+            <SplitPreview className="lg:col-start-2 lg:row-span-3 lg:row-start-1" state={preview} t={t} />
+            <div className="space-y-3 lg:col-start-1 lg:row-start-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-title`}>{t.titleLabel}</Label>
