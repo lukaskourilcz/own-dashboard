@@ -46,14 +46,19 @@ function savedType(): ExportType {
 
 type Issue = { level: "error" | "info"; text: string; slideId?: string };
 
-/** What to fix before posting: slides that overflow or are empty, a slide left without a photo, caption limits. */
-function checkDeck(deck: Deck, slides: Slide[], renderer: StudioRenderer, t: Strings): Issue[] {
+/**
+ * What to fix before posting: slides that overflow or are empty, a slide left without a photo, caption limits.
+ * A slide carries the number it has in the strip, the pager and Find (hidden slides counted), so "Slide 4" is
+ * the fourth thumbnail.
+ */
+export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady">, t: Strings): Issue[] {
   const issues: Issue[] = [];
   const positions = slidePositions(deck);
+  const numbers = new Map(deck.slides.map((slide, index) => [slide.id, index + 1]));
   const withPhoto = deck.slides.filter((slide) => !slide.hidden && slidePhoto(deck, slide)).length;
   if (renderer.measureFor && renderer.fontsReady(deck)) {
     for (const slide of slides) {
-      const number = (positions.get(slide.id)?.index ?? deck.slides.indexOf(slide)) + 1;
+      const number = numbers.get(slide.id) ?? 0;
       const layout = layoutSlide(slide, deck, renderer.measureFor, positions.get(slide.id));
       for (const warning of layout.warnings) {
         issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
