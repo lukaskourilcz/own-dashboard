@@ -6,21 +6,44 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { photoKey } from "@/lib/text-carousels/canvas";
+import {
+  addLogo,
+  appendClosing,
+  BUILT_IN_LOGOS,
+  closingIndex,
+  closingPhotos,
+  copyClosing,
+  logoIndex,
+  moveLogo,
+  newClosingSlide,
+  newestClosing,
+  pinClosingLast,
+  shownPhoto,
+  slideImages,
+  slidesMissingPicture,
+} from "@/lib/text-carousels/closing";
 import { findInDeck, replaceInDeck } from "@/lib/text-carousels/deck";
 import { layoutSlide, type DrawOp, type SlideLayout } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import {
+  DEFAULT_CLOSING_BACKGROUND,
   DeckSchema,
+  LOGO_NAME_MAX,
+  MAX_LOGOS,
+  MAX_SLIDES,
   closingPictures,
+  emptyTextSlide,
   newId,
   pictureKey,
   picturePhoto,
   slideText,
   uploadPaths,
+  type Carousel,
   type ClosingSlide,
   type Deck,
   type Photo,
   type Picture,
+  type Slide,
 } from "@/lib/text-carousels/model";
 
 /** The closing slide's data, its helpers and the parts of the editor that already know it. Pictures are made-up paths. */
@@ -28,6 +51,7 @@ const measureFor = metricsMeasureFor;
 const { en, cs } = textCarousels;
 const OWNER = "0b9d6c1e-52a7-4c1f-9a3e-7d5f2b8c4e10";
 const CAROUSEL = "5d2f8a41-7c36-4e9b-a1d0-3b6c9e7f2a48";
+const OTHER_CAROUSEL = "7c4e2a90-1b3d-4f5e-8a6c-2d4f6b8a0c1e";
 const file = (name: string, ext = "png", carousel = CAROUSEL) => `${OWNER}/${carousel}/${name}.${ext}`;
 
 const BOOK: Picture = { path: file("11111111-1111-4111-8111-111111111111"), width: 600, height: 900, alpha: true };
@@ -189,5 +213,130 @@ describe("the closing slide's background so far", () => {
     const layout = layoutSlide(closing, withClosing(closing, deck), measureFor, { index: 3, total: 4 });
     expect(ops(layout, "arrow")).toEqual([]);
     expect(ops(layout, "text").map((op) => (op as Extract<DrawOp, { kind: "text" }>).text)).toEqual(["@nocni.vlak"]);
+  });
+});
+
+describe("making and placing the closing slide", () => {
+  it("loads the covers and logo files under the keys the canvas looks for", () => {
+    expect(closingPhotos(finished()).map(photoKey)).toEqual([BOOK, AUDIOBOOK, LOGO].map(pictureKey));
+    expect(closingPhotos(demoDeck().slides[1])).toEqual([]);
+  });
+
+  it("starts with the line, white plates and a glow in the carousel's colours", () => {
+    const slide = newClosingSlide(en.closing.defaultCaption);
+    expect(slide).toMatchObject({ kind: "closing", heading: "", caption: "Available on all platforms", book: null, audiobook: null, logos: [], plates: true });
+    expect(slide.background).toEqual({ kind: "generated", style: "glow", palette: [], variant: 0 });
+    expect(slide.photo).toBeUndefined();
+    expect(slide.hidden).toBeUndefined();
+    expect(newClosingSlide(cs.closing.defaultCaption).caption).toBe("Dostupná na všech platformách");
+    expect({ ...newClosingSlide("Řádek"), id: "x" }).toEqual({ ...blank("Řádek"), id: "x" });
+    // Two new slides never share a palette, and the default stays empty.
+    const other = newClosingSlide("");
+    other.background.palette.push("#000000");
+    expect(slide.background.palette).toEqual([]);
+    expect(DEFAULT_CLOSING_BACKGROUND.palette).toEqual([]);
+    expect(newClosingSlide("x".repeat(200)).caption).toHaveLength(120);
+    expect(DeckSchema.safeParse(stored(withClosing(slide))).success).toBe(true);
+  });
+
+  it("moves closing slides to the end and leaves a deck that needs no move alone", () => {
+    const [cover, first, second] = demoDeck().slides;
+    const closing = finished();
+    expect(pinClosingLast([closing, cover, first, second])).toEqual([cover, first, second, closing]);
+    expect(pinClosingLast([cover, closing, first, second])).toEqual([cover, first, second, closing]);
+    const settled = [cover, first, second, closing];
+    expect(pinClosingLast(settled)).toBe(settled);
+    const without = [cover, first, second];
+    expect(pinClosingLast(without)).toBe(without);
+    expect(closingIndex(settled)).toBe(3);
+    expect(closingIndex(without)).toBe(-1);
+  });
+
+  it("adds the closing slide at the end, but never to a full carousel or a second time", () => {
+    const deck = demoDeck();
+    const closing = finished();
+    const added = appendClosing(deck, closing);
+    expect(added.slides.map((slide) => slide.id)).toEqual([...deck.slides.map((slide) => slide.id), closing.id]);
+    expect(appendClosing(added, finished())).toBe(added);
+    const full: Deck = { ...deck, slides: [...deck.slides, ...Array.from({ length: MAX_SLIDES - deck.slides.length }, () => emptyTextSlide("Text"))] };
+    expect(appendClosing(full, closing)).toBe(full);
+  });
+
+  it("copies a closing slide into another carousel with only the pictures uploaded there", () => {
+    const source = finished({ hidden: true, photo: PHOTO });
+    const copiedBook = file("55555555-5555-4555-8555-555555555555", "png", OTHER_CAROUSEL);
+    const copiedLogo = file("66666666-6666-4666-8666-666666666666", "png", OTHER_CAROUSEL);
+    const copy = copyClosing(source, new Map([[BOOK.path, copiedBook], [LOGO.path, copiedLogo]]));
+    expect(copy.id).not.toBe(source.id);
+    expect(copy.book).toEqual({ ...BOOK, path: copiedBook });
+    // The audiobook could not be copied, so the copy has none rather than one in the other carousel's folder.
+    expect(copy.audiobook).toBeNull();
+    expect(copy.logos).toEqual([{ name: "Obchod A", picture: { ...LOGO, path: copiedLogo } }, { name: "Aplikace B" }]);
+    expect([copy.heading, copy.caption, copy.plates]).toEqual([source.heading, source.caption, source.plates]);
+    expect(copy.background).toEqual(source.background);
+    expect(copy.background.palette).not.toBe(source.background.palette);
+    // Its own photo belongs to the other carousel, and a hidden source still gives a shown copy.
+    expect(copy.photo).toBeUndefined();
+    expect(copy.hidden).toBeUndefined();
+    expect(copyClosing(finished({ photo: null }), new Map()).photo).toBeNull();
+    const none = copyClosing(source, new Map());
+    expect([none.book, none.audiobook, none.logos]).toEqual([null, null, [{ name: "Obchod A" }, { name: "Aplikace B" }]]);
+    expect(closingPictures(copy).every((picture) => picture.path.includes(OTHER_CAROUSEL))).toBe(true);
+  });
+
+  it("starts from the closing slide of the newest other carousel", () => {
+    const carousel = (id: string, deck: Deck): Carousel => ({ id, title: "Noční vlak", deck, updatedAt: "2026-12-13T09:00:00.000Z" });
+    const mine = finished({ heading: "Tenhle karusel" });
+    const newer = finished({ heading: "Novější" });
+    const older = finished({ heading: "Starší" });
+    // Newest first, as the store lists them.
+    const list = [carousel(CAROUSEL, withClosing(mine)), carousel("a0000000-0000-4000-8000-000000000001", demoDeck()), carousel(OTHER_CAROUSEL, withClosing(newer)), carousel("a0000000-0000-4000-8000-000000000002", withClosing(older))];
+    expect(newestClosing(list, CAROUSEL)).toBe(newer);
+    expect(newestClosing(list.slice(0, 2), CAROUSEL)).toBeNull();
+    expect(newestClosing([], CAROUSEL)).toBeNull();
+  });
+
+  it("knows which slides still wait for a cover or logo file", () => {
+    const closing = finished();
+    const slides: Slide[] = [...demoDeck().slides, closing];
+    const loaded = new Set([BOOK, AUDIOBOOK].map(pictureKey));
+    expect(slidesMissingPicture(slides, loaded)).toEqual([closing]);
+    loaded.add(pictureKey(LOGO));
+    expect(slidesMissingPicture(slides, loaded)).toEqual([]);
+    expect(slidesMissingPicture([newClosingSlide("")], new Set())).toEqual([]);
+  });
+
+  it("waits for the photo of a closing slide only when its background is the photo", () => {
+    const deck = { ...demoDeck(), photo: PHOTO };
+    const generated = finished();
+    expect(shownPhoto(deck, generated)).toBeNull();
+    expect(slideImages(deck, generated)).toEqual(closingPhotos(generated));
+    const photo = finished({ background: { ...generated.background, kind: "photo" } });
+    expect(shownPhoto(deck, photo)).toEqual(PHOTO);
+    expect(slideImages(deck, photo)).toEqual([PHOTO, ...closingPhotos(photo)]);
+    expect(shownPhoto(deck, finished({ background: { ...generated.background, kind: "plain" } }))).toBeNull();
+    expect(slideImages(deck, deck.slides[1])).toEqual([PHOTO]);
+    expect(slideImages(demoDeck(), deck.slides[1])).toEqual([]);
+  });
+
+  it("adds shops by name once, up to twelve, and moves them", () => {
+    const one = addLogo([], "  Obchod   A ");
+    expect(one).toEqual({ logos: [{ name: "Obchod A" }], refused: null });
+    expect(addLogo(one.logos, "obchod a").refused).toBe("duplicate");
+    expect(addLogo(one.logos, "   ").refused).toBe("empty");
+    expect(addLogo([], "x".repeat(60)).logos[0].name).toHaveLength(LOGO_NAME_MAX);
+    const full = Array.from({ length: MAX_LOGOS }, (_, index) => ({ name: `Obchod ${index}` }));
+    expect(addLogo(full, "Další").refused).toBe("full");
+    expect(addLogo(full, "Další").logos).toEqual(full);
+    expect(logoIndex(full, " OBCHOD  3 ")).toBe(3);
+    expect(logoIndex(full, "Jiný")).toBe(-1);
+    const logos = [{ name: "A" }, { name: "B" }, { name: "C" }];
+    expect(moveLogo(logos, 1, -1).map((logo) => logo.name)).toEqual(["B", "A", "C"]);
+    expect(moveLogo(logos, 1, 1).map((logo) => logo.name)).toEqual(["A", "C", "B"]);
+    expect(moveLogo(logos, 0, -1)).toBe(logos);
+    expect(moveLogo(logos, 2, 1)).toBe(logos);
+    // The built-in shops are names only, each short enough and listed once.
+    expect(new Set(BUILT_IN_LOGOS.map((name) => name.toLowerCase())).size).toBe(BUILT_IN_LOGOS.length);
+    expect(BUILT_IN_LOGOS.every((name) => name.length <= LOGO_NAME_MAX)).toBe(true);
   });
 });
