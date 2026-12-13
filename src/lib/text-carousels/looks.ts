@@ -3,9 +3,10 @@ import { ACCENT_LAYERS } from "./layout";
 import { coverStyle, DEFAULT_DECK_STYLE, DEFAULT_TEXT_STYLE, type Accent, type CoverSlide, type Deck, type DeckStyle, type TextSlide, type TextStyle } from "./model";
 
 /**
- * Ready-made looks of a text carousel, and how far a change of look reaches. A look is what the owner otherwise
- * sets with about ten controls: the faces, the alignment and line spacing, the text, band and highlight colours,
- * the highlight style and the title shadow. Pure functions, shared by the editor and the tests.
+ * Ready-made looks of a text carousel, how far a change of look reaches, and where the feed folds the caption.
+ * A look is what the owner otherwise sets with about ten controls: the faces, the alignment and line spacing, the
+ * text, band and highlight colours, the highlight style and the title shadow. Pure functions, shared by the
+ * editor and the tests.
  */
 
 export const LOOK_IDS = ["classic", "editorial", "paper", "contrast", "clean", "night", "forest"] as const;
@@ -159,4 +160,33 @@ export function resetOwnLooks(deck: Deck): Deck {
       return next;
     }),
   };
+}
+
+/** Instagram shows about this many characters of a caption in the feed before "… more". */
+export const CAPTION_FOLD = 125;
+/** How far back from the fold a gap between words is looked for; a longer word is cut where the fold falls. */
+const FOLD_REACH = 40;
+
+/**
+ * Where Instagram folds a caption in the feed: about the first 125 characters show, fewer when the caption has a
+ * line break before that, and the rest waits behind "… more". `head` is what shows and `rest` what is hidden;
+ * the cut falls between words where it can. An approximation, since Instagram does not publish the rule.
+ */
+export function captionFold(caption: string): { head: string; rest: string } {
+  const text = caption.trim();
+  const lineEnd = text.search(/\r?\n/);
+  const line = lineEnd < 0 ? text : text.slice(0, lineEnd).trimEnd();
+  // What follows the first line keeps its line breaks, so the hidden part reads as it was written.
+  const below = lineEnd < 0 ? "" : text.slice(lineEnd);
+  // Counted in code points, so a character outside the basic plane (most emoji) is not cut in half.
+  const characters = Array.from(line);
+  if (characters.length <= CAPTION_FOLD) return { head: line, rest: below.trimStart() };
+  const gap = (at: number) => /\s/u.test(characters[at]);
+  let cut = CAPTION_FOLD;
+  if (!gap(cut)) {
+    let space = cut - 1;
+    while (space > CAPTION_FOLD - FOLD_REACH && !gap(space)) space -= 1;
+    if (gap(space)) cut = space;
+  }
+  return { head: characters.slice(0, cut).join("").trimEnd(), rest: `${characters.slice(cut).join("").trimStart()}${below}` };
 }

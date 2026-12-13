@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDeck } from "@/lib/text-carousels/deck";
 import { layoutSlide, type DrawOp } from "@/lib/text-carousels/layout";
-import { applyLook, contrast, lookMarkColor, lookMatches, LOOK_IDS, LOOK_PRESETS, ownLookCount, resetOwnLooks, styleAll, styleInScope, type LookId } from "@/lib/text-carousels/looks";
+import { applyLook, CAPTION_FOLD, captionFold, contrast, lookMarkColor, lookMatches, LOOK_IDS, LOOK_PRESETS, ownLookCount, resetOwnLooks, styleAll, styleInScope, type LookId } from "@/lib/text-carousels/looks";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { ACCENTS, coverStyle, DEFAULT_DECK_STYLE, DeckSchema, DeckStyleSchema, textStyle, type CoverSlide, type Deck, type TextSlide } from "@/lib/text-carousels/model";
 
@@ -208,5 +208,61 @@ describe("how far a change of look reaches", () => {
     expect(reset.slides[1]).toBe(deck.slides[1]);
     expect(resetOwnLooks(reset)).toBe(reset);
     expect(DeckSchema.parse(reset)).toEqual(reset);
+  });
+});
+
+describe("caption fold", () => {
+  const sentence = "Vlak stál v lese a nikdo z cestujících nevěděl proč.";
+
+  it("shows a short caption whole", () => {
+    expect(captionFold(sentence)).toEqual({ head: sentence, rest: "" });
+    const exact = "a".repeat(CAPTION_FOLD - 6) + " konec";
+    expect(Array.from(exact)).toHaveLength(CAPTION_FOLD);
+    expect(captionFold(exact)).toEqual({ head: exact, rest: "" });
+  });
+
+  it("has nothing to show for an empty caption", () => {
+    expect(captionFold("")).toEqual({ head: "", rest: "" });
+    expect(captionFold("  \n\n ")).toEqual({ head: "", rest: "" });
+  });
+
+  it("cuts a long caption between words at about 125 characters", () => {
+    const caption = Array.from({ length: 6 }, () => sentence).join(" ");
+    const { head, rest } = captionFold(caption);
+    expect(head.length).toBeLessThanOrEqual(CAPTION_FOLD);
+    expect(head.length).toBeGreaterThan(CAPTION_FOLD - 40);
+    expect(`${head} ${rest}`).toBe(caption);
+    // A word that starts before the fold and ends after it moves to the hidden part whole.
+    const start = "c".repeat(CAPTION_FOLD - 5);
+    expect(captionFold(`${start} cestujících nevěděl proč.`)).toEqual({ head: start, rest: "cestujících nevěděl proč." });
+  });
+
+  it("cuts exactly at the fold when a word ends there", () => {
+    const first = "b".repeat(CAPTION_FOLD);
+    expect(captionFold(`${first} a dál text pokračuje`)).toEqual({ head: first, rest: "a dál text pokračuje" });
+  });
+
+  it("stops at the first line break when it comes before the fold", () => {
+    const caption = `První řádek zve dál.\n\n${sentence}\n#vlak #les`;
+    expect(captionFold(caption)).toEqual({ head: "První řádek zve dál.", rest: `${sentence}\n#vlak #les` });
+    expect(captionFold("\n\n  Úvod. \r\nDruhý řádek.")).toEqual({ head: "Úvod.", rest: "Druhý řádek." });
+  });
+
+  it("keeps the line breaks of the hidden part when the first line is cut too", () => {
+    const line = Array.from({ length: 4 }, () => sentence).join(" ");
+    const { head, rest } = captionFold(`${line}\n\n#vlak`);
+    expect(line.startsWith(head)).toBe(true);
+    expect(rest.endsWith("nevěděl proč.\n\n#vlak")).toBe(true);
+    expect(`${head} ${rest}`).toBe(`${line}\n\n#vlak`);
+  });
+
+  it("cuts inside a word only when no gap is near the fold, and never inside a character", () => {
+    const address = `https://example.com/${"x".repeat(200)}`;
+    const cut = captionFold(address);
+    expect(Array.from(cut.head)).toHaveLength(CAPTION_FOLD);
+    expect(cut.head + cut.rest).toBe(address);
+    expect(Array.from(captionFold(`Odkaz ${address}`).head)).toHaveLength(CAPTION_FOLD);
+    const faces = "😀".repeat(CAPTION_FOLD + 5);
+    expect(captionFold(faces)).toEqual({ head: "😀".repeat(CAPTION_FOLD), rest: "😀".repeat(5) });
   });
 });
