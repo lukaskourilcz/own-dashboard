@@ -103,10 +103,10 @@ function runWords(runs: Run[]): Run[][] {
 
 /**
  * Splits a compound after its inner hyphens ("moc-důležitá" → "moc-", "důležitá"). At least two letters stay on
- * each side, so "e-mail" is never split, and "-li" is not left to start a line.
+ * each side, so "e-mail" is never split, and "-li" is not left to start a line, nor "-LI" on a slide set in capitals.
  */
 export function hyphenParts(word: string): string[] {
-  const parts = word.split(/(?<=\p{L}{2}-)(?=\p{L}{2})(?!li(?:\P{L}|$))/u);
+  const parts = word.split(/(?<=\p{L}{2}-)(?=\p{L}{2})(?!(?:li|LI)(?:\P{L}|$))/u);
   return parts.length > 1 ? parts : [word];
 }
 

@@ -7,7 +7,7 @@ import { layoutSlide, setBody, TEXT_WIDTH, bodyFont } from "@/lib/text-carousels
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { coverStyle, DEFAULT_TEXT_STYLE, type Align, type CoverSlide, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText } from "@/lib/text-carousels/normalize";
-import { balanceLines, tieWords, type SetLine } from "@/lib/text-carousels/typeset";
+import { balanceLines, hyphenParts, tieWords, type SetLine } from "@/lib/text-carousels/typeset";
 
 // Two synthetic texts: a hiking story with speech, and a trip notice full of dates, sums, units and titles.
 const read = (name: string) => fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels", name), "utf8").trim();
@@ -181,6 +181,23 @@ describe("Czech typesetting of a whole story", () => {
     const text = set.paragraphs[0].map((line) => line.words.map((word) => word.text).join(" ")).join(" ");
     // Nothing is added at the break: put together again, the address is as typed.
     expect(text.replace(/(?<=[/._-]) /g, "")).toContain("https://example.com/velmi/dlouha/adresa/ktera/se/nevejde/na/jeden/radek/slidu");
+  });
+
+  it("leaves no -li to start a line, in capitals either", () => {
+    expect(hyphenParts("nepřijedeme-li")).toEqual(["nepřijedeme-li"]);
+    expect(hyphenParts("NEPŘIJEDEME-LI")).toEqual(["NEPŘIJEDEME-LI"]);
+    expect(hyphenParts("NEPŘIJEDEME-LI,")).toEqual(["NEPŘIJEDEME-LI,"]);
+    // A compound in capitals still breaks, also before a part that only starts with LI.
+    expect(hyphenParts("ČESKO-LITEVSKÝ")).toEqual(["ČESKO-", "LITEVSKÝ"]);
+    // The slide's capitals are put on before the word is cut, so the body text met the rule in capitals.
+    const firsts: string[] = [];
+    for (const size of SIZES) {
+      for (const opening of OPENINGS) {
+        const set = setBody(`${opening}Řekl nám, že nepřijedeme-li do večera, nebude už na nás nikdo čekat.`, size, metricsMeasureFor, { ...DEFAULT_TEXT_STYLE, uppercase: true });
+        firsts.push(...set.paragraphs[0].map((line) => line.words[0].text));
+      }
+    }
+    expect(firsts.filter((word) => word.startsWith("-"))).toEqual([]);
   });
 
   it("leaves an address with a hyphen whole and adds no hyphen to it", () => {
