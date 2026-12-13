@@ -93,7 +93,11 @@ export function ReplaceTextDialog({ open, onOpenChange, deck, measureFor, fontsF
       return "failed" as const;
     }
   }, [shown]);
-  const ready = split && split !== "failed" ? split : null;
+  const made = split && split !== "failed" ? split : null;
+  // A text that gives no slide text (a lone slide break, spacer characters) leaves the deck as it is: nothing to
+  // preview and nothing to confirm.
+  const nothing = made !== null && made.deck === shown.deck;
+  const ready = nothing ? null : made;
   const bodies = useMemo(() => (ready ? previewBodies(ready.deck) : []), [ready]);
   // With the title field empty, a short first line becomes the cover title; a typed title that the text does not
   // open with leaves that line in the story, and the dialog says so.
@@ -107,8 +111,8 @@ export function ReplaceTextDialog({ open, onOpenChange, deck, measureFor, fontsF
   const [lastAuto, setLastAuto] = useState<{ of: typeof draft; count: number } | null>(null);
   if (autoNow !== null && (lastAuto?.of !== shown || lastAuto.count !== autoNow)) setLastAuto({ of: shown, count: autoNow });
   const autoSlides = autoNow ?? (lastAuto && AUTO_FIELDS.every((key) => lastAuto.of[key] === draft[key]) ? lastAuto.count : null);
-  const countWaiting = slides === null && autoSlides === null && text.trim() !== "" && split !== "failed" && !fontsFailed;
-  const preview: SplitState = !text.trim()
+  const countWaiting = slides === null && autoSlides === null && text.trim() !== "" && !nothing && split !== "failed" && !fontsFailed;
+  const preview: SplitState = !text.trim() || nothing
     ? { kind: "empty" }
     : fontsFailed
       ? { kind: "fontsFailed" }
@@ -125,6 +129,8 @@ export function ReplaceTextDialog({ open, onOpenChange, deck, measureFor, fontsF
     try {
       // The preview's split is used when it is of this very form; otherwise the text is split now.
       const result = ready && shown === draft ? ready : replaceStory(deck, { text, title, subtitle, lineBreaks, slides: slides ?? undefined }, measureFor, { size });
+      // The same deck back means no slide text: nothing changes, so there is no step for Undo either.
+      if (result.deck === deck) return;
       onConfirm(result.deck, replacedNotice(result, t));
     } catch {
       setError(c.previewFailed);
@@ -197,7 +203,7 @@ export function ReplaceTextDialog({ open, onOpenChange, deck, measureFor, fontsF
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t.cancel}</Button>
-            <Button type="submit" disabled={!text.trim() || !measureFor}>{r.submit}</Button>
+            <Button type="submit" disabled={!text.trim() || !measureFor || nothing}>{r.submit}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

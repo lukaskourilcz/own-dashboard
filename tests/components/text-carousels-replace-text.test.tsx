@@ -317,6 +317,42 @@ describe("Load the text again", { timeout: 20_000 }, () => {
     expect(replaced.slides.every((slide) => slide.kind === "text")).toBe(true);
     expect(replaced.slides).toHaveLength(2);
   });
+
+  it("keeps Replace the text off for a paste with no slide text and changes nothing", async () => {
+    await openEditor(carouselOf(STORY));
+    await press(button(r.open, editor()));
+    // A slide break and spacer characters (braille blank) hold no text for a slide.
+    const spacer = String.fromCodePoint(0x2800);
+    for (const text of ["---", `${spacer}\n${spacer}`]) {
+      await type(story(dialog()!), text);
+      await wait(400);
+      expect(status(dialog()!).textContent).toBe(c.previewEmpty);
+      expect(button(r.submit, dialog()!).disabled).toBe(true);
+      await act(async () => { story(dialog()!).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })); });
+      expect(dialog()).not.toBeNull();
+    }
+    expect(notice().textContent).toBe("");
+    expect(saved).toEqual([]);
+  });
+
+  it("does not offer an Undo that would take back an earlier edit when the paste holds no slide text", async () => {
+    const carousel = carouselOf(STORY, false);
+    await openEditor(carousel);
+    await press(tab(e.tabs.caption));
+    await type(field<HTMLTextAreaElement>(editor(), e.caption)!, "Nový popisek o vlaku");
+    await wait(1300);
+    await press(tab(e.tabs.text));
+    await press(button(r.open, editor()));
+    // Confirmed at once, before the preview has caught up, and again once it has.
+    await type(story(dialog()!), "---");
+    await act(async () => { story(dialog()!).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })); });
+    expect(dialog()).not.toBeNull();
+    await wait(400);
+    expect(button(r.submit, dialog()!).disabled).toBe(true);
+    expect(notice().textContent).toBe("");
+    await press(button(t.cancel, dialog()!));
+    expect(await lastSaved()).toEqual({ ...carousel.deck, caption: "Nový popisek o vlaku" });
+  });
 });
 
 describe("the file button of the new-carousel dialog", () => {
