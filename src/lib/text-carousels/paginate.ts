@@ -141,35 +141,42 @@ function drawn(line: string): string {
 const MARKS_AT_END = /(?:\*|__|~~|==)+$/u;
 
 /**
- * Two halves of one paragraph as one line. Formatting that was closed where the paragraph was cut and opened again
- * after it becomes one run again (`**a** **b**` gives `**a b**`), as long as the line is still drawn the same.
+ * Two halves of one paragraph as one line, and where the second half starts in it. Formatting that was closed
+ * where the paragraph was cut and opened again after it becomes one run again (`**a** **b**` gives `**a b**`), as
+ * long as the line is still drawn the same.
  */
-function joinLine(before: string, after: string): string {
+function joinLine(before: string, after: string): { line: string; at: number } {
   const plain = `${before} ${after}`;
   const run = MARKS_AT_END.exec(before)?.[0] ?? "";
   for (let length = run.length; length > 0; length -= 1) {
     const opening = [...run.slice(run.length - length)].reverse().join("");
     if (!after.startsWith(opening)) continue;
     const joined = `${before.slice(0, before.length - length)} ${after.slice(length)}`;
-    if (drawn(joined) === drawn(plain)) return joined;
+    if (drawn(joined) === drawn(plain)) return { line: joined, at: before.length - length + 1 };
   }
-  return plain;
+  return { line: plain, at: before.length + 1 };
 }
 
 /**
- * Two bodies as one. A tail that continues the head's last paragraph follows it after a space; any other tail
- * starts a paragraph of its own.
+ * Two bodies as one, and where the second one starts in it. A tail that continues the head's last paragraph
+ * follows it after a space; any other tail starts a paragraph of its own.
  */
-export function joinBodies(head: string, tail: string, continues: boolean): string {
+export function joinAt(head: string, tail: string, continues: boolean): { body: string; at: number } {
   const first = head.trim();
   const second = tail.trim();
-  if (!first || !second) return first || second;
+  if (!first || !second) return { body: first || second, at: first.length };
   const cut = first.lastIndexOf("\n") + 1;
   const end = second.indexOf("\n");
   const before = first.slice(cut);
   const after = end < 0 ? second : second.slice(0, end);
-  if (!continues || before.trim() === SLIDE_BREAK || after.trim() === SLIDE_BREAK) return `${first}\n${second}`;
-  return first.slice(0, cut) + joinLine(before, after) + (end < 0 ? "" : second.slice(end));
+  if (!continues || before.trim() === SLIDE_BREAK || after.trim() === SLIDE_BREAK) return { body: `${first}\n${second}`, at: first.length + 1 };
+  const { line, at } = joinLine(before, after);
+  return { body: first.slice(0, cut) + line + (end < 0 ? "" : second.slice(end)), at: cut + at };
+}
+
+/** Two bodies as one (see `joinAt`). */
+export function joinBodies(head: string, tail: string, continues: boolean): string {
+  return joinAt(head, tail, continues).body;
 }
 
 /**
@@ -202,6 +209,8 @@ type Options = {
    * from `height` up to this. Left out, slides never get taller than `height`.
    */
   maxHeight?: number;
+  /** The smallest size the text may shrink to. Left out, the smallest a slide allows (22 px). */
+  minSize?: number;
   /** False sets every candidate slide whole and tries every size. Slow; for the test that proves both ways agree. */
   cache?: boolean;
 };
@@ -553,22 +562,26 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
   };
   const split = (size: number, tall: number) => paginateAt(paragraphs, { size, measureFor, height: tall, style, linesOf: cached ? linesAt(size) : null });
   const whole = (plan: Plan, size: number): Pagination => ({ bodies: plan.bodies, size, truncated: false, continues: plan.continues, rest: [] });
+  const smallest = Math.min(options.size, Math.max(BODY_SIZE_MIN, options.minSize ?? BODY_SIZE_MIN));
   let plan: Plan | null = null;
-  for (let size = options.size; size >= BODY_SIZE_MIN; size -= 2) {
-    if (cached && cannotFit(size, height)) continue;
-    const tried = split(size, height);
-    if (tried.bodies.length <= maxSlides) return whole(tried, size);
-    if (size === BODY_SIZE_MIN) plan = tried;
+  // Two px at a time, and the smallest size always, also when the steps from an odd size would pass it by.
+  for (let size = options.size; ; size = Math.max(smallest, size - 2)) {
+    if (!cached || !cannotFit(size, height)) {
+      const tried = split(size, height);
+      if (tried.bodies.length <= maxSlides) return whole(tried, size);
+      if (size === smallest) plan = tried;
+    }
+    if (size === smallest) break;
   }
   for (let step = 1; step <= GROW_STEPS && maxHeight > height; step += 1) {
     const tall = Math.round(height + ((maxHeight - height) * step) / GROW_STEPS);
     // The last step is always split: it is the one the story is cut from.
-    if (cached && step < GROW_STEPS && cannotFit(BODY_SIZE_MIN, tall)) continue;
-    plan = split(BODY_SIZE_MIN, tall);
-    if (plan.bodies.length <= maxSlides) return whole(plan, BODY_SIZE_MIN);
+    if (cached && step < GROW_STEPS && cannotFit(smallest, tall)) continue;
+    plan = split(smallest, tall);
+    if (plan.bodies.length <= maxSlides) return whole(plan, smallest);
   }
-  plan ??= split(BODY_SIZE_MIN, height);
-  return { bodies: plan.bodies.slice(0, maxSlides), size: BODY_SIZE_MIN, truncated: true, continues: plan.continues.slice(0, maxSlides), rest: restOf(plan, maxSlides) };
+  plan ??= split(smallest, height);
+  return { bodies: plan.bodies.slice(0, maxSlides), size: smallest, truncated: true, continues: plan.continues.slice(0, maxSlides), rest: restOf(plan, maxSlides) };
 }
 
 /**
@@ -589,6 +602,18 @@ export function splitOverflow(body: string, size: number, rawMeasureFor: Measure
   }
   const tail = units.slice(count);
   return { head: bodyOf(units.slice(0, count), tail[0]), tail: tailBody(tail), continues: tail.length > 0 && !tail[0].startsParagraph };
+}
+
+/**
+ * A body cut after its first `keep` sentences, or before its last ones when `keep` is negative: what stays, what
+ * goes, whether what goes starts in the middle of a paragraph, and how many sentences the body has. Formatting open
+ * at the cut is closed on the one side and opened again on the other.
+ */
+export function cutBody(body: string, keep: number): { head: string; tail: string; continues: boolean; sentences: number } {
+  const units = unitsOf(body.split("\n").map((line) => line.trim()).filter(Boolean));
+  const count = Math.max(0, Math.min(units.length, keep < 0 ? units.length + keep : keep));
+  const tail = units.slice(count);
+  return { head: bodyOf(units.slice(0, count), tail[0]), tail: tailBody(tail), continues: tail.length > 0 && !tail[0].startsParagraph, sentences: units.length };
 }
 
 /** The moved part starts a new slide: its first unit opens the marks still open before it, as on any slide. */

@@ -8,7 +8,7 @@ import { bodyHeight, contentMax, setBody, splitHeight } from "@/lib/text-carouse
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { DeckSchema, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText, SLIDE_BREAK } from "@/lib/text-carousels/normalize";
-import { paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
+import { cutBody, joinAt, joinBodies, paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
 
 // Synthetic texts: a hiking story with speech, a trip notice full of dates, sums and titles, and one long
 // paragraph about a bakery.
@@ -481,5 +481,81 @@ describe("a story too long for the smallest text", () => {
       // The limit on length is what ends the slides here: none of them is full by height.
       expect(Math.max(...bodies.map((body) => heightOfBody(body, 22)))).toBeLessThan(most * 0.9);
     }
+  });
+});
+
+describe("cutting and joining bodies", () => {
+  const body = "První věta o vlaku. Druhá věta o lese.\nTřetí věta o sněhu. Čtvrtá věta o moři.";
+
+  it("cuts a body after a number of sentences, counted from either end", () => {
+    expect(cutBody(body, 1)).toEqual({ head: "První věta o vlaku.", tail: "Druhá věta o lese.\nTřetí věta o sněhu. Čtvrtá věta o moři.", continues: true, sentences: 4 });
+    expect(cutBody(body, 2)).toEqual({ head: "První věta o vlaku. Druhá věta o lese.", tail: "Třetí věta o sněhu. Čtvrtá věta o moři.", continues: false, sentences: 4 });
+    expect(cutBody(body, -1)).toMatchObject({ head: "První věta o vlaku. Druhá věta o lese.\nTřetí věta o sněhu.", tail: "Čtvrtá věta o moři.", continues: true });
+    expect(cutBody(body, 0)).toMatchObject({ head: "", tail: body, continues: false });
+    expect(cutBody(body, 9)).toMatchObject({ head: body, tail: "", continues: false });
+    expect(cutBody(body, -9)).toMatchObject({ head: "", tail: body, continues: false });
+    expect(cutBody(" \n ", 1)).toEqual({ head: "", tail: "", continues: false, sentences: 0 });
+    expect(cutBody("Ráno bylo **chladno. Potom vyšlo slunce** a bylo teplo.", 1)).toMatchObject({ head: "Ráno bylo **chladno.**", tail: "**Potom vyšlo slunce** a bylo teplo." });
+  });
+
+  it("joins two bodies and says where the second one starts", () => {
+    expect(joinAt("První.", "Druhá.", false)).toEqual({ body: "První.\nDruhá.", at: 7 });
+    expect(joinAt("První. ", " Druhá.", true)).toEqual({ body: "První. Druhá.", at: 7 });
+    expect(joinAt("Ráno bylo **chladno.**", "**Potom vyšlo slunce** a bylo teplo.", true)).toEqual({ body: "Ráno bylo **chladno. Potom vyšlo slunce** a bylo teplo.", at: 21 });
+    // Bold that ends and italics that start at the join are two runs and stay two.
+    expect(joinAt("Ráno bylo **chladno.**", "*Potom* vyšlo slunce.", true)).toEqual({ body: "Ráno bylo **chladno.** *Potom* vyšlo slunce.", at: 23 });
+    expect(joinAt("", "Druhá.", true)).toEqual({ body: "Druhá.", at: 0 });
+    expect(joinAt("První.", "  ", true)).toEqual({ body: "První.", at: 6 });
+    // A forced break is never joined into a paragraph.
+    expect(joinAt("První.\n---", "Druhá.", true)).toEqual({ body: "První.\n---\nDruhá.", at: 11 });
+    expect(joinBodies("První.", "Druhá.", true)).toBe("První. Druhá.");
+  });
+
+  it("gives a body back when it is cut after any sentence and joined again", () => {
+    const stories = [BAKERY, `**${BAKERY}**`, `Ráno bylo __chladno. ${BAKERY_SENTENCES.slice(0, 6).join(" ")} Potom **vyšlo__ slunce.** Konec.`, normalizeStoryText(STORY).join("\n")];
+    let cuts = 0;
+    for (const story of stories) {
+      const { sentences: count } = cutBody(story, 0);
+      for (let keep = 1; keep < count; keep += 1) {
+        const { head, tail, continues } = cutBody(story, keep);
+        const { body: joined, at } = joinAt(head, tail, continues);
+        expect(joined).toBe(story);
+        // The second part starts at `at`: the same letters as the tail, whatever marks the join took away.
+        expect(joined.slice(at).replace(/[*_~=]/g, "")).toBe(tail.replace(/[*_~=]/g, ""));
+        cuts += 1;
+      }
+    }
+    expect(cuts).toBeGreaterThan(80);
+  });
+});
+
+describe("the smallest size", () => {
+  const height = splitHeight(FORMAT_HEIGHTS["4:5"]);
+
+  it("shrinks no further than it is told to", () => {
+    const paragraphs = normalizeStoryText(BAKERY);
+    const free = paginateStory(paragraphs, { size: 36, measureFor, height, maxSlides: 2 });
+    expect(free.truncated).toBe(false);
+    expect(free.size).toBeLessThan(36);
+    const held = paginateStory(paragraphs, { size: 36, minSize: 36, measureFor, height, maxSlides: 2 });
+    expect(held).toMatchObject({ size: 36, truncated: true });
+    expect(held.bodies).toHaveLength(2);
+    expect(`${held.bodies.join(" ")} ${held.rest.join(" ")}`).toBe(BAKERY);
+    // A smallest size above the asked one changes nothing: the asked size is the only one tried.
+    expect(paginateStory(paragraphs, { size: 30, minSize: 40, measureFor, height, maxSlides: 2 }).size).toBe(30);
+  });
+
+  it("tries the smallest size also when the steps from an odd size would pass it by", () => {
+    // Before, sizes went 23, 21: 22 px was never tried and the story was cut although it fits there.
+    const slidesAt = (paragraphs: string[], size: number) => paginateStory(paragraphs, { size, minSize: size, measureFor, height, maxSlides: 99 }).bodies.length;
+    let found = 0;
+    for (let count = 8; count <= BAKERY_SENTENCES.length && found < 3; count += 1) {
+      const paragraphs = [BAKERY_SENTENCES.slice(0, count).join(" ")];
+      const [at23, at22] = [slidesAt(paragraphs, 23), slidesAt(paragraphs, 22)];
+      if (at22 >= at23) continue;
+      found += 1;
+      expect(paginateStory(paragraphs, { size: 23, measureFor, height, maxSlides: at22 })).toMatchObject({ size: 22, truncated: false, rest: [] });
+    }
+    expect(found).toBeGreaterThan(0);
   });
 });
