@@ -24,6 +24,12 @@ const HYPHEN_BREAK_PENALTY = 60;
 const LONELY_LAST_WORD_PENALTY = 15;
 /** A line that cannot be justified (one word) is worse than any amount of stretch. */
 const UNJUSTIFIABLE_LINE_COST = 10_000;
+/** The most a loose line may cost, so one loose line always beats two lines of one word. */
+const LOOSE_LINE_CAP = UNJUSTIFIABLE_LINE_COST - 1;
+/** A line whose spaces would grow past this many times their width is set flush left instead. */
+const MAX_STRETCH = 4;
+/** A compound wider than this share of the line may break after its inner hyphens. */
+const BREAKABLE_COMPOUND = 1 / 3;
 
 /** Words of a paragraph with ties applied: a tied group is joined by no-break spaces. */
 export function tieWords(paragraph: string): string[] {
@@ -58,11 +64,11 @@ function tokens(paragraph: string, measure: Measure, width: number): { tokens: T
   const tooWide: string[] = [];
   for (const word of tieWords(paragraph)) {
     const whole = measure(word);
-    if (whole <= width) {
+    const parts = hyphenParts(word);
+    if (whole <= width && (parts.length === 1 || whole <= width * BREAKABLE_COMPOUND)) {
       out.push({ text: word, width: whole, glue: "space" });
       continue;
     }
-    const parts = hyphenParts(word);
     parts.forEach((part, index) => {
       const partWidth = measure(part);
       if (partWidth > width) tooWide.push(part);
@@ -95,7 +101,7 @@ function breakParagraph(list: Token[], measure: Measure, width: number, space: n
       else if (spaces === 0) cost = UNJUSTIFIABLE_LINE_COST;
       else {
         const ratio = (width - words - lead) / (spaces * space);
-        cost = ratio >= 1 ? 100 * (ratio - 1) ** 2 : 300 * (1 - ratio) ** 2;
+        cost = ratio >= 1 ? Math.min(LOOSE_LINE_CAP, 100 * (ratio - 1) ** 2) : 300 * (1 - ratio) ** 2;
       }
       if (!last && list[end].glue === "none") cost += HYPHEN_BREAK_PENALTY;
       if (last && end - start === 1 && n > 1 && start > 0) cost += LONELY_LAST_WORD_PENALTY;
@@ -121,8 +127,8 @@ function placeLine(list: Token[], start: number, end: number, last: boolean, mea
   const widths = texts.map((text, index) => (index === 0 && lead ? measure(text) : list[start + index].width));
   const spaces = list.slice(start + 1, end).filter((token) => token.glue === "space").length;
   const natural = widths.reduce((sum, value) => sum + value, 0);
-  // A last line is set flush left unless its spaces had to shrink to fit.
-  const justified = spaces > 0 && (!last || natural + spaces * space > width);
+  // A last line is set flush left unless its spaces had to shrink to fit; so is a line too loose to justify.
+  const justified = spaces > 0 && (!last || natural + spaces * space > width) && (width - natural) / spaces <= space * MAX_STRETCH;
   const gap = justified ? (width - natural) / spaces : space;
   const words: SetWord[] = [];
   let x = 0;

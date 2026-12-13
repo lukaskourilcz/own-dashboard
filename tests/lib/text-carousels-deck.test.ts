@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createDeck, duplicateSlide, insertTextSlide, moveOverflow, moveSlide, removeSlide, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
-import { bodyHeight, CONTENT_MAX, layoutSlide, setBody, TEXT_BAND, TEXT_WIDTH, type DrawOp } from "@/lib/text-carousels/layout";
+import { bodyHeight, CONTENT_MAX, layoutSlide, setBody, SPLIT_HEIGHT, TEXT_BAND, TEXT_WIDTH, type DrawOp } from "@/lib/text-carousels/layout";
 import { figtreeMeasureFor } from "@/lib/text-carousels/metrics";
-import { DeckSchema, MAX_SLIDES, parseDeck, PhotoSchema, SLIDE_HEIGHT, SLIDE_WIDTH, slidePhoto, uploadPaths, type Deck, type TextSlide } from "@/lib/text-carousels/model";
+import { DeckSchema, MAX_SLIDES, parseDeck, PhotoSchema, SLIDE_HEIGHT, SLIDE_WIDTH, slidePhoto, slideText, uploadPaths, type Deck, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText } from "@/lib/text-carousels/normalize";
 import { paginateStory, splitOverflow } from "@/lib/text-carousels/paginate";
+import { pexelsPhoto } from "@/lib/text-carousels/pexels";
 
 const measureFor = figtreeMeasureFor;
 
@@ -85,6 +86,17 @@ describe("decks", () => {
     expect(parseDeck(JSON.parse(JSON.stringify(deck)))).toEqual(deck);
   });
 
+  it("reads a slide as sentences without doubling the owner's punctuation", () => {
+    expect(slideText({ ...deck.slides[0], kind: "cover", title: "Konec.", subtitle: "Příběh" })).toBe("Konec. Příběh");
+    expect(slideText({ ...deck.slides[0], kind: "cover", title: "Noční vlak", subtitle: "Příběh" })).toBe("Noční vlak. Příběh");
+  });
+
+  it("leaves room for the photo above and below the text when it splits a story", () => {
+    for (const slide of textSlides(deck)) expect(bodyHeight(setBody(slide.body, deck.bodySize, measureFor), deck.bodySize)).toBeLessThanOrEqual(SPLIT_HEIGHT);
+    const again = resplitDeck(deck, measureFor).deck;
+    for (const slide of textSlides(again)) expect(bodyHeight(setBody(slide.body, again.bodySize, measureFor), again.bodySize)).toBeLessThanOrEqual(SPLIT_HEIGHT);
+  });
+
   it("edits, inserts, duplicates, moves and removes slides", () => {
     const first = textSlides(deck)[0];
     const edited = updateSlide(deck, first.id, { body: "Nový text." });
@@ -143,6 +155,8 @@ describe("photos", () => {
     expect(PhotoSchema.safeParse(pexels).success).toBe(true);
     expect(PhotoSchema.safeParse({ ...pexels, src: "https://evil.example/photos/1/x.jpeg" }).success).toBe(false);
     expect(PhotoSchema.safeParse({ ...pexels, src: `${pexels.src}?w=1` }).success).toBe(false);
+    const fromSearch = pexelsPhoto({ ...pexels, thumb: `${pexels.src}?w=420`, width: 3000, height: 4000, color: "#222222" });
+    expect(PhotoSchema.parse(fromSearch)).toEqual({ ...pexels, focus: { x: 0.5, y: 0.5 } });
   });
 
   it("uses the deck photo unless a slide has its own or none", () => {

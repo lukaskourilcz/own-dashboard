@@ -17,10 +17,16 @@ export function sentences(paragraph: string): string[] {
   const parts = paragraph.split(/(?<=[^\s„«(\[.!?…][.!?…]+["'“”»)\]]*)\s+(?=["'„“«(–—-]?\s?[\p{Lu}\d])/u);
   const out: string[] = [];
   for (const part of parts) {
-    if (out.length && ABBREVIATIONS.test(out[out.length - 1])) out[out.length - 1] += ` ${part}`;
+    const last = out[out.length - 1];
+    if (last !== undefined && (ABBREVIATIONS.test(last) || insideQuote(last))) out[out.length - 1] += ` ${part}`;
     else out.push(part);
   }
   return out;
+}
+
+/** A sentence that opens a Czech quote („) it does not close (“) continues with the next one, so speech stays on one slide. */
+function insideQuote(text: string): boolean {
+  return (text.match(/„/g)?.length ?? 0) > (text.match(/“/g)?.length ?? 0);
 }
 
 type Unit = { text: string; startsParagraph: boolean };

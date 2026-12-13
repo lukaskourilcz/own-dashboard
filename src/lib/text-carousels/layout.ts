@@ -29,6 +29,11 @@ export const TEXT_BAND = { marginY: 96, padX: 72, padY: 64, alpha: 0.9 };
 export const TEXT_WIDTH = SLIDE_WIDTH - 2 * TEXT_BAND.padX;
 /** The tallest text a band can hold. */
 export const CONTENT_MAX = SLIDE_HEIGHT - 2 * TEXT_BAND.marginY - 2 * TEXT_BAND.padY;
+/**
+ * How tall the text of one slide may be when a story is split automatically: the band then covers about 60 % of
+ * the slide and the photo shows above and below it. A slide edited by hand may still hold up to CONTENT_MAX.
+ */
+export const SPLIT_HEIGHT = 680;
 
 /** A title stays on one line down to `oneLineMin` before it may take a second line. */
 const TITLE = { weight: 900 as const, lineHeight: 0.98, max: 240, min: 96, oneLineMin: 120, step: 4, maxLines: 2, padX: 64, padY: 44 };

@@ -1,5 +1,5 @@
 import { BODY_SIZE_DEFAULT, MAX_SLIDES, coverSlide, emptyTextSlide, newId, type Accent, type Deck, type Photo, type Slide, type TextSlide } from "./model";
-import { bodyRoom, type MeasureFor } from "./layout";
+import { bodyRoom, SPLIT_HEIGHT, type MeasureFor } from "./layout";
 import { normalizeStoryText } from "./normalize";
 import { paginateStory, splitOverflow } from "./paginate";
 
@@ -9,7 +9,7 @@ export type NewDeck = { text: string; title: string; subtitle: string; accent?: 
 
 export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck; truncated: boolean } {
   const size = input.size ?? BODY_SIZE_DEFAULT;
-  const { bodies, size: used, truncated } = paginateStory(normalizeStoryText(input.text), { size, measureFor });
+  const { bodies, size: used, truncated } = paginateStory(normalizeStoryText(input.text), { size, measureFor, height: SPLIT_HEIGHT });
   const slides: Slide[] = [coverSlide(input.title.trim(), input.subtitle.trim()), ...bodies.map((body) => emptyTextSlide(body))];
   return {
     deck: { version: 1, photo: input.photo ?? null, accent: input.accent ?? "amber", bodySize: used, source: input.text.slice(0, 20_000), slides },
@@ -21,7 +21,7 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck
 export function resplitDeck(deck: Deck, measureFor: MeasureFor): { deck: Deck; truncated: boolean } {
   const paragraphs = deck.slides.flatMap((slide) => (slide.kind === "text" ? slide.body.split("\n").map((line) => line.trim()).filter(Boolean) : []));
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
-  const { bodies, size, truncated } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length });
+  const { bodies, size, truncated } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: SPLIT_HEIGHT });
   return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body) => emptyTextSlide(body))] }, truncated };
 }
 

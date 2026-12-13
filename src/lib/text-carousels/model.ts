@@ -15,7 +15,7 @@ export const MAX_SOURCE_CHARS = 20_000;
 export const MAX_BODY_CHARS = 2_000;
 export const BODY_SIZE_MIN = 22;
 export const BODY_SIZE_MAX = 44;
-export const BODY_SIZE_DEFAULT = 34;
+export const BODY_SIZE_DEFAULT = 36;
 
 export const ACCENTS = ["amber", "red", "teal", "violet"] as const;
 export type Accent = (typeof ACCENTS)[number];
@@ -109,7 +109,9 @@ export function uploadPaths(deck: Deck): Set<string> {
 
 /** Plain text of a slide for the canvas's accessible name and the slide list. */
 export function slideText(slide: Slide): string {
-  return slide.kind === "cover" ? [slide.title, slide.subtitle].filter(Boolean).join(". ") : [slide.body, slide.quote].filter(Boolean).join(" ");
+  const parts = slide.kind === "cover" ? [slide.title, slide.subtitle] : [slide.body, slide.quote];
+  // Each part ends a sentence for a screen reader, without doubling punctuation the owner already wrote.
+  return parts.map((part) => part.trim()).filter(Boolean).map((part, index, all) => (index < all.length - 1 && !/[.!?…:]$/u.test(part) ? `${part}.` : part)).join(" ");
 }
 
 export function parseDeck(value: unknown): Deck | null {

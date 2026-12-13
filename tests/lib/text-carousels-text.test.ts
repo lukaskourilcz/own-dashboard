@@ -69,14 +69,16 @@ describe("normalizeStoryText", () => {
 });
 
 describe("sentences", () => {
-  it("keeps a closing quote with its sentence and does not end one on an opening ellipsis", () => {
+  it("keeps quoted speech in one unit and does not end a sentence on an opening ellipsis", () => {
     expect(sentences("Řekla: „... dvě stě navíc! Tak co? Máš něco?“ Mám. Jdeme dál.")).toEqual([
-      "Řekla: „... dvě stě navíc!",
-      "Tak co?",
-      "Máš něco?“",
+      "Řekla: „... dvě stě navíc! Tak co? Máš něco?“",
       "Mám.",
       "Jdeme dál.",
     ]);
+  });
+
+  it("splits English-style quotes, whose marks do not say which one opens", () => {
+    expect(sentences("He said: “Go. Now.” Then he left.")).toEqual(["He said: “Go.", "Now.”", "Then he left."]);
   });
 
   it("does not split after an abbreviation or a date", () => {
@@ -117,8 +119,13 @@ describe("typeset", () => {
 
   it("loses no word and keeps their order", () => {
     const set = typeset(story, measure, width);
-    const words = set.paragraphs.flatMap((lines) => lines.flatMap((line) => line.words.map((word) => word.text))).join(" ").replace(/ /g, " ");
-    expect(words).toBe(story.join(" "));
+    // Parts of a compound touch each other on a line; one broken across lines repeats its hyphen on the next.
+    const text = set.paragraphs.map((lines) => lines.map((line) => line.words.reduce((out, word, index) => {
+      if (index === 0) return word.text;
+      const previous = line.words[index - 1];
+      return out + (word.x - (previous.x + measure(previous.text)) < 0.5 ? "" : " ") + word.text;
+    }, "")).reduce((out, line) => (out.endsWith("-") && line.startsWith("-") ? out + line.slice(1) : out ? `${out} ${line}` : line), "")).join(" ");
+    expect(text.replace(/\u00a0/g, " ")).toBe(story.join(" "));
   });
 
   it("breaks a compound wider than the line after a hyphen and repeats the hyphen", () => {
@@ -127,6 +134,21 @@ describe("typeset", () => {
     const lines = set.paragraphs[0].map((line) => line.words.map((word) => word.text).join(" "));
     expect(lines.some((line) => /-$/.test(line))).toBe(true);
     expect(lines.some((line) => line.startsWith("-"))).toBe(true);
+  });
+
+  it("breaks a long compound that fits rather than leave a word alone on a line", () => {
+    const paragraph = "Petr přikývne, Jana přikývne, všichni ostatní hosté přikývnou a paní „příliš-zaneprázdněná-než-aby-si-s-námi-zahrála-jednu-hru“ se otočí k oknu a dál mlčí.";
+    const set = typeset([paragraph], figtreeMeasureFor({ weight: 600, size: 36 }), width);
+    const lines = set.paragraphs[0];
+    for (const line of lines.slice(0, -1)) expect(line.words.length).toBeGreaterThan(1);
+    expect(lines.some((line) => line.words[0].text.startsWith("-"))).toBe(true);
+  });
+
+  it("sets a line too loose to justify flush left", () => {
+    const set = typeset(["Ano ne"], measure, width);
+    expect(set.paragraphs[0][0].justified).toBe(false);
+    const loose = typeset(["Krátce. Nejneobhospodařovávatelnějšími nejneobhospodařovávatelnějšími"], measure, 700);
+    for (const line of loose.paragraphs[0]) if (line.justified) expect(line.words.length).toBeGreaterThan(1);
   });
 
   it("reports a single word that cannot fit", () => {
