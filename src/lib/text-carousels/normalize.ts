@@ -301,8 +301,13 @@ function readStory(raw: string, mode: LineBreaks): StoryShape {
     lines.flatMap((line) => (line.kind === "item" ? [line.line] : [])),
   );
   const joining = mode === "join" || (mode === "auto" && wrap.wrapped);
-  // A page repeats the hyphen of a broken compound; an e-mail never does.
-  const keepHyphen = wrap.fixed && !running.some((line, index) => line?.startsWith("-") && WORD_HYPHEN_END.test(running[index - 1] ?? ""));
+  // A page divides words at its line ends more often than it holds a hyphenated word. An e-mail breaks only the
+  // compounds it holds, so two divided words that outnumber the hyphens inside the lines show a page.
+  const divided = running.filter((line, index) => line && WORD_HYPHEN_END.test(line) && LOWER_START.test(running[index + 1] ?? "")).length;
+  const hyphenated = running.reduce((sum: number, line) => sum + (line?.match(/\p{L}-\p{L}/gu)?.length ?? 0), 0);
+  // A page also repeats the hyphen of a broken compound; an e-mail never does.
+  const repeated = running.some((line, index) => line?.startsWith("-") && WORD_HYPHEN_END.test(running[index - 1] ?? ""));
+  const keepHyphen = wrap.fixed && !(divided >= 2 && divided > hyphenated) && !repeated;
   const parts: Array<Paragraph | null> = [];
   let current: Paragraph | null = null;
   let previous = "";

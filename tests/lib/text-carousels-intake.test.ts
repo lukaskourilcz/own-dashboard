@@ -44,11 +44,24 @@ function wrapAt(text: string, column: number, afterHyphens = false): string {
 
 const WIDTHS = Array.from({ length: 61 }, (_, index) => 30 + 2 * index);
 
+const VOWEL = /[aeiouyáéěíóúůý]/iu;
+
+/** Where a word may be divided, the crude way: before a consonant between two vowels, two letters from each end. */
+function divisions(word: string): number[] {
+  const letters = /^\p{L}+/u.exec(word)?.[0] ?? "";
+  const points: number[] = [];
+  for (let at = 2; at + 2 <= letters.length; at += 1) {
+    if (VOWEL.test(letters[at - 1]) && !VOWEL.test(letters[at]) && VOWEL.test(letters[at + 1])) points.push(at);
+  }
+  return points;
+}
+
 /**
  * Sets every paragraph the way a page is set: a line takes words for as long as `fits` says so, which may measure
- * the line in pixels. No word is cut.
+ * the line in pixels. With `divide` a word that does not fit is divided at the last place that still fits, and its
+ * first part ends the line with a hyphen.
  */
-function pageOf(text: string, fits: (line: string) => boolean): string {
+function pageOf(text: string, fits: (line: string) => boolean, divide = false): string {
   return text
     .split("\n")
     .map((paragraph) => {
@@ -59,8 +72,9 @@ function pageOf(text: string, fits: (line: string) => boolean): string {
           line = line ? `${line} ${word}` : word;
           continue;
         }
-        lines.push(line);
-        line = word;
+        const at = divide ? divisions(word).reverse().find((point) => fits(`${line} ${word.slice(0, point)}-`)) : undefined;
+        lines.push(at ? `${line} ${word.slice(0, at)}-` : line);
+        line = at ? word.slice(at) : word;
       }
       if (line) lines.push(line);
       return lines.join("\n");
@@ -361,6 +375,76 @@ describe("hyphens at the ends of wrapped lines", () => {
     expect(paragraph).toBe(
       "Ráno jsme vyšli z chaty ještě za tmy a v údolí se držela hustá mlha. Cesta vedla podél potoka a po chvíli se stočila k lesu, kde jsme u staré lávky potkali hajného se psem. Bude-li čas, půjdeme česko-německou stezkou až k hranici.",
     );
+  });
+
+  it("drops the hyphens of words that a page in a fixed column divided", () => {
+    // Every line ends at 38 columns, as in an e-mail, but two words are divided and no line holds a compound.
+    const page = [
+      "Venku začalo sněžit. Vločky padaly po-",
+      "malu a tiše a za chvíli nebylo vidět",
+      "ani na plot. Nikomu se nechtělo spát,",
+      "a tak jsme hráli karty a poslouchali,",
+      "jak v komíně hučí vítr. Ráno bylo všu-",
+      "de bílo a ticho a ke studánce vedly",
+      "jen stopy zajíce.",
+    ];
+    expect(normalizeStoryText(page.join("\n"))).toEqual([
+      "Venku začalo sněžit. Vločky padaly pomalu a tiše a za chvíli nebylo vidět ani na plot. Nikomu se nechtělo spát, a tak jsme hráli karty a poslouchali, jak v komíně hučí vítr. Ráno bylo všude bílo a ticho a ke studánce vedly jen stopy zajíce.",
+    ]);
+    // One divided word on a page of uneven lines.
+    const uneven = ["Venku začalo sněžit. Vločky padaly po-", "malu a tiše a za chvíli nebylo vidět ani na", "plot. Nikomu se nechtělo spát, a tak jsme", "hráli karty a poslouchali, jak v komíně hučí", "vítr."];
+    expect(normalizeStoryText(uneven.join("\n"))[0]).toContain("padaly pomalu a tiše");
+  });
+
+  it("leaves a stray hyphen only where a page divided a single word", () => {
+    // The four sample texts set with divided words: at 40 to 140 columns and in Inter 16 px at 300 to 850 px.
+    const TEXTS = [read("hike-story.txt"), read("paste-bakery.txt"), read("paste-cabin.txt"), read("trip-numbers.txt")];
+    const sweep = (sizes: number[], fits: (size: number) => (line: string) => boolean) => {
+      const count = { pages: 0, divided: 0, kept: 0 };
+      for (const text of TEXTS) {
+        for (const size of sizes) {
+          const page = pageOf(text, fits(size), true);
+          const divided = page.match(/\p{L}-\n/gu)?.length ?? 0;
+          const got = normalizeStoryText(page).join(" ");
+          count.pages += 1;
+          count.divided += Number(divided > 0);
+          if (got === text.split("\n\n").join(" ")) continue;
+          // The only fault is the hyphen of the one divided word. Nothing tells it from the one compound of an e-mail.
+          count.kept += 1;
+          expect(divided, `${text.slice(0, 12)} at ${size}`).toBe(1);
+          expect(got.replace(/(?<=\p{L})-(?=\p{L})/gu, ""), `${text.slice(0, 12)} at ${size}`).toBe(text.split("\n\n").join(" "));
+        }
+      }
+      return count;
+    };
+    const columns = Array.from({ length: 51 }, (_, index) => 40 + 2 * index);
+    // Before divided words were counted, every one of the 176 pages kept its hyphens.
+    expect(sweep(columns, (column) => (line) => line.length <= column)).toEqual({ pages: 204, divided: 176, kept: 43 });
+    // A page of uneven lines keeps the hyphen only when it is short enough to pass for an e-mail.
+    expect(sweep(PAGE_WIDTHS, (width) => (line) => inter(line) <= width)).toEqual({ pages: 224, divided: 205, kept: 14 });
+  });
+
+  it("keeps the hyphen of the only compound of an e-mail, and loses two when both break", () => {
+    const words = read("paste-bakery.txt").split(" ");
+    const sweep = (compounds: (at: number) => Array<[number, string]>) => {
+      const count = { wraps: 0, broken: 0, wrong: 0 };
+      for (let at = 10; at + 35 < words.length; at += 10) {
+        const text = words.flatMap((word, index) => [...compounds(at).flatMap(([place, compound]) => (place === index ? [compound] : [])), word]).join(" ");
+        for (let column = 40; column <= 120; column += 1) {
+          const wrapped = wrapAt(text, column, true);
+          count.wraps += 1;
+          if (!/\p{L}-\n/u.test(wrapped)) continue;
+          count.broken += 1;
+          if (JSON.stringify(normalizeStoryText(wrapped)) !== JSON.stringify([text])) count.wrong += 1;
+        }
+      }
+      return count;
+    };
+    // One compound at every tenth word of the bakery story, wrapped at 40 to 120 columns.
+    expect(sweep((at) => [[at, "česko-německý"]])).toEqual({ wraps: 3564, broken: 360, wrong: 0 });
+    // The price of reading divided words: an e-mail with two compounds that both break after their hyphen reads
+    // as a page and loses both hyphens. That is every wrong wrap here.
+    expect(sweep((at) => [[at, "česko-německý"], [at + 35, "černo-bílý"]])).toEqual({ wraps: 3564, broken: 540, wrong: 32 });
   });
 
   it.each([
