@@ -19,6 +19,7 @@ import { SlideCountField } from "./slide-count-field";
 import { previewBodies, SplitPreview, type SplitState } from "./split-preview";
 import { LINE_BREAKS, PREVIEW_DELAY_MS, SINGLE_BREAK, useSettled } from "./story-input";
 import { Choice, Legend } from "./style-controls";
+import { TextFileButton } from "./text-file-button";
 import type { StudioRenderer } from "./use-studio-renderer";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -291,7 +292,10 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
           <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
             <SlideCountField className="lg:col-start-1 lg:row-start-1" value={slides} onChange={setSlides} auto={autoSlides} waiting={countWaiting} max={MAX_SLIDES - 1} t={strings.count} />
             <div className="space-y-1 lg:col-start-1 lg:row-start-2">
-              <Label htmlFor={`${id}-text`}>{t.text}</Label>
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <Label htmlFor={`${id}-text`}>{t.text}</Label>
+                <TextFileButton max={MAX_SOURCE_CHARS} onLoad={(loaded) => { setText(loaded); story.current?.focus(); }} t={strings.replaceText.file} />
+              </div>
               <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y max-md:text-base" onChange={(event) => setText(event.target.value)} />
               <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
                 {/* The help wraps inside its own space, so the count stays on the first line. The shortcut is for keyboards. */}
