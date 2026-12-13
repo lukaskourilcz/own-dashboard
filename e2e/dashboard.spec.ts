@@ -74,7 +74,7 @@ test.describe("dashboard sections", () => {
     }
     const home = page.getByTestId("execution-home");
     await expect(home.getByRole("list", { name: "Backlog tasks" }).getByRole("listitem")).toHaveCount(5);
-    await expect(home.getByRole("list", { name: "Opportunities to apply" })).toBeVisible();
+    await expect(home.getByRole("list", { name: "Offers to apply for" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Customize" })).toHaveCount(0);
     await expect(page.getByText("Completion garden")).toHaveCount(0);
     const sidebar = page.locator("aside");
