@@ -102,6 +102,12 @@ export const CHANGELOG: ChangelogEntry[] = [
         media: null,
       },
       {
+        title: "Load a revised story into a carousel",
+        summary:
+          "Load the text again, at the top of the Text tab and on the Carousel tab, takes a whole new version of the story into a carousel you already made. You choose the number of slides and see the split as in the new carousel dialog. The text on the slides is replaced; the look, the photos on each slide, the caption and the cover stay, and the cover title is not repeated when the story starts with it. Undo brings the old slides back. Both story dialogs can also read the story from a .txt or .md file.",
+        media: null,
+      },
+      {
         title: "One dark on the cover",
         summary:
           "The band under the title and the box under the subtitle now share one colour and one opacity and are drawn as one shape, so a cover no longer shows two different darks. The cover follows the carousel's band opacity (90 % in the default look; it was a fixed 72 %, so existing covers get darker). A Band opacity slider under the subtitle on the cover's Text tab sets it for the cover alone, with a button back to the carousel's value. The handle, the slide number and the swipe arrow take their slide's band colour and opacity too.",
