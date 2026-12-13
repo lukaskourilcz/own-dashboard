@@ -149,6 +149,9 @@ const HEADING_LINE = /^\*\*(?:[^*]|\*(?!\*))+\*\*$/u;
  * several slides is one paragraph again before the split. Forced breaks (`---`) survive as slide boundaries; pull
  * quotes and the slides' own photos, sizes and styles are dropped. Text that no longer fits comes back in `rest`.
  * With `slides` the text is spread over that many text slides and `count` says whether it could be.
+ *
+ * Covers are kept as they are and stay on their side of the text: a cover that closes the carousel still closes
+ * it. A cover that stood between two text slides goes after the text, since the text is split as one story.
  */
 export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slides?: number } = {}): { deck: Deck; truncated: boolean; rest: string[]; count?: SlideCount } {
   const textSlides = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
@@ -161,7 +164,11 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
   const height = slideHeight(deck);
   const { bodies, size, truncated, continues, rest, count } = paginateStory(paragraphs, { size: deck.bodySize, measureFor, maxSlides: MAX_SLIDES - covers.length, height: splitHeight(height), maxHeight: contentMax(height), style: textStyle(deck), slides: options.slides });
-  return { deck: { ...deck, bodySize: size, slides: [...covers, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))] }, truncated, rest, ...(count ? { count } : {}) };
+  // The covers in front of the first text slide open the carousel as before; any other cover closes it.
+  const firstText = deck.slides.findIndex((slide) => slide.kind === "text");
+  const opening = firstText < 0 ? covers : deck.slides.slice(0, firstText);
+  const slides: Slide[] = [...opening, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index])), ...covers.slice(opening.length)];
+  return { deck: { ...deck, bodySize: size, slides }, truncated, rest, ...(count ? { count } : {}) };
 }
 
 /**
