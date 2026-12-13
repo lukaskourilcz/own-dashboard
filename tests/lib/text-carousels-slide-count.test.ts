@@ -366,12 +366,12 @@ describe("what the studio says about a chosen number of slides", () => {
   const { en, cs } = textCarousels;
 
   it("says how many slides the text needs when it does not fit the number", () => {
-    expect(en.create.countMore(1, 2)).toBe("The text does not fit 1 slide even at the smallest text size. It needs 2.");
-    expect(en.create.countMore(3, 5)).toBe("The text does not fit 3 slides even at the smallest text size. It needs 5.");
-    expect(cs.create.countMore(1, 2)).toBe("Text se do 1 slidu nevejde ani nejmenším písmem. Potřebuje 2.");
-    expect(cs.create.countMore(3, 5)).toBe("Text se do 3 slidů nevejde ani nejmenším písmem. Potřebuje 5.");
-    expect(en.editor.resplitMore(5, 3)).toBe("Text split again into 5 slides. It does not fit 3 slides even at the smallest text size.");
-    expect(cs.editor.resplitMore(2, 1)).toBe("Text je znovu rozdělený do 2 slidů. Do 1 slidu se nevejde ani nejmenším písmem.");
+    expect(en.create.countMore(1, 2)).toBe("The text does not fit 1 slide. It needs at least 2.");
+    expect(en.create.countMore(3, 5)).toBe("The text does not fit 3 slides. It needs at least 5.");
+    expect(cs.create.countMore(1, 2)).toBe("Text se do 1 slidu nevejde. Potřebuje aspoň 2.");
+    expect(cs.create.countMore(3, 5)).toBe("Text se do 3 slidů nevejde. Potřebuje aspoň 5.");
+    expect(en.editor.resplitMore(5, 3)).toBe("Text split again into 5 slides. It does not fit 3 slides.");
+    expect(cs.editor.resplitMore(2, 1)).toBe("Text je znovu rozdělený do 2 slidů. Do 1 slidu se nevejde.");
   });
 
   it("says how many slides the text breaks into when it has too few sentences", () => {

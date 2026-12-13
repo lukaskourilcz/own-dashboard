@@ -467,6 +467,19 @@ describe("New carousel dialog: number of slides", () => {
     expect(notices).toEqual([[t.shrunk(34, 36), t.countMore(1, 2)]]);
   });
 
+  it("gives no wrong reason when forced breaks keep the text from the number", async () => {
+    const { store } = memoryStore();
+    await open(store);
+    // Three parts divided by lines of three dashes make three slides at any text size.
+    await type(field<HTMLTextAreaElement>(t.text), ["Ráno jsme vyšli z chaty. Mlha se držela v údolí.", "V poledne jsme došli k jezeru. Voda byla studená.", "Večer jsme rozdělali oheň. Nikdo nespěchal domů."].join("\n\n---\n\n"));
+    await type(count(), "2");
+    await wait(400);
+    expect(status().textContent).toBe(t.previewStatus(3, 36));
+    expect(dialog().textContent).toContain("The text does not fit 2 slides. It needs at least 3.");
+    // The text is at the size asked for, so nothing is said about the smallest size.
+    expect(dialog().textContent).not.toContain("smallest");
+  });
+
   it("says so when the text has too few sentences for the number", async () => {
     const { store, created } = memoryStore();
     await open(store);
