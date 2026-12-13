@@ -23,7 +23,7 @@ import {
 import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, wrapOpenMarks } from "./inline";
 import { normalizeStoryText } from "./normalize";
-import { joinBodies, paginateStory, splitOverflow } from "./paginate";
+import { joinAt, joinBodies, paginateStory, splitOverflow } from "./paginate";
 import { leadingTitle } from "./tidy";
 
 /** Deck edits as pure functions, so the editor, the preview store and the tests share them. */
@@ -337,16 +337,28 @@ export function makeDefaultStyle(deck: Deck, slideId: string): Deck {
 }
 
 /**
- * Splits a text slide at a character offset of its body: the text after the caret moves to a new slide right
- * after it. Formatting open at the caret is closed on this slide and opened again on the new one.
+ * Whether a text slide can be split at a caret. "full": the carousel already holds as many slides as it may.
+ * "edge": there is no text before the caret or none after it, so there is nothing to split.
  */
-export function splitSlideAt(deck: Deck, id: string, offset: number): { deck: Deck; id: string | null } {
+export function canSplitAt(deck: Deck, id: string, offset: number): "ok" | "full" | "edge" {
+  const slide = deck.slides.find((item) => item.id === id);
+  if (!slide || slide.kind !== "text") return "edge";
+  if (deck.slides.length >= MAX_SLIDES) return "full";
+  return slide.body.slice(0, offset).trim() && slide.body.slice(offset).trim() ? "ok" : "edge";
+}
+
+/**
+ * Splits a text slide at a character offset of its body: the text after the caret moves to a new slide right
+ * after it. Formatting open at the caret is closed on this slide and opened again on the new one. When the slide
+ * cannot be split, `id` is null and `reason` says why (see `canSplitAt`).
+ */
+export function splitSlideAt(deck: Deck, id: string, offset: number): { deck: Deck; id: string | null; reason?: "full" | "edge" } {
+  const check = canSplitAt(deck, id, offset);
+  if (check !== "ok") return { deck, id: null, reason: check };
   const index = deck.slides.findIndex((slide) => slide.id === id);
-  const slide = deck.slides[index];
-  if (!slide || slide.kind !== "text" || deck.slides.length >= MAX_SLIDES) return { deck, id: null };
+  const slide = deck.slides[index] as TextSlide;
   const head = slide.body.slice(0, offset).trimEnd();
   const tail = slide.body.slice(offset).trimStart();
-  if (!head || !tail) return { deck, id: null };
   // Marks are paired within a paragraph, so the open ones are those of the paragraph the caret is in.
   const lineStart = slide.body.lastIndexOf("\n", offset - 1) + 1;
   const lineEnd = slide.body.indexOf("\n", offset);
@@ -354,11 +366,24 @@ export function splitSlideAt(deck: Deck, id: string, offset: number): { deck: De
   const [open] = marksOpenAt(line, [offset - lineStart]);
   // A caret inside a paragraph leaves its end on the new slide, so joining the two again gives the paragraph back.
   const inside = line.slice(0, offset - lineStart).trim() !== "" && line.slice(offset - lineStart).trim() !== "";
-  const next: TextSlide = continuing({ ...emptyTextSlide(wrapOpenMarks(tail, open, [])), style: slide.style ? { ...slide.style } : undefined, size: slide.size, band: slide.band }, inside);
+  const next = slideLike(slide, wrapOpenMarks(tail, open, []), inside);
   const slides = [...deck.slides];
   slides[index] = { ...slide, body: wrapOpenMarks(head, [], open) };
   slides.splice(index + 1, 0, next);
   return { deck: { ...deck, slides }, id: next.id };
+}
+
+/** Joins the text slide at `index` with the text slide after it. `at` is where the second one's text starts. */
+function mergeAt(deck: Deck, index: number): { deck: Deck; at: number } | null {
+  const slide = deck.slides[index];
+  const next = deck.slides[index + 1];
+  if (!slide || slide.kind !== "text" || next?.kind !== "text") return null;
+  const { body, at } = joinAt(slide.body, next.body, next.continues === true);
+  if (body.length > MAX_BODY_CHARS) return null;
+  const slides = [...deck.slides];
+  slides[index] = { ...slide, body, quote: slide.quote || next.quote };
+  slides.splice(index + 1, 1);
+  return { deck: { ...deck, slides }, at };
 }
 
 /**
@@ -367,16 +392,24 @@ export function splitSlideAt(deck: Deck, id: string, offset: number): { deck: De
  * body may be (2,000 characters).
  */
 export function mergeWithNext(deck: Deck, id: string): Deck {
+  return mergeAt(deck, deck.slides.findIndex((slide) => slide.id === id))?.deck ?? deck;
+}
+
+/**
+ * Joins a text slide into the text slide before it, as Backspace at the start of its text does. `id` is the slide
+ * that now holds both texts and `offset` is where the joined text starts in its body: the place for the caret.
+ * `id` is null and the deck unchanged when there is no text slide right before it, or when the two are too long
+ * for one body.
+ */
+export function mergeUp(deck: Deck, id: string): { deck: Deck; id: string | null; offset: number } {
   const index = deck.slides.findIndex((slide) => slide.id === id);
-  const slide = deck.slides[index];
-  const next = deck.slides[index + 1];
-  if (!slide || slide.kind !== "text" || next?.kind !== "text") return deck;
-  const body = joinBodies(slide.body, next.body, next.continues === true);
-  if (body.length > MAX_BODY_CHARS) return deck;
-  const slides = [...deck.slides];
-  slides[index] = { ...slide, body, quote: slide.quote || next.quote };
-  slides.splice(index + 1, 1);
-  return { ...deck, slides };
+  const merged = index > 0 ? mergeAt(deck, index - 1) : null;
+  return merged ? { deck: merged.deck, id: deck.slides[index - 1].id, offset: merged.at } : { deck, id: null, offset: 0 };
+}
+
+/** A new text slide with the look of another one, as a split makes it. */
+function slideLike(slide: TextSlide, body: string, continues: boolean): TextSlide {
+  return continuing({ ...emptyTextSlide(body), style: slide.style ? { ...slide.style } : undefined, size: slide.size, band: slide.band }, continues);
 }
 
 export type Match = { slideId: string; field: "title" | "subtitle" | "body" | "quote"; count: number };

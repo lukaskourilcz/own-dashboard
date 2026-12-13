@@ -3,13 +3,16 @@ import {
   addToLibrary,
   adjustPhoto,
   applyPhoto,
+  canSplitAt,
   clearPhoto,
   copyFormat,
   createDeck,
   distributePhotos,
   findInDeck,
   inheritPhoto,
+  insertTextSlide,
   makeDefaultStyle,
+  mergeUp,
   mergeWithNext,
   moveSlideTo,
   removeFromLibrary,
@@ -17,10 +20,11 @@ import {
   replaceInDeck,
   splitSlideAt,
   styleSlides,
+  updateSlide,
 } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DeckSchema, MAX_LIBRARY, slidePhoto, textStyle, uploadPaths, type Deck, type Photo, type TextSlide } from "@/lib/text-carousels/model";
+import { DeckSchema, MAX_BODY_CHARS, MAX_LIBRARY, MAX_SLIDES, slidePhoto, textStyle, uploadPaths, type Deck, type Format, type Photo, type TextSlide } from "@/lib/text-carousels/model";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const CAROUSEL = "0b7c2a43-5f0e-4b55-9d5a-2f4f8e0f1c11";
@@ -199,5 +203,91 @@ describe("slides", () => {
     expect(texts(swapped)[0].body).toBe("První odstavec o rychlíku.");
     expect(cover(replaceInDeck({ ...deck, slides: [{ ...cover(deck), title: "VLAK" }, ...deck.slides.slice(1)] }, "vlak", "rychlík")).title).toBe("RYCHLÍK");
     expect(cover(replaceInDeck(deck, "Vlak", "rychlík", true)).title).toBe("rychlík");
+  });
+});
+
+/** Sentences about trains, numbered so that a lost or doubled one shows. */
+const sentence = (index: number) => `Vlak ${index} projel údolím a zastavil u malé stanice pod lesem.`;
+const paragraph = (from: number, count: number) => Array.from({ length: count }, (_, index) => sentence(from + index)).join(" ");
+const make = (text: string, format: Format = "4:5") => createDeck({ text, title: "Vlak", subtitle: "", format }, metricsMeasureFor).deck;
+const bodies = (deck: Deck) => texts(deck).map((slide) => slide.body);
+
+describe("splitting at the caret", () => {
+  it("says why a slide cannot be split", () => {
+    const deck = story();
+    const [first] = texts(deck);
+    expect(canSplitAt(deck, first.id, 6)).toBe("ok");
+    expect(canSplitAt(deck, first.id, 0)).toBe("edge");
+    expect(canSplitAt(deck, first.id, first.body.length)).toBe("edge");
+    expect(canSplitAt(deck, deck.slides[0].id, 3)).toBe("edge");
+    expect(canSplitAt(deck, "missing", 3)).toBe("edge");
+    expect(splitSlideAt(deck, first.id, 0)).toEqual({ deck, id: null, reason: "edge" });
+    const split = splitSlideAt(deck, first.id, 6);
+    expect(split.id).not.toBeNull();
+    expect(split.reason).toBeUndefined();
+    let full = deck;
+    while (full.slides.length < MAX_SLIDES) full = insertTextSlide(full, first.id, "Text.").deck;
+    expect(canSplitAt(full, first.id, 6)).toBe("full");
+    expect(splitSlideAt(full, first.id, 6)).toEqual({ deck: full, id: null, reason: "full" });
+  });
+
+  it("gives the same answer before the split as the split itself, at every caret", () => {
+    const deck = make("  První věta o vlaku. Druhá věta o lese.\n\nTřetí věta o sněhu.  ");
+    const [slide] = texts(deck);
+    const padded = updateSlide(deck, slide.id, { body: `  ${slide.body}  ` });
+    const counts = { ok: 0, edge: 0 };
+    for (let offset = 0; offset <= slide.body.length + 4; offset += 1) {
+      const check = canSplitAt(padded, slide.id, offset);
+      const result = splitSlideAt(padded, slide.id, offset);
+      expect(result.id === null).toBe(check !== "ok");
+      expect(result.reason).toBe(check === "ok" ? undefined : check);
+      if (check === "ok") counts.ok += 1;
+      else if (check === "edge") counts.edge += 1;
+    }
+    // The body with two spaces at each end: carets in the spaces and at the very ends have nothing to split.
+    expect(counts).toEqual({ ok: slide.body.length - 1, edge: 6 });
+  });
+});
+
+describe("joining into the slide before", () => {
+  it("joins a slide into the one before it and says where the caret goes", () => {
+    const deck = story();
+    const [first, second] = texts(deck);
+    const merged = mergeUp(deck, second.id);
+    expect(merged.id).toBe(first.id);
+    expect(merged.deck.slides).toHaveLength(4);
+    const body = texts(merged.deck)[0].body;
+    expect(body).toBe(`${first.body}\n${second.body}`);
+    expect(body.slice(merged.offset)).toBe(second.body);
+    expect(merged.deck).toEqual(mergeWithNext(deck, first.id));
+    expect(mergeUp(deck, first.id)).toEqual({ deck, id: null, offset: 0 });
+    expect(mergeUp(deck, deck.slides[0].id)).toEqual({ deck, id: null, offset: 0 });
+    expect(mergeUp(deck, "missing")).toEqual({ deck, id: null, offset: 0 });
+  });
+
+  it("puts the caret where a cut paragraph was cut, whatever formatting was open there", () => {
+    const body = "Ráno bylo **velmi chladné** *a jasné*, tak jsme __vyrazili **hned po snídani** a šli__ ~~pomalu~~ ==k řece==.";
+    const deck = make(body);
+    const [slide] = texts(deck);
+    let joins = 0;
+    for (let offset = 0; offset < body.length; offset += 1) {
+      if (body[offset] !== " ") continue;
+      const split = splitSlideAt(deck, slide.id, offset);
+      const merged = mergeUp(split.deck, split.id as string);
+      expect(merged.id).toBe(slide.id);
+      expect(bodies(merged.deck)).toEqual([body]);
+      expect(merged.offset).toBe(offset + 1);
+      joins += 1;
+    }
+    expect(joins).toBe(16);
+  });
+
+  it("does not join two slides that are too long for one body", () => {
+    const deck = make("Krátký text.");
+    const [slide] = texts(deck);
+    const long = paragraph(1, 20);
+    const two = insertTextSlide(updateSlide(deck, slide.id, { body: long }), slide.id, long);
+    expect(long.length * 2).toBeGreaterThan(MAX_BODY_CHARS);
+    expect(mergeUp(two.deck, two.id as string)).toEqual({ deck: two.deck, id: null, offset: 0 });
   });
 });
