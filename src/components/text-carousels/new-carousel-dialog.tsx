@@ -166,6 +166,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       return "failed" as const;
     }
   }, [shown, shownMeasure]);
+  // With the title field empty, a short first line of the story becomes the cover title; typing a title overrides it.
+  const detectedTitle = split && split !== "failed" && text.trim() && !title.trim() ? split.detectedTitle : null;
   const fontsFailed = renderer.status === "failed" || (sourceDeck !== null && failedFonts === sourceDeck);
   const preview: SplitState = !text.trim()
     ? { kind: "empty" }
@@ -197,9 +199,9 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
         : store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1).then((found) => (found.photos[0] ? pexelsPhoto(found.photos[0]) : null), () => null);
       // A look taken from another carousel needs its faces loaded before the story is split at that look.
       if (sourceDeck) await ensureFonts(sourceDeck);
-      const { deck, truncated } = createDeck({ text, title, subtitle, photo: null, ...lookOf(sourceDeck, format, size) }, measureFor);
+      const { deck, truncated, detectedTitle: lead } = createDeck({ text, title, subtitle, photo: null, ...lookOf(sourceDeck, format, size) }, measureFor);
       const photo = await search;
-      const carousel = await store.create((name.trim() || title.trim() || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
+      const carousel = await store.create((name.trim() || title.trim() || lead || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
       setName("");
       setTitle("");
       setSubtitle("");
@@ -264,7 +266,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-title`}>{t.titleLabel}</Label>
-                  <Input id={`${id}-title`} value={title} maxLength={80} placeholder={t.titlePlaceholder} onChange={(event) => setTitle(event.target.value)} />
+                  <Input id={`${id}-title`} value={title} maxLength={80} placeholder={t.titlePlaceholder} aria-describedby={detectedTitle ? `${id}-title-detected` : undefined} onChange={(event) => setTitle(event.target.value)} />
+                  {detectedTitle && <p id={`${id}-title-detected`} className="break-words text-xs text-foreground-muted">{t.detectedTitle(detectedTitle)}</p>}
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-subtitle`}>{t.subtitleLabel}</Label>
