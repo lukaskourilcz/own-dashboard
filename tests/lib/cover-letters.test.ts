@@ -162,6 +162,22 @@ describe("otherCompanyMentions", () => {
     expect(hits("Alza, Notino, Twisto")).toEqual(["Alza", "Notino", "Twisto"]);
     expect(hits("A twist in a growing economy, painted by Monet.")).toEqual([]);
   });
+
+  it("checks a name made only of common words as the whole name, written as a name", () => {
+    const companies = ["Air Bank a.s.", "Home Credit", "Software Mind", "Fio banka", "Y Soft", "DX Heroes", "Link Group", "O2 Czech Republic"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio").map((hit) => hit.name);
+    expect(hits("At Air Bank I built the mobile app.")).toEqual(["Air Bank a.s."]);
+    expect(hits("Ve Fio bance jsem vedl tým.")).toEqual(["Fio banka"]);
+    expect(hits("V Home Creditu jsem psal API.")).toEqual(["Home Credit"]);
+    expect(hits("Software Mind, Y Softu, DX Heroes, Link Group and O2 taught me a lot.")).toEqual(["Software Mind", "Y Soft", "DX Heroes", "Link Group", "O2 Czech Republic"]);
+    expect(hits("O2 Czech Republic")).toEqual(["O2 Czech Republic"]);
+    // The same words as ordinary words are no company.
+    expect(hits("I credit my home office, soft skills and a link group of services; my mind is on air and bank holidays.")).toEqual([]);
+    expect(hits("home credit and software mind")).toEqual([]);
+    // Nor is the target itself.
+    expect(otherCompanyMentions(["At Air Bank and O2."], companies, "Air Bank")).toEqual([{ name: "O2 Czech Republic", paragraph: 1 }]);
+    expect(otherCompanyMentions(["At O2."], companies, "O2")).toEqual([]);
+  });
 });
 
 describe("search and words", () => {

@@ -264,7 +264,7 @@ const COMMON_LETTER_WORDS = new Set([
 
 /**
  * The word that identifies a company in a letter: its longest specific word of four or more letters. Null when the
- * name has only generic or ordinary words (Gen Digital), so such a company is never flagged.
+ * name has only generic or ordinary words (Gen Digital); the check then looks for the whole name instead.
  */
 export function distinctiveWord(company: string): string | null {
   const specific = foldName(company)
@@ -291,6 +291,7 @@ const NEUTER_ENDINGS = "o|e|a|u|i|em|ovi|uv|ova|ovo|ovu|ovou|ove|ovy|ovych|ovym|
  * not. A stem ending in k, g or h also takes -ce or -ze, as "banka" becomes "bance".
  */
 function wordPattern(word: string): string {
+  if (word.length < 3) return word;
   const stem = word.slice(0, -1);
   const last = word.at(-1);
   if (word.length >= 4 && last === "a") {
@@ -301,25 +302,52 @@ function wordPattern(word: string): string {
   return `${word}${CZECH_NAME_ENDINGS}`;
 }
 
+/** Country words after a brand: a letter names "O2" or "T-Mobile" without "Czech Republic". */
+const COUNTRY_WORDS = new Set(["czech", "republic", "republika", "czechia", "cesko", "ceska", "cz"]);
+
+/** What the check looks for in a letter: folded words in a row, and whether they count only when written as a name. */
+type CompanyNeedle = { words: string[]; asName: boolean };
+
 /**
- * Other companies a composed letter still names: the distinctive word of every known company as a whole word, also
- * with a Czech ending (so "Northwindu" counts for Northwind Labs and "Alze" for Alza), except the target company. One
- * entry per company, with the first paragraph (1-based) that names it.
+ * The distinctive word, in any case. A name made only of generic and ordinary words (Air Bank, Home Credit) is looked
+ * for as the whole name instead, without country words at its end, and counts only where it is written as a name, so
+ * "my home office" is not Home Credit.
+ */
+function companyNeedles(company: string): CompanyNeedle[] {
+  const word = distinctiveWord(company);
+  if (word) return [{ words: [word], asName: false }];
+  const words = foldName(company).split(" ").filter(Boolean);
+  while (words.length > 1 && COUNTRY_WORDS.has(words[words.length - 1])) words.pop();
+  return words.join("").length >= 2 ? [{ words, asName: true }] : [];
+}
+
+/** Whether `inner` appears in `outer` as whole words, both folded and space separated. */
+const hasWords = (outer: string, inner: string) => ` ${outer} `.includes(` ${inner} `);
+
+/**
+ * Other companies a composed letter still names, except the target company: the distinctive word of every known
+ * company as a whole word, also with a Czech ending (so "Northwindu" counts for Northwind Labs and "Alze" for Alza),
+ * or the whole name of a company made of common words. One entry per company, with the first paragraph (1-based)
+ * that names it.
  */
 export function otherCompanyMentions(paragraphs: readonly string[], companies: readonly string[], target: string): { name: string; paragraph: number }[] {
   const targetFolded = foldName(target);
-  const targetWords = new Set(targetFolded.split(" ").filter(Boolean));
-  const folded = paragraphs.map((paragraph) => foldText(paragraph));
+  const texts = paragraphs.map((paragraph) => ({ paragraph, ...foldWithMap(paragraph) }));
   const seen = new Set<string>();
   const hits: { name: string; paragraph: number }[] = [];
   for (const company of companies) {
     const name = company.trim();
     const key = foldName(name);
-    const word = distinctiveWord(name);
-    if (!name || !word || seen.has(key) || (targetFolded && (key === targetFolded || targetWords.has(word)))) continue;
+    if (!key || seen.has(key) || key === targetFolded) continue;
     seen.add(key);
-    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${wordPattern(word)}(?![\\p{L}\\p{N}])`, "u");
-    const index = folded.findIndex((paragraph) => pattern.test(paragraph));
+    const checks = companyNeedles(name)
+      .filter(({ words }) => !targetFolded || !(hasWords(targetFolded, words.join(" ")) || hasWords(words.join(" "), targetFolded)))
+      .map(({ words, asName }) => ({
+        asName,
+        pattern: new RegExp(`(?<![\\p{L}\\p{N}])${words.map(wordPattern).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "gu"),
+      }));
+    const index = texts.findIndex(({ paragraph, folded, map }) => checks.some(({ asName, pattern }) =>
+      [...folded.matchAll(pattern)].some((match) => !asName || isNameUse(paragraph.slice(map[match.index], map[match.index + match[0].length - 1] + 1), name))));
     if (index >= 0) hits.push({ name, paragraph: index + 1 });
   }
   return hits;
