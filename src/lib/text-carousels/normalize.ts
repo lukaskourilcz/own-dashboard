@@ -139,8 +139,11 @@ function wrapOf(lines: ReadonlyArray<string | null>, others: readonly string[] =
   // Two or three unfinished lines cannot show whether they are prose; from four on they have to.
   const enough = running.length >= 4 ? cues >= CUE_SHARE * open.length : running.length === 3 || (running.length === 2 && fixed && cues > 0);
   const believable = column <= MAX_COLUMN && (column >= MIN_COLUMN || (column >= MIN_EXACT_COLUMN && fixed && running.length >= 4 && cues >= NARROW_CUE_SHARE * open.length));
+  // Lines in lower case with no full stop anywhere are verse, a chat or a list as often as a wrap. A wrap shows a line
+  // that ends a sentence, or a line cut after a word no writer ends a line with.
+  const shown = [...filled, ...others].some(ended) || open.some(([line, next]) => FUNCTION_WORD_END.test(line) || (WORD_HYPHEN_END.test(line) && /^[\p{Ll}-]/u.test(next)));
   const wrapped =
-    believable && enough && share(limit) >= WRAPPED_SHARE && openLines / Math.max(1, filled.length - 1) >= OPEN_SHARE && running.length > (1 - CAPITAL_SHARE) * open.length;
+    believable && enough && shown && share(limit) >= WRAPPED_SHARE && openLines / Math.max(1, filled.length - 1) >= OPEN_SHARE && running.length > (1 - CAPITAL_SHARE) * open.length;
   return { wrapped, fixed, full: (line, next) => reach(line, next) > limit, short: (line) => line.length < SHORT_LINE * column };
 }
 

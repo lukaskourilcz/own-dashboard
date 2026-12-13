@@ -199,6 +199,28 @@ const TYPED_LINES: Record<string, string[]> = {
     "Petr: Vezmu svačinu a mapu, ty vezmi pití a deku na sezení",
     "Jana: Dobře, a nezapomeň na pumpičku, minule jsme ji neměli",
   ],
+  "a stanza of four long lines": [
+    "Když jsem šel včera večer domů po té staré cestě",
+    "viděl jsem, jak se nad lesem pomalu stmívá",
+    "a v dálce někdo zpíval tu naši starou píseň",
+    "kterou jsme zpívali, když jsme byli ještě malí",
+  ],
+  "a chat in lower case with sentences inside its lines": [
+    "ahoj, jak se máš? dlouho jsme se neviděli",
+    "jo dobrý, co ty? pořád v té samé práci",
+    "ne, už jsem jinde. dělám teď v knihovně",
+    "fakt? to je super. a baví tě to tam",
+    "jo moc. přijď se někdy podívat na kafe",
+    "tak jo, ozvu se příští týden. měj se hezky",
+  ],
+  "a list of ingredients": [
+    "Na těsto budete potřebovat tyto suroviny:",
+    "500 g hladké mouky, popř. polohrubé mouky",
+    "2 vejce z volného chovu nebo bio kvality",
+    "250 ml mléka, příp. vody s trochou smetany",
+    "1 lžičku soli a špetku mletého pepře",
+    "3 lžíce oleje nebo rozpuštěného másla",
+  ],
   "typed paragraphs, one of them unfinished": [
     "Dneska jsme byli na výletě u přehrady a bylo to opravdu moc fajn. Svítilo slunce a voda byla teplá.",
     "Zítra pojedeme na kole do sousední vesnice, kde mají pouť. Děti se už těší na kolotoče a",
@@ -250,6 +272,57 @@ describe("telling a wrapped paste from typed lines", () => {
     // Stanzas and blocks parted by a blank line stay apart too.
     const half = Math.ceil(lines.length / 2);
     expect(normalizeStoryText([...lines.slice(0, half), "", ...lines.slice(half)].join("\n"))).toEqual(lines);
+  });
+
+  it("keeps every run of three or more of these lines apart", () => {
+    // A stanza, a part of a chat or a few items of a list are typed lines too. Before a wrap had to show a line
+    // that ends a sentence or a line cut after a preposition, 45 of these 210 runs came out glued.
+    let runs = 0;
+    const glued: string[] = [];
+    for (const [name, lines] of Object.entries(TYPED_LINES)) {
+      for (let size = 3; size <= lines.length; size += 1) {
+        for (let from = 0; from + size <= lines.length; from += 1) {
+          const part = lines.slice(from, from + size);
+          runs += 1;
+          if (JSON.stringify(storyShape(part.join("\n"))) !== JSON.stringify({ paragraphs: part, wrapped: false, lines: size })) glued.push(`${name}: ${size} lines from ${from + 1}`);
+        }
+      }
+    }
+    expect({ runs, glued }).toEqual({ runs: 210, glued: [] });
+  });
+
+  it("leaves 217 of 1620 wrapped excerpts without a full stop unjoined", () => {
+    // The price of the rule above. The first 250 to 700 characters of every paragraph of the sample texts, cut at
+    // a word and without a mark at the end, wrapped to four lines or more. Such a paste shows no line that ends a
+    // sentence, so it is joined only when a line stops after a preposition or a conjunction. Nearly all of them
+    // are short: of ten lines or more, 2 and 13 stay unjoined. The owner picks "join" in the dialog. Before the
+    // rule 40 of the 1620 in a fixed column and 206 of the 2085 in Inter 16 px stayed unjoined.
+    const excerpts = new Set<string>();
+    for (const text of Object.values(TEXTS)) {
+      for (const paragraph of text.split("\n\n")) {
+        for (let length = 250; length <= 700 && length <= paragraph.length; length += 50) excerpts.add(paragraph.slice(0, paragraph.lastIndexOf(" ", length)).replace(/[.!?…,;:“]+$/u, ""));
+      }
+    }
+    const sweep = (sizes: number[], fits: (size: number) => (line: string) => boolean) => {
+      const count = { pastes: 0, unjoined: 0, tenLinesOrMore: 0 };
+      for (const text of excerpts) {
+        for (const size of sizes) {
+          const page = pageOf(text, fits(size));
+          const lines = page.split("\n").length;
+          if (lines < 4) continue;
+          count.pastes += 1;
+          const got = storyShape(page);
+          if (got.wrapped && got.paragraphs.length === 1) continue;
+          count.unjoined += 1;
+          count.tenLinesOrMore += Number(lines >= 10);
+        }
+      }
+      return count;
+    };
+    const columns = Array.from({ length: 51 }, (_, index) => 40 + 2 * index);
+    expect(excerpts.size).toBe(42);
+    expect(sweep(columns, (column) => (line) => line.length <= column)).toEqual({ pastes: 1620, unjoined: 217, tenLinesOrMore: 2 });
+    expect(sweep(PAGE_WIDTHS, (width) => (line) => inter(line) <= width)).toEqual({ pastes: 2085, unjoined: 417, tenLinesOrMore: 13 });
   });
 
   it("gives a poem, a chat and a list one paragraph per line", () => {
