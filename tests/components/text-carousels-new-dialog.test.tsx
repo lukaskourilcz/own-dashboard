@@ -160,12 +160,62 @@ describe("New carousel dialog", () => {
     await open(store);
     await type(field<HTMLTextAreaElement>(t.text), CUT_STORY);
     await wait(500);
+    const rest = createDeck({ text: CUT_STORY, title: "", subtitle: "", photo: null, format: "4:5", size: 36 }, metricsMeasureFor).rest.join("\n\n");
+    expect(rest.length).toBeGreaterThan(0);
     expect(status().textContent).toBe(t.previewStatus(19, 22));
-    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.previewTruncated);
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.previewTruncated(rest.length));
     expect(dialog().textContent).not.toContain(t.shrunk(22, 36));
 
+    // The end that did not fit can be copied, to become a second carousel.
+    const copied: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: async (text: string) => { copied.push(text); } } });
+    await act(async () => { button(t.copyRest).click(); });
+    expect(copied).toEqual([rest]);
+    expect(dialog().textContent).toContain(t.restCopied);
+
     await submit();
-    expect(notices).toEqual([[t.truncated]]);
+    expect(notices).toEqual([[t.truncated(rest.length)]]);
+  });
+
+  it("takes the subtitle from the line under the title until a subtitle is typed", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    await type(field<HTMLTextAreaElement>(t.text), `Jezero v zimě\nTři dny na ledu\n\n${SENTENCE} ${SENTENCE}`);
+    await wait(400);
+    expect(dialog().textContent).toContain(t.detectedTitle("Jezero v zimě"));
+    expect(dialog().textContent).toContain(t.detectedSubtitle("Tři dny na ledu"));
+
+    await type(field<HTMLInputElement>(t.subtitleLabel), "Vlastní");
+    await wait(400);
+    expect(dialog().textContent).not.toContain(t.detectedSubtitle("Tři dny na ledu"));
+    await type(field<HTMLInputElement>(t.subtitleLabel), "");
+    await wait(400);
+
+    await submit();
+    expect(created[0].deck.slides[0]).toMatchObject({ kind: "cover", title: "Jezero v zimě", subtitle: "Tři dny na ledu" });
+    expect(created[0].deck.slides).toHaveLength(2);
+  });
+
+  it("offers the line-break choice only for a story with single line breaks, and splits by it", async () => {
+    const { store, created } = memoryStore();
+    await open(store);
+    const lineBreaks = () => dialog().querySelector<HTMLElement>('[data-testid="new-carousel-line-breaks"]');
+    await type(field<HTMLTextAreaElement>(t.text), `${SENTENCE}\n\n${SENTENCE}`);
+    await wait(400);
+    expect(lineBreaks()).toBeNull();
+
+    // Three typed lines: each is a paragraph unless the owner asks for them to be joined.
+    await type(field<HTMLTextAreaElement>(t.text), "První řádek básně\nDruhý řádek básně\nTřetí řádek básně");
+    await wait(400);
+    expect(lineBreaks()!.textContent).toContain(t.linesKept(3));
+    expect(button(t.lineBreakChoices.auto).getAttribute("aria-pressed")).toBe("true");
+
+    await act(async () => { button(t.lineBreakChoices.join).click(); });
+    await wait(400);
+    expect(lineBreaks()!.textContent).toContain(t.linesJoined(1));
+
+    await submit();
+    expect(created[0].deck.slides[1]).toMatchObject({ kind: "text", body: "První řádek básně Druhý řádek básně Třetí řádek básně" });
   });
 
   it("takes the title from the story's first line until a title is typed", async () => {

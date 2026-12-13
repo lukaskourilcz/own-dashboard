@@ -12,6 +12,7 @@ import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { applyPhoto, createDeck } from "@/lib/text-carousels/deck";
 import { BODY_SIZE_DEFAULT, BODY_SIZE_MAX, BODY_SIZE_MIN, FORMATS, MAX_SOURCE_CHARS, type Carousel, type Deck, type Format, type Photo } from "@/lib/text-carousels/model";
+import type { LineBreaks } from "@/lib/text-carousels/normalize";
 import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
 import type { CarouselStore } from "./use-carousel-store";
 import { previewBodies, SplitPreview, type SplitState } from "./split-preview";
@@ -85,6 +86,10 @@ function SizeStepper({ value, onChange, t }: { value: number; onChange: (size: n
   );
 }
 
+const LINE_BREAKS = ["auto", "join", "keep"] as const satisfies readonly LineBreaks[];
+/** A line break with text right before and right after it: the story has lines that may be wraps. */
+const SINGLE_BREAK = /[^\n\r]\r?\n[^\n\r]/;
+
 /** How long the story has to rest before it is split for the preview. */
 const PREVIEW_DELAY_MS = 200;
 
@@ -133,6 +138,9 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
     if (initialText) setText(initialText.slice(0, MAX_SOURCE_CHARS));
   }
   const [photoQuery, setPhotoQuery] = useState("");
+  // How this paste's line breaks are read; a choice for one story, so it is not remembered.
+  const [lineBreaks, setLineBreaks] = useState<LineBreaks>("auto");
+  const hasLines = useMemo(() => SINGLE_BREAK.test(text), [text]);
   const [choices, setChoices] = useState(readChoices);
   const { format, size } = choices;
   const choose = (change: Partial<NewCarouselChoices>) => {
@@ -165,20 +173,23 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
 
   // The split is previewed from a settled, deferred copy of the form, so typing and pasting stay quick; the same
   // copy is never split twice.
-  const draft = useMemo(() => ({ open, text, title, subtitle, sourceDeck, format, size }), [open, text, title, subtitle, sourceDeck, format, size]);
+  const draft = useMemo(() => ({ open, text, title, subtitle, sourceDeck, format, size, lineBreaks }), [open, text, title, subtitle, sourceDeck, format, size, lineBreaks]);
   const shown = useDeferredValue(useSettled(draft, PREVIEW_DELAY_MS));
   const shownMeasure = measurer && (!shown.sourceDeck || fontsReady(shown.sourceDeck)) ? measurer : null;
   const split = useMemo(() => {
     if (!shown.open || !shownMeasure || !shown.text.trim()) return null;
     try {
-      const made = createDeck({ text: shown.text, title: shown.title, subtitle: shown.subtitle, photo: null, ...lookOf(shown.sourceDeck, shown.format, shown.size) }, shownMeasure);
-      return { bodies: previewBodies(made.deck), size: made.deck.bodySize, truncated: made.truncated, detectedTitle: made.detectedTitle };
+      const made = createDeck({ text: shown.text, title: shown.title, subtitle: shown.subtitle, photo: null, lineBreaks: shown.lineBreaks, ...lookOf(shown.sourceDeck, shown.format, shown.size) }, shownMeasure);
+      return { bodies: previewBodies(made.deck), size: made.deck.bodySize, truncated: made.truncated, rest: made.rest.join("\n\n"), detectedTitle: made.detectedTitle, detectedSubtitle: made.detectedSubtitle, paragraphs: made.paragraphs, wrapped: made.wrapped };
     } catch {
       return "failed" as const;
     }
   }, [shown, shownMeasure]);
   // With the title field empty, a short first line of the story becomes the cover title; typing a title overrides it.
   const detectedTitle = split && split !== "failed" && text.trim() && !title.trim() ? split.detectedTitle : null;
+  const detectedSubtitle = detectedTitle && split && split !== "failed" && !subtitle.trim() ? split.detectedSubtitle : null;
+  // What the split made of the line breaks, shown under the choice once the split has caught up with the form.
+  const lines = hasLines && split && split !== "failed" && shown === draft ? { paragraphs: split.paragraphs, wrapped: split.wrapped } : null;
   const fontsFailed = renderer.status === "failed" || (sourceDeck !== null && failedFonts === sourceDeck);
   const preview: SplitState = !text.trim()
     ? { kind: "empty" }
@@ -187,7 +198,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       : split === "failed"
         ? { kind: "failed" }
         : split
-          ? { kind: "ready", bodies: split.bodies, size: split.size, asked: shown.sourceDeck?.bodySize ?? shown.size, truncated: split.truncated, stale: shown !== draft }
+          ? { kind: "ready", bodies: split.bodies, size: split.size, asked: shown.sourceDeck?.bodySize ?? shown.size, truncated: split.truncated, rest: split.rest, stale: shown !== draft }
           : { kind: measurer && (!sourceDeck || fontsReady(sourceDeck)) ? "working" : "fonts" };
 
   const submit = async () => {
@@ -210,7 +221,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
         : store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1).then((found) => (found.photos[0] ? pexelsPhoto(found.photos[0]) : null), () => null);
       // A look taken from another carousel needs its faces loaded before the story is split at that look.
       if (sourceDeck) await ensureFonts(sourceDeck);
-      const { deck, truncated, detectedTitle: lead } = createDeck({ text, title, subtitle, photo: null, ...lookOf(sourceDeck, format, size) }, measureFor);
+      const { deck, truncated, rest, detectedTitle: lead } = createDeck({ text, title, subtitle, photo: null, lineBreaks, ...lookOf(sourceDeck, format, size) }, measureFor);
       const photo = await search;
       const carousel = await store.create((name.trim() || title.trim() || lead || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
       setName("");
@@ -218,11 +229,12 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       setSubtitle("");
       setText("");
       setPhotoQuery("");
+      setLineBreaks("auto");
       onOpenChange(false);
       // The editor repeats what the preview warned about: a cut story, or text set smaller than asked for.
       const asked = sourceDeck?.bodySize ?? size;
       onCreated(carousel, [
-        ...(truncated ? [t.truncated] : deck.bodySize < asked ? [t.shrunk(deck.bodySize, asked)] : []),
+        ...(truncated ? [t.truncated(rest.join("\n\n").length)] : deck.bodySize < asked ? [t.shrunk(deck.bodySize, asked)] : []),
         ...(!photo && !store.preview ? [t.noPhoto] : []),
       ]);
     } catch {
@@ -277,6 +289,13 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
                 <p id={`${id}-text-help`} className="min-w-0 flex-1 basis-60">{t.breakHelp}<span className="hidden md:inline"> {t.submitHint}</span></p>
                 <p id={`${id}-count`} className="shrink-0 tabular-nums">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
               </div>
+              {/* Only a story with single line breaks has a choice to make: a wrapped paste or lines meant as they are. */}
+              {hasLines && (
+                <div className="space-y-1 pt-1" data-testid="new-carousel-line-breaks">
+                  <Choice legend={t.lineBreaks} options={LINE_BREAKS} value={lineBreaks} labels={t.lineBreakChoices} onChange={setLineBreaks} />
+                  <p role="status" className="min-h-4 text-xs text-foreground-muted">{lines ? (lines.wrapped ? t.linesJoined(lines.paragraphs) : t.linesKept(lines.paragraphs)) : ""}</p>
+                </div>
+              )}
             </div>
             <SplitPreview className="lg:col-start-2 lg:row-span-2 lg:row-start-1" state={preview} t={t} />
             <div className="space-y-3 lg:col-start-1 lg:row-start-2">
@@ -288,7 +307,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-subtitle`}>{t.subtitleLabel}</Label>
-                  <Input id={`${id}-subtitle`} className="max-md:text-base" value={subtitle} maxLength={80} placeholder={t.subtitlePlaceholder} onChange={(event) => setSubtitle(event.target.value)} />
+                  <Input id={`${id}-subtitle`} className="max-md:text-base" value={subtitle} maxLength={80} placeholder={t.subtitlePlaceholder} aria-describedby={detectedSubtitle ? `${id}-subtitle-detected` : undefined} onChange={(event) => setSubtitle(event.target.value)} />
+                  {detectedSubtitle && <p id={`${id}-subtitle-detected`} className="break-words text-xs text-foreground-muted">{t.detectedSubtitle(detectedSubtitle)}</p>}
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">

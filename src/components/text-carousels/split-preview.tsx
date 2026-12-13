@@ -23,6 +23,8 @@ export type SplitState =
       size: number;
       asked: number;
       truncated: boolean;
+      /** The end of the story that did not fit, when it was cut. */
+      rest: string;
       /** The story changed since this split and the next one is on its way. */
       stale: boolean;
     };
@@ -57,7 +59,11 @@ function statusText(state: SplitState, t: Strings): string {
 export function SplitPreview({ state, t, className }: { state: SplitState; t: Strings; className?: string }) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState<{ rest: string; ok: boolean } | null>(null);
   const ready = state.kind === "ready" ? state : null;
+  const copyRest = (rest: string) => {
+    navigator.clipboard.writeText(rest).then(() => setCopied({ rest, ok: true }), () => setCopied({ rest, ok: false }));
+  };
   const problem = state.kind === "fontsFailed" || state.kind === "failed";
   return (
     <div className={cn("lg:relative", className)}>
@@ -73,7 +79,18 @@ export function SplitPreview({ state, t, className }: { state: SplitState; t: St
           {statusText(state, t)}
         </p>
         {ready && !ready.truncated && ready.size < ready.asked && <p className="text-xs text-warning">{t.shrunk(ready.size, ready.asked)}</p>}
-        {ready?.truncated && <p role="alert" className="text-sm text-destructive">{t.previewTruncated}</p>}
+        {ready?.truncated && (
+          <div className="space-y-1.5">
+            <p role="alert" className="text-sm text-destructive">{t.previewTruncated(ready.rest.length)}</p>
+            {ready.rest && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => copyRest(ready.rest)}>{t.copyRest}</Button>
+                {/* The line belongs to the text that was copied; a changed story takes it away. */}
+                {copied?.rest === ready.rest && <span role="status" className={cn("text-xs", copied.ok ? "text-success" : "text-destructive")}>{copied.ok ? t.restCopied : t.restCopyFailed}</span>}
+              </div>
+            )}
+          </div>
+        )}
         {ready && ready.bodies.length > 0 && (
           <>
             <Button type="button" variant="outline" size="sm" className="self-start lg:hidden" aria-expanded={expanded} aria-controls={`${id}-list`} onClick={() => setExpanded((value) => !value)}>
