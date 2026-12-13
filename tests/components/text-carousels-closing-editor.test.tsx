@@ -156,6 +156,19 @@ describe("the closing slide in the editor", { timeout: 20_000 }, () => {
     expect((await lastSaved()).slides.at(-1)?.kind).toBe("closing");
   });
 
+  it("adds the closing slide as one step that Undo takes back and Redo brings again", async () => {
+    await openEditor(here(), storeWith([]));
+    await press(button(t.closing.add)!);
+    await wait(20);
+    expect(thumbs()).toHaveLength(4);
+    await press(button(`${e.undo} (Cmd/Ctrl + Z)`)!);
+    expect(thumbs()).toHaveLength(3);
+    expect(button(t.closing.add)).toBeDefined();
+    await press(button(`${e.redo} (Cmd/Ctrl + Shift + Z)`)!);
+    expect(thumbs()).toHaveLength(4);
+    expect((await lastSaved()).slides.at(-1)?.kind).toBe("closing");
+  });
+
   it("opens the closing slide the carousel has instead of adding a second one", async () => {
     const deck = demoCarousel().deck;
     const closing = newClosingSlide(t.closing.defaultCaption);
