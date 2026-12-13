@@ -1,19 +1,46 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDeck, duplicateSlide, moveSlideTo, removeSlide, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { memoMeasureFor } from "@/lib/text-carousels/layout";
 import { figtreeMeasureFor, metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DeckSchema, slidePhoto, type Deck, type TextSlide } from "@/lib/text-carousels/model";
+import { BODY_SIZE_MAX, BODY_SIZE_MIN, DeckSchema, parseDeck, slidePhoto, type Deck, type TextSlide } from "@/lib/text-carousels/model";
 
 /**
- * Defects of a new carousel and of a new split, each with the test that failed before its fix. The stories are
+ * The text size the owner asked for, which the deck keeps while a split has set the text smaller. Below it, three
+ * defects of a new split and of a new carousel, each with the test that failed before its fix. The stories are
  * neutral synthetic Czech text.
  */
 const measureFor = memoMeasureFor(metricsMeasureFor);
+/** The hike story: five slides at 36 px on its own, two only at 30 px, and three on its own at 30 px. */
+const HIKE = fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels/hike-story.txt"), "utf8").trim();
 const SENTENCE = "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího.";
 
 const textSlides = (deck: Deck) => deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
 const bodies = (deck: Deck) => textSlides(deck).map((slide) => slide.body);
 const kinds = (deck: Deck) => deck.slides.map((slide) => slide.kind);
+/** The deck as a carousel opened again holds it: through JSON and the schema. */
+const reopened = (deck: Deck) => parseDeck(JSON.parse(JSON.stringify(deck))) as Deck;
+const make = (slides?: number, size?: number) => createDeck({ text: HIKE, title: "Výlet", subtitle: "", slides, size }, measureFor).deck;
+
+describe("the asked text size in a deck", () => {
+  it("is checked by the schema and travels with a saved deck", () => {
+    const shrunk: Deck = { ...make(), bodySize: 30, askedSize: 36 };
+    expect(DeckSchema.safeParse(shrunk).success).toBe(true);
+    expect(reopened(shrunk)).toEqual(shrunk);
+    expect(reopened(shrunk).askedSize).toBe(36);
+    for (const bad of [BODY_SIZE_MIN - 1, BODY_SIZE_MAX + 1, 30.5, "36", null]) expect(parseDeck({ ...shrunk, askedSize: bad })).toBeNull();
+    for (const good of [BODY_SIZE_MIN, BODY_SIZE_MAX]) expect(parseDeck({ ...shrunk, askedSize: good })?.askedSize).toBe(good);
+  });
+
+  it("is not in a deck saved before it, which reads as it was", () => {
+    const stored = JSON.parse(JSON.stringify(make())) as Record<string, unknown>;
+    expect("askedSize" in stored).toBe(false);
+    const old = parseDeck(stored) as Deck;
+    expect(old).toEqual(stored);
+    expect("askedSize" in old).toBe(false);
+  });
+});
 
 describe("a new split keeps the carousel whole and in order", () => {
   const paragraph = (from: number, count: number) => Array.from({ length: count }, (_, index) => `Vlak ${from + index} projel údolím a zastavil u malé stanice pod lesem.`).join(" ");
