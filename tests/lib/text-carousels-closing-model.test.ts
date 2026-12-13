@@ -30,6 +30,7 @@ import {
   DEFAULT_CLOSING_BACKGROUND,
   DeckSchema,
   LOGO_NAME_MAX,
+  LogoSchema,
   MAX_LOGOS,
   MAX_SLIDES,
   closingPictures,
@@ -117,6 +118,7 @@ describe("the closing slide in the stored deck", () => {
       ["13 logos", (slide) => ({ ...slide, logos: Array.from({ length: 13 }, (_, index) => ({ name: `Obchod ${index}` })) })],
       ["an empty logo name", (slide) => ({ ...slide, logos: [{ name: "" }] })],
       ["a logo name of spaces", (slide) => ({ ...slide, logos: [{ name: "   " }] })],
+      ["a logo name of a zero-width space", (slide) => ({ ...slide, logos: [{ name: "\u200B" }] })],
       ["a logo name of 41 characters", (slide) => ({ ...slide, logos: [{ name: "x".repeat(41) }] })],
       ["a picture outside the carousel folders", (slide) => ({ ...slide, book: { ...BOOK, path: "../covers/book.png" } })],
       ["a GIF picture", (slide) => ({ ...slide, book: { ...BOOK, path: BOOK.path.replace(".png", ".gif") } })],
@@ -347,6 +349,20 @@ describe("making and placing the closing slide", () => {
     // The built-in shops are names only, each short enough and listed once.
     expect(new Set(BUILT_IN_LOGOS.map((name) => name.toLowerCase())).size).toBe(BUILT_IN_LOGOS.length);
     expect(BUILT_IN_LOGOS.every((name) => name.length <= LOGO_NAME_MAX)).toBe(true);
+  });
+
+  it("never cuts a shop name inside an emoji and refuses a name that shows nothing", () => {
+    // A cut through an emoji leaves half of it, which the database refuses to store.
+    expect(addLogo([], "a".repeat(39) + "\uD83D\uDE00").logos[0].name).toBe("a".repeat(39));
+    expect(addLogo([], "a".repeat(38) + "\uD83D\uDE00").logos[0].name).toBe("a".repeat(38) + "\uD83D\uDE00");
+    // Soft hyphens, zero-width spaces and joiners, direction marks, word joiners and byte order marks take no room.
+    for (const invisible of ["\u200B", "\u00AD", "\u2060\uFEFF", " \u200C\u200D\u200E\u200F "]) {
+      expect(addLogo([], invisible).refused, JSON.stringify(invisible)).toBe("empty");
+      expect(LogoSchema.safeParse({ name: invisible }).success, JSON.stringify(invisible)).toBe(false);
+    }
+    expect(addLogo([], "Kos\u200Bmas\u00AD").logos[0].name).toBe("Kosmas");
+    expect(addLogo([{ name: "Kosmas" }], "\u2060Kosmas\u200B").refused).toBe("duplicate");
+    expect(addLogo([], "\u200B".repeat(30) + "Obchod A" + "x".repeat(40)).logos[0].name).toBe("Obchod A" + "x".repeat(32));
   });
 });
 

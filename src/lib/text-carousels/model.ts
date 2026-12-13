@@ -163,6 +163,11 @@ export const MAX_LOGOS = 12;
 export const CLOSING_HEADING_MAX = 80;
 export const CLOSING_CAPTION_MAX = 120;
 export const LOGO_NAME_MAX = 40;
+/**
+ * Characters that take no room on a slide: soft hyphen, zero-width space, joiners, direction marks, word joiner and
+ * byte order mark. Global, so use it only to remove them.
+ */
+export const INVISIBLE_CHARACTERS = /[\u00AD\u200B-\u200F\u2060\uFEFF]/gu;
 /** The longer side of a stored cover or logo can be at most this many pixels. */
 export const PICTURE_SIDE_MAX = 4096;
 /** The two covers of the closing slide. */
@@ -184,7 +189,8 @@ export type Picture = z.infer<typeof PictureSchema>;
 
 /** A shop or app on the closing slide: its name, and the logo file the owner uploaded, if any. */
 export const LogoSchema = z.object({
-  name: z.string().max(LOGO_NAME_MAX).regex(/\S/u),
+  /** At least one character that shows: not a space and not one of INVISIBLE_CHARACTERS. */
+  name: z.string().max(LOGO_NAME_MAX).regex(/[^\s\u00AD\u200B-\u200F\u2060\uFEFF]/u),
   picture: PictureSchema.optional(),
 });
 export type Logo = z.infer<typeof LogoSchema>;

@@ -1,6 +1,7 @@
 import {
   CLOSING_CAPTION_MAX,
   DEFAULT_CLOSING_BACKGROUND,
+  INVISIBLE_CHARACTERS,
   LOGO_NAME_MAX,
   MAX_LOGOS,
   MAX_SLIDES,
@@ -143,9 +144,18 @@ export function logoIndex(logos: ReadonlyArray<Logo>, name: string): number {
 
 export type LogoRefusal = "empty" | "duplicate" | "full";
 
-/** The list with a shop added at the end by name, or the reason it was not added. */
+/** The text cut to at most `max` UTF-16 units, without leaving half of an emoji, which the database refuses to store. */
+function cutWhole(text: string, max: number): string {
+  const cut = text.slice(0, max);
+  return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut;
+}
+
+/**
+ * The list with a shop added at the end by name, or the reason it was not added. Characters that take no room are
+ * dropped first, so a name made only of them is empty.
+ */
 export function addLogo(logos: ReadonlyArray<Logo>, name: string): { logos: Logo[]; refused: LogoRefusal | null } {
-  const clean = name.trim().replace(/\s+/gu, " ").slice(0, LOGO_NAME_MAX).trim();
+  const clean = cutWhole(name.replace(INVISIBLE_CHARACTERS, "").trim().replace(/\s+/gu, " "), LOGO_NAME_MAX).trim();
   if (!clean) return { logos: [...logos], refused: "empty" };
   if (logoIndex(logos, clean) >= 0) return { logos: [...logos], refused: "duplicate" };
   if (logos.length >= MAX_LOGOS) return { logos: [...logos], refused: "full" };
