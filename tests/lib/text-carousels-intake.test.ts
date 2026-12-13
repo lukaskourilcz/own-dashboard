@@ -589,6 +589,7 @@ const MARKED = {
   speech: "– Ahoj, řekl Petr.\n– Ahoj, odpověděla Jana.\n– Kam jdeš?\n– Domů.",
   table: "| Surovina | Množství |\n| --- | --- |\n| mouka | 500 g |\n| voda | 350 ml |",
   numbered: "Postup:\n1) Smíchejte mouku se solí.\n2) Přidejte vodu.\n3) Pečte 40 minut.",
+  signs: "Výhody a nevýhody:\n+ nízká cena\n- krátká záruka",
   links: "Více najdete v [našem návodu](https://example.com/navod) nebo na https://example.com/chleba. Kůrka má být `křupavá` a _vláčná_.\\\nDalší řádek.",
   // An e-mail wrapped at 70 columns with a list in it. The first item runs over two lines.
   wrappedList:
@@ -688,6 +689,20 @@ describe("reading what a line is", () => {
     expect(normalizeStoryText(MARKED.footnote)[0]).toBe("Akce platí do neděle a sleva se nesčítá s jinými slevami.");
     expect(normalizeStoryText(MARKED.footnote)[1]).toMatch(/^\\?\* Platí do vyprodání zásob\.$/u);
     expect(normalizeStoryText("- 5 °C bylo ráno na horách.\n13. 12. 2026 jsme odjeli.\n5. května jsme se vrátili.")).toEqual(["- 5 °C bylo ráno na horách.", "13. 12. 2026 jsme odjeli.", "5. května jsme se vrátili."]);
+  });
+
+  it("keeps a plus and a minus sign that tell the items of a list apart", () => {
+    // One bullet for both would hide which item is the gain and which the loss.
+    expect(normalizeStoryText(MARKED.signs)).toEqual(["Výhody a nevýhody:", "+ nízká cena", "- krátká záruka"]);
+    expect(normalizeStoryText("Rozpočet výletu:\n+ 2000 Kč záloha\n- 500 Kč jízdenky\n- 300 Kč svačina")).toEqual(["Rozpočet výletu:", "+ 2000 Kč záloha", "- 500 Kč jízdenky", "- 300 Kč svačina"]);
+    // The two groups may stand apart.
+    const groups = ["+ blízko nádraží", "+ tichá ulice", "- malá kuchyň", "- čtvrté patro bez výtahu"];
+    expect(normalizeStoryText(groups.join("\n"))).toEqual(groups);
+    expect(normalizeStoryText([...groups.slice(0, 2), "", ...groups.slice(2)].join("\n"))).toEqual(groups);
+    // A list with one marker gets its bullets, and so does a star next to a hyphen.
+    expect(normalizeStoryText("Seznam:\n- mouka\n- sůl")).toEqual(["Seznam:", "• mouka", "• sůl"]);
+    expect(normalizeStoryText("+ mouka\n+ sůl\n\nText pod seznamem.\n\n- voda\n- kvásek")).toEqual(["• mouka", "• sůl", "Text pod seznamem.", "• voda", "• kvásek"]);
+    expect(normalizeStoryText("* mouka\n* sůl\n- voda\n- [x] kvásek")).toEqual(["• mouka", "• sůl", "• voda", "• kvásek"]);
   });
 
   it("drops the marks of a quotation, a table and a code block and keeps their lines", () => {
