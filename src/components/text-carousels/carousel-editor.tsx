@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -24,7 +24,9 @@ import {
   Scissors,
   SquareSplitVertical,
   Trash2,
+  TriangleAlert,
   Undo2,
+  X,
   ImageOff,
   Image as ImageIcon,
 } from "lucide-react";
@@ -54,7 +56,7 @@ import {
   styleSlides,
   updateSlide,
 } from "@/lib/text-carousels/deck";
-import { ACCENT_LAYERS, markColorOf, type SlideWarning } from "@/lib/text-carousels/layout";
+import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
 import {
   ACCENTS,
   BAND_POSITIONS,
@@ -88,7 +90,8 @@ import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
 import { PhotoLibrary } from "./photo-library";
 import { ProofDialog } from "./proof-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
-import { slideLabel, slidePositions, SlideStrip } from "./slide-strip";
+import { issuesBySlide, slideIssues, warningText } from "./slide-issues";
+import { slideLabel, slidePositions, SlideStrip, type StripView } from "./slide-strip";
 import { Choice, CoverStyleControls, Legend, SwitchField, TextStyleControls } from "./style-controls";
 import { useDeckHistory } from "./use-deck-history";
 import type { CarouselStore } from "./use-carousel-store";
@@ -136,13 +139,6 @@ function readPreviewSize(): PreviewSize {
 /** Keys with their own meaning in the focused control, so one-key shortcuts and slide arrows leave them alone. */
 const TYPING = 'input, textarea, select, [contenteditable="true"], [role="tablist"], [role="slider"], [role="radiogroup"], [role="listbox"]';
 const PRESSABLE = 'button, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"]';
-
-function warningText(warning: SlideWarning, t: Strings["editor"]): string {
-  if (warning.kind === "empty") return t.warnings.empty;
-  if (warning.kind === "shrunk") return t.warnings.shrunk(warning.size);
-  if (warning.kind === "overflow") return t.warnings.overflow;
-  return t.warnings.tooWide(warning.words.join(", "));
-}
 
 function IconButton({ label, onClick, disabled, pressed, children }: { label: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: React.ReactNode }) {
   return (
@@ -220,6 +216,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [previewSize, setPreviewSize] = useState<PreviewSize>(readPreviewSize);
   const [proofing, setProofing] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [view, setView] = useState<StripView>("strip");
   const [exportScope, setExportScope] = useState<ExportScope | null>(null);
   const [finding, setFinding] = useState(false);
   const [fontError, setFontError] = useState(false);
@@ -302,6 +299,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
+  // Every slide is laid out again to find the ones to fix; deferred, so typing in a long carousel stays quick.
+  const checkedDeck = useDeferredValue(deck);
+  const issues = useMemo(
+    () => (renderer.measureFor && renderer.fontsReady(checkedDeck) ? slideIssues(checkedDeck, renderer.measureFor, t) : []),
+    [checkedDeck, renderer, t],
+  );
+  const issueMarks = useMemo(() => issuesBySlide(issues), [issues]);
   const selected = deck.slides.filter((item) => checked.has(item.id)).map((item) => item.id);
   const selectedSet = new Set(selected);
   const textSlide = slide.kind === "text" ? (slide as TextSlide) : null;
@@ -333,12 +337,28 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     const next = deck.slides[Math.min(deck.slides.length - 1, Math.max(0, index + step))];
     if (next) setActiveId(next.id);
   };
-  const toggleChecked = (id: string, on: boolean) => setChecked((current) => {
+  const setTicks = (ids: string[], on: boolean) => setChecked((current) => {
     const next = new Set(current);
-    if (on) next.add(id);
-    else next.delete(id);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
     return next;
   });
+  const selectAll = () => setChecked(new Set(deck.slides.map((item) => item.id)));
+  /** Opens a slide for editing; from the overview that also means back to the strip with the editor under it. */
+  const openSlide = (id: string) => {
+    setActiveId(id);
+    setView("strip");
+  };
+  /** The next slide after this one that has something to fix, wrapping round to the start. */
+  const openNextIssue = () => {
+    const order = [...deck.slides.slice(index + 1), ...deck.slides.slice(0, index + 1)];
+    const target = order.find((item) => issueMarks.has(item.id));
+    if (!target) return;
+    openSlide(target.id);
+    setTab("text");
+  };
   const openExport = (scope: ExportScope) => setExportScope(scope);
 
   const splitAtCaret = () => {
@@ -409,6 +429,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
       else if (key === "Enter" && event.shiftKey) run(() => { if (textSlide && next?.kind === "text") change((current) => mergeWithNext(current, slide.id)); });
       else if (key === "Enter") run(splitAtCaret);
       else if (letter === "d" && !event.shiftKey) run(() => withNew(duplicateSlide(deck, slide.id)));
+      else if (letter === "a" && !event.shiftKey && !target.closest(TYPING)) run(selectAll);
       else if (letter === "f" && !event.shiftKey) run(() => setFinding(true));
       else if (letter === "s" && !event.shiftKey) run(() => void flush());
       else if (letter === "e" && event.shiftKey) run(() => openExport(selected.length ? "selected" : "all"));
@@ -462,6 +483,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         />
         <span role="status" aria-live="polite" className={cn("mr-auto text-xs", saveState === "failed" ? "text-destructive" : "text-foreground-muted")}>{status}</span>
         {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => void flush()}>{e.retrySave}</Button>}
+        {issueMarks.size > 0 && (
+          <Tooltip content={e.issuesHelp}>
+            <Button variant="outline" size="sm" onClick={openNextIssue} data-testid="carousel-issues">
+              <TriangleAlert aria-hidden="true" className={[...issueMarks.values()].some((issue) => issue.level === "error") ? "text-destructive" : "text-warning"} />{e.issues(issueMarks.size)}
+            </Button>
+          </Tooltip>
+        )}
         <div className="flex flex-wrap items-center gap-1">
           <IconButton label={`${e.undo} (Cmd/Ctrl + Z)`} disabled={!canUndo} onClick={undo}><Undo2 aria-hidden="true" /></IconButton>
           <IconButton label={`${e.redo} (Cmd/Ctrl + Shift + Z)`} disabled={!canRedo} onClick={redo}><Redo2 aria-hidden="true" /></IconButton>
@@ -481,28 +509,19 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         renderer={renderer}
         activeId={slide.id}
         selected={selectedSet}
-        onActivate={setActiveId}
-        onSelect={toggleChecked}
-        onSelectAll={() => setChecked(new Set(deck.slides.map((item) => item.id)))}
-        onClear={() => setChecked(new Set())}
+        issues={issueMarks}
+        view={view}
+        onView={setView}
+        onActivate={openSlide}
+        onSelect={setTicks}
+        onSelectAll={selectAll}
+        onAdd={() => { withNew(insertTextSlide(deck, deck.slides[deck.slides.length - 1].id)); setView("strip"); }}
         onMove={(id, to) => change((current) => moveSlideTo(current, id, to))}
         t={t}
       />
+      {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
 
-      {selected.length > 0 && (
-        <div role="group" aria-label={e.bulk} className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface-inset/60 px-2 py-1.5" data-testid="carousel-bulk-bar">
-          <span className="mr-1 text-xs font-medium text-foreground">{e.bulk} ({selected.length})</span>
-          <Button variant="outline" size="sm" onClick={() => openExport("selected")}><Download aria-hidden="true" />{e.downloadSelected(selected.length)}</Button>
-          <Button variant="outline" size="sm" onClick={() => setTab("photos")}><ImageIcon aria-hidden="true" />{e.photoSelected(selected.length)}</Button>
-          <Button variant="outline" size="sm" onClick={() => change((current) => clearPhoto(current, selected))}><ImageOff aria-hidden="true" />{e.noPhotoSelected}</Button>
-          <Button variant="outline" size="sm" onClick={() => change((current) => copyFormat(current, slide.id, selected))}><Paintbrush aria-hidden="true" />{e.copyFormatSelected(selected.length)}</Button>
-          <Button variant="outline" size="sm" onClick={() => setHidden(selected, true)}><EyeOff aria-hidden="true" />{e.hideSelected}</Button>
-          <Button variant="outline" size="sm" onClick={() => setHidden(selected, false)}><Eye aria-hidden="true" />{e.showSelected}</Button>
-          <Button variant="ghost" size="sm" onClick={() => void removeChecked()}><Trash2 aria-hidden="true" />{e.removeSelected(selected.length)}</Button>
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,var(--preview-width))_minmax(0,1fr)]" style={{ "--preview-width": PREVIEW_WIDTH[previewSize] } as CSSProperties}>
+      <div className={cn("grid gap-4 lg:grid-cols-[minmax(0,var(--preview-width))_minmax(0,1fr)]", view === "grid" && "hidden")} style={{ "--preview-width": PREVIEW_WIDTH[previewSize] } as CSSProperties}>
         <div className="space-y-2 lg:sticky lg:top-14 lg:self-start">
           <div role="toolbar" aria-label={e.slideActions} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <div className="flex items-center gap-0.5">
@@ -705,6 +724,24 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         </Card>
       </div>
 
+      {selected.length > 0 && (
+        <div className="pointer-events-none sticky bottom-3 z-20 flex justify-center">
+          <div role="group" aria-label={e.bulk} className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border-strong bg-surface-elevated px-1.5 py-1 shadow-elevated" data-testid="carousel-bulk-bar">
+            <IconButton label={e.selectNone} onClick={() => setChecked(new Set())}><X aria-hidden="true" /></IconButton>
+            <span className="whitespace-nowrap px-1 text-xs font-medium tabular-nums text-foreground">{e.selection(selected.length, deck.slides.length)}</span>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={selectAll} disabled={selected.length === deck.slides.length}>{e.selectAll}</Button>
+            <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => openExport("selected")}><Download aria-hidden="true" />{e.downloadSelected(selected.length)}</Button>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => { setView("strip"); setTab("photos"); }}><ImageIcon aria-hidden="true" />{e.photoSelected(selected.length)}</Button>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => change((current) => clearPhoto(current, selected))}><ImageOff aria-hidden="true" />{e.noPhotoSelected}</Button>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => change((current) => copyFormat(current, slide.id, selected))}><Paintbrush aria-hidden="true" />{e.copyFormatSelected(selected.length)}</Button>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setHidden(selected, true)}><EyeOff aria-hidden="true" />{e.hideSelected}</Button>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setHidden(selected, false)}><Eye aria-hidden="true" />{e.showSelected}</Button>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => void removeChecked()}><Trash2 aria-hidden="true" />{e.removeSelected(selected.length)}</Button>
+          </div>
+        </div>
+      )}
+
       {exportScope !== null && (
         <ExportDialog
           open
@@ -715,6 +752,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           selected={selectedSet}
           renderer={renderer}
           initialScope={exportScope}
+          onJump={(id) => { openSlide(id); setTab("text"); setExportScope(null); }}
           t={t}
         />
       )}

@@ -9,9 +9,10 @@ import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { fileStem, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
 import { layoutSlide, type SlidePosition } from "@/lib/text-carousels/layout";
-import { CAPTION_MAX, slidePhoto, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
+import { CAPTION_MAX, SLIDE_WIDTH, slideHeight, slidePhoto, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
 import { zipStore } from "@/lib/text-carousels/zip";
 import { Choice } from "./style-controls";
+import { warningText } from "./slide-issues";
 import { slidePositions } from "./slide-strip";
 import type { StudioRenderer } from "./use-studio-renderer";
 
@@ -43,7 +44,7 @@ function savedType(): ExportType {
   }
 }
 
-type Issue = { level: "error" | "info"; text: string };
+type Issue = { level: "error" | "info"; text: string; slideId?: string };
 
 /** What to fix before posting: slides that overflow or are empty, a slide left without a photo, caption limits. */
 function checkDeck(deck: Deck, slides: Slide[], renderer: StudioRenderer, t: Strings): Issue[] {
@@ -55,10 +56,9 @@ function checkDeck(deck: Deck, slides: Slide[], renderer: StudioRenderer, t: Str
       const number = (positions.get(slide.id)?.index ?? deck.slides.indexOf(slide)) + 1;
       const layout = layoutSlide(slide, deck, renderer.measureFor, positions.get(slide.id));
       for (const warning of layout.warnings) {
-        const text = warning.kind === "empty" ? t.editor.warnings.empty : warning.kind === "overflow" ? t.editor.warnings.overflow : warning.kind === "shrunk" ? t.editor.warnings.shrunk(warning.size) : t.editor.warnings.tooWide(warning.words.join(", "));
-        issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, text) });
+        issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
       }
-      if (withPhoto > 0 && !slidePhoto(deck, slide)) issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto) });
+      if (withPhoto > 0 && !slidePhoto(deck, slide)) issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto), slideId: slide.id });
     }
   }
   if (deck.caption.length > CAPTION_MAX) issues.push({ level: "error", text: t.exporter.captionLong });
@@ -69,10 +69,10 @@ function checkDeck(deck: Deck, slides: Slide[], renderer: StudioRenderer, t: Str
 
 /**
  * Downloads the whole carousel, the ticked slides or the slide being edited, as PNG or JPG; one slide comes as a
- * picture, several as a ZIP with the files numbered in posting order. Lists what to fix before posting. Mounted
- * afresh each time it opens, so it starts from `initialScope`.
+ * picture, several as a ZIP with the files numbered in posting order. Lists what to fix before posting; a slide's
+ * line opens that slide. Mounted afresh each time it opens, so it starts from `initialScope`.
  */
-export function ExportDialog({ open, onOpenChange, deck, name, activeId, selected, renderer, initialScope, t }: {
+export function ExportDialog({ open, onOpenChange, deck, name, activeId, selected, renderer, initialScope, onJump, t }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   deck: Deck;
@@ -81,6 +81,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   selected: ReadonlySet<string>;
   renderer: StudioRenderer;
   initialScope: ExportScope;
+  onJump: (slideId: string) => void;
   t: Strings;
 }) {
   const e = t.exporter;
@@ -226,13 +227,21 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
                 {issues.map((issue, index) => (
                   <li key={index} className={issue.level === "error" ? "flex gap-1.5 text-destructive" : "flex gap-1.5 text-foreground-muted"}>
                     {issue.level === "error" ? <AlertTriangle aria-hidden="true" className="mt-px size-3.5 shrink-0" /> : <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />}
-                    <span>{issue.text}</span>
+                    {issue.slideId ? (
+                      <button type="button" className="min-h-6 rounded text-left underline decoration-dotted underline-offset-2 hover:decoration-solid focus-ring" onClick={() => onJump(issue.slideId!)}>{issue.text}</button>
+                    ) : (
+                      <span>{issue.text}</span>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
           </section>
-          {chosen.length === 0 && <p role="status" className="text-sm text-foreground-muted">{e.nothing}</p>}
+          {chosen.length === 0 ? (
+            <p role="status" className="text-sm text-foreground-muted">{e.nothing}</p>
+          ) : (
+            <p className="text-xs tabular-nums text-foreground-muted" data-testid="carousel-export-summary">{e.summary(chosen.length, type === "jpeg" ? "JPG" : "PNG", `${SLIDE_WIDTH} × ${slideHeight(deck)}`, zipped)}</p>
+          )}
           {progress && <p role="status" className="text-sm tabular-nums text-foreground-muted">{e.progress(Math.min(progress.total, progress.done + 1), progress.total)}</p>}
           {error && <p role="alert" className="text-sm text-destructive">{t.editor.exportFailed}</p>}
           {copied && <p role="status" className="text-sm text-success">{e.copied}</p>}
