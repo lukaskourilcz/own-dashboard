@@ -171,6 +171,7 @@ describe("the closing slide in the editor", { timeout: 20_000 }, () => {
     expect(heading.closest("div")!.textContent).toContain(t.closing.heading);
     expect(document.activeElement).toBe(heading);
     expect(editor().querySelector<HTMLInputElement>('input[id$="-caption"]')!.value).toBe("");
+    expect(editor().querySelector<HTMLInputElement>('input[id$="-footer"]')!.value).toBe(t.closing.defaultCaption);
     // It cannot move or be copied, and the button above the strip now opens it.
     expect(button(e.moveLeft)!.disabled).toBe(true);
     expect(button(e.moveRight)!.disabled).toBe(true);
@@ -250,7 +251,7 @@ describe("the closing slide in the editor", { timeout: 20_000 }, () => {
     await press(button(t.closing.open)!);
     await wait(20);
     expect(thumbs()).toHaveLength(4);
-    expect(editor().querySelector<HTMLInputElement>('input[id$="-caption"]')!.value).toBe("");
+    expect(editor().querySelector<HTMLInputElement>('input[id$="-footer"]')!.value).toBe(t.closing.defaultCaption);
     await wait(950);
     expect(saved).toEqual([]);
   });
