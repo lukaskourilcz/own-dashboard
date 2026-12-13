@@ -56,6 +56,26 @@ export const SHIPPED_ENTRY_LIMIT = 2;
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-14",
+    title: "Cover letters catch more mentions of another company, and Career dates applications by the Prague day",
+    features: [
+      {
+        title: "The other-company warning finds more names",
+        summary:
+          "The warning that a new letter still names another company now also catches possessive forms such as \"Northwindův\", names declined from a final vowel such as \"v Alze\" or \"v Notinu\", and companies named with ordinary words such as Air Bank, Home Credit, Seznam.cz or T-Mobile. Those count only where they are written as a name, so \"seznam funkcí\" or \"mobile app\" raises no warning. Every public company name in the job research is found when a letter writes it.",
+        media: null,
+      },
+    ],
+    fixes: [
+      "Cover letters: a paragraph from a letter to Make or Seznam keeps \"Make no mistake\" at the start of a sentence instead of turning it into \"{company} no mistake\".",
+      "Mark as applied: letters for \"Seznam.cz\" or \"Kiwi.com\" show up on offers from Seznam or Kiwi, and k.s., s.p. and S.A. count as legal forms like s.r.o.",
+      "Mark as applied and Update accept today between midnight and 1 a.m. (2 a.m. in summer), so an application is no longer dated a day early.",
+      "Mark as applied keeps the offer's score in the note when the score was stored only as the chance.",
+      "Mark as applied asks for the company when the offer has none and the chosen letter still holds {company}, and saves once it is typed or another letter is picked.",
+      "Update: when a save moves an application out of the chosen stage, focus goes to the Sent applications heading instead of the page.",
+    ],
+  },
+  {
     date: "2026-12-13",
     title: "Design studio makes text carousels for Instagram and Threads from a pasted story; Career splits into Dev jobs, Cover letters and CV",
     features: [
