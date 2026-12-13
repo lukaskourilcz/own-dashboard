@@ -108,6 +108,12 @@ export const CHANGELOG: ChangelogEntry[] = [
         media: null,
       },
       {
+        title: "The text size you asked for comes back",
+        summary:
+          "When a low number of slides makes the text smaller, the carousel remembers the size you asked for. The next split, Load the text again included, goes back to it once the text fits, also in a carousel you open again later and after Undo. The question before a split says which size it will try, and a size you set by hand on the Carousel tab becomes the new one.",
+        media: null,
+      },
+      {
         title: "One dark on the cover",
         summary:
           "The band under the title and the box under the subtitle now share one colour and one opacity and are drawn as one shape, so a cover no longer shows two different darks. The cover follows the carousel's band opacity (90 % in the default look; it was a fixed 72 %, so existing covers get darker). A Band opacity slider under the subtitle on the cover's Text tab sets it for the cover alone, with a button back to the carousel's value. The handle, the slide number and the swipe arrow take their slide's band colour and opacity too.",
@@ -120,6 +126,12 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Design studio: a web or e-mail address with a hyphen is left whole, a line never starts with -li, never runs past the measure behind a repeated hyphen and never cuts an emoji in half.",
       "Design studio reads pasted text more carefully: words a PDF divided at line ends are joined, a page from a document no longer gets paragraph breaks it never had, a mail with a greeting is still read as a mail, and verse, a chat or a list typed in lower case stays one paragraph per line.",
       "Design studio: underlined headings, nested lists, quoted blocks, code written in ticks, \">90 %\", emoticons, italics around emoji and hashtags, \"C#\" in a heading, links with brackets, file names with dimensions and quotation marks after a colon come out as written.",
+      "Design studio: a cover you put at the end of a carousel stays there when the text is split again, and the opening cover stays first even behind an empty slide.",
+      "Design studio: Split the text again and Change the number are off while the slides hold no text, so a split no longer answers with 0 slides or breaks the editor.",
+      "Design studio: a long paste in the outline is cleaned and flows on to new slides as in the slide's own field, a paste into a paragraph that runs over slides keeps it one paragraph, and the caret lands right after the pasted text.",
+      "Design studio: Replace all no longer cuts a text that would get too long; it leaves that field alone and says how many matches it skipped.",
+      "Design studio: two slides that both have a pull quote are not joined, so no quote is lost, and a split with the caret between the two stars of bold no longer leaves stray stars.",
+      "Design studio: a line under the title that stays in the story because you typed your own subtitle keeps its end mark and its formatting.",
     ],
   },
   {
