@@ -62,7 +62,7 @@ function Thumb({ slide, deck, renderer, position, label, number, active, checked
         checked={checked}
         onCheckedChange={(value) => onCheck(value === true)}
         aria-label={t.editor.selectSlide(number)}
-        className="absolute right-1.5 top-1.5 size-5 bg-surface/90 md:size-4"
+        className="absolute right-1 top-1 size-6 bg-surface/90"
       />
     </li>
   );
