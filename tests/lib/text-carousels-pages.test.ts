@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { isOneLetterWord, isPreposition } from "@/lib/text-carousels/czech";
 import { createDeck } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
 import { bodyHeight, setBody, splitHeight } from "@/lib/text-carousels/layout";
@@ -177,5 +178,68 @@ describe("speech", () => {
     // One line fits a slide, so every sentence gets its own.
     const { bodies } = paginateStory([paragraph], { size: 36, measureFor, height: 60 });
     expect(bodies).toEqual(["„První věta řeči je tady a je dost dlouhá.", "Druhá věta řeči je tady a je také dlouhá.“", "Vyprávění pokračuje dál."]);
+  });
+});
+
+describe("a sentence taller than a slide", () => {
+  // The bakery paragraph with every full stop turned into a comma: 2,600 characters with no sentence end.
+  const RUN_ON = BAKERY.replace(/\. /g, ", ").replace(/\.$/, "").split(" ");
+  const lastWord = (body: string) => (plainText(body).trim().split(/\s+/).pop() ?? "").replace(/^[„“"'«(\[]+/u, "").replace(/[“”"'»)\],;:]+$/u, "");
+
+  it("cuts run-on text at clause ends into even slides that end in no preposition", () => {
+    // Before, on the same 93 decks (403 slides): 42 slides ended in a one-letter word and 34 in a preposition of two
+    // or three letters, 59 of the 310 cuts fell at a comma, and the last slide was under half full in 67 decks.
+    const stats = { decks: 0, slides: 0, cuts: 0, oneLetter: 0, preposition: 0, atClause: 0, tooTall: 0, lastUnderHalf: 0, emptiest: 1 };
+    for (const format of FORMATS) {
+      const limit = splitHeight(FORMAT_HEIGHTS[format]);
+      for (let offset = 0; offset <= 30; offset += 1) {
+        const { deck } = createDeck({ text: RUN_ON.slice(offset).join(" "), title: "Zkouška", subtitle: "", format }, measureFor);
+        const slides = textSlides(deck);
+        const fills = slides.map((slide) => heightOfBody(slide.body, deck.bodySize) / limit);
+        stats.decks += 1;
+        stats.slides += slides.length;
+        stats.tooTall += fills.filter((fill) => fill > 1).length;
+        stats.emptiest = Math.min(stats.emptiest, ...fills);
+        if (fills[fills.length - 1] < 0.5) stats.lastUnderHalf += 1;
+        for (const slide of slides.slice(0, -1)) {
+          const word = lastWord(slide.body);
+          stats.cuts += 1;
+          if (isOneLetterWord(word)) stats.oneLetter += 1;
+          else if (isPreposition(word)) stats.preposition += 1;
+          if (/[,;:]$/u.test(plainText(slide.body).trim())) stats.atClause += 1;
+        }
+        expect(textSlides(deck).map((slide) => plainText(slide.body)).join(" ")).toBe(RUN_ON.slice(offset).join(" "));
+      }
+    }
+    expect(stats).toMatchObject({ decks: 93, slides: 403, cuts: 310, oneLetter: 0, preposition: 0, atClause: 310, tooTall: 0, lastUnderHalf: 0 });
+    expect(stats.emptiest).toBeGreaterThan(0.7);
+  });
+
+  it("keeps a number with its unit and a preposition with its noun when there is no comma to cut at", () => {
+    const phrase = "šli jsme 5 km do kopce a potom 12 km z kopce k řece u města";
+    const text = Array.from({ length: 60 }, () => phrase).join(" ");
+    for (const height of [300, 420, 540, 680]) {
+      const { bodies } = paginateStory([text], { size: 36, measureFor, height });
+      expect(bodies.length).toBeGreaterThan(1);
+      expect(bodies.join(" ")).toBe(text);
+      for (const body of bodies.slice(0, -1)) {
+        expect(body).not.toMatch(/(?:^| )(?:\d+|do|z|k|u|a)$/u);
+        expect(heightOfBody(body, 36)).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
+  it("moves the overflow of one long sentence from a clause end", () => {
+    const { head, tail } = splitOverflow(RUN_ON.join(" "), 36, measureFor, 500);
+    expect(`${head} ${tail}`).toBe(RUN_ON.join(" "));
+    expect(head).toMatch(/,$/u);
+    expect(heightOfBody(head, 36)).toBeLessThanOrEqual(500);
+    // The head is filled, not halved: one more clause would not fit.
+    expect(heightOfBody(head, 36)).toBeGreaterThan(500 * 0.8);
+  });
+
+  it("gives a word that cannot be cut a slide of its own", () => {
+    const { bodies } = paginateStory(["Nejneobhospodařovávatelnějšími"], { size: 36, measureFor, height: 20 });
+    expect(bodies).toEqual(["Nejneobhospodařovávatelnějšími"]);
   });
 });

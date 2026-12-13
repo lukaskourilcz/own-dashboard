@@ -6,8 +6,8 @@ import { SLIDE_BREAK } from "./normalize";
 
 /**
  * Splits a story into slide bodies. Breaks fall between sentences and, where possible, at a paragraph end; a
- * sentence taller than a slide is cut between words. The choice is made for the whole story at once, so slides are
- * filled evenly and the last one is not left with a single line.
+ * sentence taller than a slide is cut into even pieces at a clause end. The choice is made for the whole story at
+ * once, so slides are filled evenly and the last one is not left with a single line.
  */
 
 /** Abbreviations whose full stop does not end a sentence, whatever follows. */
@@ -135,31 +135,122 @@ const QUOTE_BREAK_COST = 8;
 
 type Options = { size: number; measureFor: MeasureFor; maxSlides?: number; height?: number; style?: TextStyle };
 
-/** Cuts a unit that is taller than a slide into pieces of whole words that each fit. */
-function splitTallUnit(unit: Unit, fits: (text: string) => boolean): Unit[] {
-  const words = unit.text.split(" ");
-  const pieces: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (current && !fits(wrapOpenMarks(next, unit.open, []))) {
-      pieces.push(current);
-      current = word;
-    } else current = next;
-  }
-  if (current) pieces.push(current);
-  // Marks opened inside the sentence stay open into the next piece.
+/** How tall a body made of these units is, and the tallest a slide may be. */
+type Room = { heightOf: (units: Unit[], next?: Unit) => number; limit: number };
+
+/**
+ * Words of a unit that the Czech rules keep together (v lese, 5 km, do kopce, 500 lidí), with where the group sits
+ * in the unit's text. `clauseEnd`: the group ends a clause (a comma, a semicolon, a colon, a dash or a sentence
+ * mark). `weak`: the group before it holds it a little, so a cut before it is better avoided.
+ */
+type WordGroup = { start: number; end: number; clauseEnd: boolean; weak: boolean };
+
+const CLAUSE_END = /(?:[,;:.!?…]["'“”’»)\]]*|^[–—])$/u;
+/** A clause end this close to the even spot (as a share of a piece) is taken instead of it. */
+const CLAUSE_REACH = 0.12;
+const WEAK_BOND_REACH = 0.3;
+
+function wordGroups(text: string): WordGroup[] {
+  const words = [...text.matchAll(/\S+/gu)].map((match) => ({ text: bareWord(match[0]), start: match.index, end: match.index + match[0].length }));
+  const groups: WordGroup[] = [];
+  words.forEach((word, index) => {
+    const bond = index > 0 ? bondAfter(words[index - 1].text, word.text, { previous: words[index - 2]?.text }) : "free";
+    const last = groups[groups.length - 1];
+    if (last && (bond === "tie" || bond === "strong")) {
+      last.end = word.end;
+      last.clauseEnd = CLAUSE_END.test(word.text);
+    } else groups.push({ start: word.start, end: word.end, clauseEnd: CLAUSE_END.test(word.text), weak: bond === "weak" });
+  });
+  return groups;
+}
+
+/** The unit cut after the groups listed in `cuts`. Marks opened inside the unit stay open into the next piece. */
+function piecesOf(unit: Unit, groups: WordGroup[], cuts: number[]): Unit[] {
   const whole = wrapOpenMarks(unit.text, unit.open, []);
   const lead = whole.length - unit.text.length;
-  const offsets: number[] = [];
-  let cursor = 0;
-  for (const piece of pieces) {
-    const at = unit.text.indexOf(piece, cursor);
-    offsets.push(lead + (at < 0 ? cursor : at));
-    cursor = (at < 0 ? cursor : at) + piece.length;
+  const starts = [0, ...cuts.map((cut) => groups[cut + 1].start)];
+  const ends = [...cuts.map((cut) => groups[cut].end), unit.text.length];
+  const open = marksOpenAt(whole, starts.map((start) => lead + start));
+  return starts.map((start, index) => ({
+    text: unit.text.slice(start, ends[index]),
+    startsParagraph: index === 0 && unit.startsParagraph,
+    open: index === 0 ? unit.open : open[index],
+    quoted: index === 0 && unit.quoted,
+  }));
+}
+
+/** Where to cut a unit into `count` pieces of about equal length, taking a clause end near the even spot. */
+function evenCuts(groups: WordGroup[], count: number, length: number): number[] {
+  const piece = length / count;
+  const cuts: number[] = [];
+  for (let part = 1; part < count; part += 1) {
+    const target = piece * part;
+    let best = -1;
+    let bestScore = Number.POSITIVE_INFINITY;
+    // Every later piece still needs a group of its own.
+    for (let index = (cuts[cuts.length - 1] ?? -1) + 1; index < groups.length - (count - part); index += 1) {
+      const reach = groups[index].clauseEnd ? 0 : groups[index + 1].weak ? WEAK_BOND_REACH : CLAUSE_REACH;
+      const score = Math.abs(groups[index].end - target) / piece + reach;
+      if (score < bestScore) {
+        bestScore = score;
+        best = index;
+      }
+    }
+    cuts.push(best);
   }
-  const open = marksOpenAt(whole, offsets);
-  return pieces.map((text, index) => ({ text, startsParagraph: index === 0 && unit.startsParagraph, open: index === 0 ? unit.open : open[index], quoted: index === 0 && unit.quoted }));
+  return cuts;
+}
+
+/**
+ * Cuts a unit that is taller than a slide into the fewest pieces of about equal height that each fit. A piece never
+ * ends in a preposition or a one-letter word and never parts a number from its unit, because cuts fall only
+ * between word groups; a clause end near the even spot is preferred. Even pieces that come out a line too tall are
+ * tried again one piece more.
+ */
+function splitTallUnit(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
+  const groups = wordGroups(unit.text);
+  if (groups.length < 2) return [unit];
+  const fits = (pieces: Unit[]) => pieces.every((piece, index) => room.heightOf([piece], pieces[index + 1] ?? next) <= room.limit);
+  const fewest = Math.max(2, Math.ceil(room.heightOf([unit], next) / room.limit));
+  for (let count = fewest; count <= Math.min(groups.length, fewest + 3); count += 1) {
+    const pieces = piecesOf(unit, groups, evenCuts(groups, count, unit.text.length));
+    if (fits(pieces)) return pieces;
+  }
+  // Groups of very uneven width (one very long word): fill each piece as far as it goes.
+  const cuts: number[] = [];
+  for (let index = 1; index < groups.length; index += 1) {
+    // A piece of one group goes as it is, even when that group alone is too tall.
+    if (index === (cuts[cuts.length - 1] ?? -1) + 1) continue;
+    const pieces = piecesOf(unit, groups, index < groups.length - 1 ? [...cuts, index] : cuts);
+    if (room.heightOf([pieces[cuts.length]], pieces[cuts.length + 1] ?? next) > room.limit) cuts.push(index - 1);
+  }
+  return piecesOf(unit, groups, cuts);
+}
+
+/**
+ * The head of a unit that is taller than a slide and the rest of it: the head takes as many word groups as fit,
+ * stepping back to a clause end when one is close.
+ */
+function fillFirst(unit: Unit, next: Unit | undefined, room: Room): Unit[] {
+  const groups = wordGroups(unit.text);
+  if (groups.length < 2) return [unit];
+  const headFits = (count: number) => {
+    const pieces = piecesOf(unit, groups, [count - 1]);
+    return room.heightOf([pieces[0]], pieces[1]) <= room.limit;
+  };
+  // The longest head that fits, found by halving. One group always goes, so the head is never empty.
+  let low = 1;
+  let high = groups.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (headFits(middle)) low = middle;
+    else high = middle - 1;
+  }
+  const end = groups[low - 1].end;
+  for (let count = low; count >= 1 && end - groups[count - 1].end <= CLAUSE_REACH * end; count -= 1) {
+    if (groups[count - 1].clauseEnd) return piecesOf(unit, groups, [count - 1]);
+  }
+  return piecesOf(unit, groups, [low - 1]);
 }
 
 /** Paragraph groups between forced slide breaks (`---`). */
@@ -179,7 +270,8 @@ function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, 
 function paginateGroup(paragraphs: string[], size: number, measureFor: MeasureFor, height: number, style: TextStyle): string[] {
   // The text measured is the text drawn: a mark still open where the slide ends is closed there.
   const heightOf = (units: Unit[], next?: Unit) => bodyHeight(setBody(bodyOf(units, next), size, measureFor, style), size, style.lineHeight);
-  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (heightOf([unit], all[index + 1]) <= height ? [unit] : splitTallUnit(unit, (text) => heightOf([{ text, startsParagraph: true, open: [], quoted: false }]) <= height)));
+  const room: Room = { heightOf, limit: height };
+  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (heightOf([unit], all[index + 1]) <= height ? [unit] : splitTallUnit(unit, all[index + 1], room)));
   const n = units.length;
   if (!n) return [];
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
@@ -224,8 +316,9 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
 }
 
 /**
- * Splits one slide's body where it stops fitting: the head is the longest run of whole sentences (or words, when a
- * single sentence is too tall) that fits `height`; the tail is what should move to the next slide.
+ * Splits one slide's body where it stops fitting: the head is the longest run of whole sentences that fits
+ * `height` (or, when a single sentence is too tall, of its words, cut where the Czech rules allow); the tail is
+ * what should move to the next slide.
  */
 export function splitOverflow(body: string, size: number, rawMeasureFor: MeasureFor, height: number, style: TextStyle = DEFAULT_TEXT_STYLE): { head: string; tail: string } {
   const measureFor = memoMeasureFor(rawMeasureFor);
@@ -235,9 +328,8 @@ export function splitOverflow(body: string, size: number, rawMeasureFor: Measure
   let count = 0;
   while (count < units.length && heightOf(units.slice(0, count + 1), units[count + 1]) <= height) count += 1;
   if (count === 0 && units.length) {
-    const pieces = splitTallUnit(units[0], (text) => heightOf([{ text, startsParagraph: true, open: units[0].open, quoted: false }]) <= height);
-    const rest = [...pieces.slice(1), ...units.slice(1)];
-    return { head: pieces[0] ? bodyOf([pieces[0]], rest[0] && { ...rest[0], startsParagraph: false }) : "", tail: tailBody(rest) };
+    const [head, ...rest] = [...fillFirst(units[0], units[1], { heightOf, limit: height }), ...units.slice(1)];
+    return { head: bodyOf([head], rest[0]), tail: tailBody(rest) };
   }
   const tail = units.slice(count);
   return { head: bodyOf(units.slice(0, count), tail[0]), tail: tailBody(tail) };
