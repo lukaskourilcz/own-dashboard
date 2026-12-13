@@ -52,6 +52,7 @@ const en = {
 
   editor: {
     back: "All carousels",
+    slideActions: "This slide",
     name: "Carousel name",
     saving: "Saving…",
     saved: "Saved",
@@ -371,6 +372,7 @@ const cs: typeof en = {
 
   editor: {
     back: "Všechny karusely",
+    slideActions: "Tenhle slide",
     name: "Název karuselu",
     saving: "Ukládám…",
     saved: "Uloženo",

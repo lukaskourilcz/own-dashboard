@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   ClipboardCopy,
   Copy,
   Download,
@@ -118,10 +120,10 @@ function warningText(warning: SlideWarning, t: Strings["editor"]): string {
   return t.warnings.tooWide(warning.words.join(", "));
 }
 
-function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+function IconButton({ label, onClick, disabled, pressed, children }: { label: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: React.ReactNode }) {
   return (
     <Tooltip content={label}>
-      <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}>{children}</Button>
+      <Button variant="ghost" size="icon-sm" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</Button>
     </Tooltip>
   );
 }
@@ -309,6 +311,10 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   });
   const openExport = (scope: ExportScope) => setExportScope(scope);
 
+  const splitAtCaret = () => {
+    const caret = body.current?.caret();
+    if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret));
+  };
   const removeCurrent = () => {
     const next = deck.slides[index + 1] ?? deck.slides[index - 1];
     change((current) => removeSlide(current, slide.id));
@@ -378,17 +384,19 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
 
   return (
     <div className="space-y-4" data-testid="carousel-editor" onKeyDown={onKeyDown}>
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-end">
-          <Button variant="ghost" size="sm" onClick={onBack} className="self-start"><ArrowLeft aria-hidden="true" />{e.back}</Button>
-          <div className="min-w-0 flex-1 space-y-1 sm:max-w-md">
-            <Label htmlFor={`${fieldId}-name`}>{e.name}</Label>
-            <Input id={`${fieldId}-name`} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span role="status" aria-live="polite" className={cn("mr-1 text-xs", saveState === "failed" ? "text-destructive" : "text-foreground-muted")}>{status}</span>
-          {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => void flush()}>{e.retrySave}</Button>}
+      <div className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
+        <IconButton label={e.back} onClick={onBack}><ArrowLeft aria-hidden="true" /></IconButton>
+        <Input
+          id={`${fieldId}-name`}
+          aria-label={e.name}
+          value={title}
+          maxLength={200}
+          onChange={(event) => setTitle(event.target.value)}
+          className="h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-border focus-visible:border-border sm:max-w-sm md:h-8"
+        />
+        <span role="status" aria-live="polite" className={cn("mr-auto text-xs", saveState === "failed" ? "text-destructive" : "text-foreground-muted")}>{status}</span>
+        {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => void flush()}>{e.retrySave}</Button>}
+        <div className="flex flex-wrap items-center gap-1">
           <IconButton label={`${e.undo} (Cmd/Ctrl + Z)`} disabled={!canUndo} onClick={undo}><Undo2 aria-hidden="true" /></IconButton>
           <IconButton label={`${e.redo} (Cmd/Ctrl + Shift + Z)`} disabled={!canRedo} onClick={redo}><Redo2 aria-hidden="true" /></IconButton>
           <IconButton label={e.find} onClick={() => setFinding(true)}><Replace aria-hidden="true" /></IconButton>
@@ -428,29 +436,27 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
       )}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
-        <div className="space-y-2 lg:sticky lg:top-0 lg:self-start">
+        <div className="space-y-2 lg:sticky lg:top-14 lg:self-start">
+          <div role="toolbar" aria-label={e.slideActions} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <div className="flex items-center gap-0.5">
+              <IconButton label={e.previous} disabled={index === 0} onClick={() => go(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
+              <span className="min-w-12 text-center text-xs tabular-nums text-foreground-muted">{index + 1} / {deck.slides.length}</span>
+              <IconButton label={e.next} disabled={index === deck.slides.length - 1} onClick={() => go(1)}><ChevronRight aria-hidden="true" /></IconButton>
+            </div>
+            <div className="flex flex-wrap items-center gap-0.5">
+              <IconButton label={e.moveLeft} disabled={index === 0} onClick={() => change((current) => moveSlide(current, slide.id, -1))}><ChevronsLeft aria-hidden="true" /></IconButton>
+              <IconButton label={e.moveRight} disabled={index === deck.slides.length - 1} onClick={() => change((current) => moveSlide(current, slide.id, 1))}><ChevronsRight aria-hidden="true" /></IconButton>
+              <IconButton label={e.addSlide} onClick={() => withNew(insertTextSlide(deck, slide.id))}><Plus aria-hidden="true" /></IconButton>
+              <IconButton label={e.duplicate} onClick={() => withNew(duplicateSlide(deck, slide.id))}><Copy aria-hidden="true" /></IconButton>
+              {textSlide && <IconButton label={e.splitHere} onClick={splitAtCaret}><Scissors aria-hidden="true" /></IconButton>}
+              {textSlide && next?.kind === "text" && <IconButton label={e.mergeNext} onClick={() => change((current) => mergeWithNext(current, slide.id))}><Merge aria-hidden="true" /></IconButton>}
+              <IconButton label={slide.hidden ? e.show : e.hide} pressed={Boolean(slide.hidden)} onClick={() => setHidden([slide.id], !slide.hidden)}>{slide.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</IconButton>
+              <IconButton label={e.downloadSlide} disabled={!renderer.measureFor} onClick={() => openExport("current")}><Download aria-hidden="true" /></IconButton>
+              <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={removeCurrent}><Trash2 aria-hidden="true" /></IconButton>
+            </div>
+          </div>
           <div className="mx-auto w-full max-w-[28rem]">
             <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} />
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-1">
-            <IconButton label={e.previous} disabled={index === 0} onClick={() => go(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
-            <span className="min-w-14 text-center text-xs tabular-nums text-foreground-muted">{index + 1} / {deck.slides.length}</span>
-            <IconButton label={e.next} disabled={index === deck.slides.length - 1} onClick={() => go(1)}><ChevronRight aria-hidden="true" /></IconButton>
-          </div>
-          <div className="flex flex-wrap justify-center gap-1">
-            <Button variant="ghost" size="sm" disabled={index === 0} onClick={() => change((current) => moveSlide(current, slide.id, -1))}><ChevronLeft aria-hidden="true" />{e.moveLeft}</Button>
-            <Button variant="ghost" size="sm" disabled={index === deck.slides.length - 1} onClick={() => change((current) => moveSlide(current, slide.id, 1))}>{e.moveRight}<ChevronRight aria-hidden="true" /></Button>
-            <Button variant="ghost" size="sm" onClick={() => withNew(insertTextSlide(deck, slide.id))}><Plus aria-hidden="true" />{e.addSlide}</Button>
-            <Button variant="ghost" size="sm" onClick={() => withNew(duplicateSlide(deck, slide.id))}><Copy aria-hidden="true" />{e.duplicate}</Button>
-            {textSlide && (
-              <Tooltip content={e.splitHelp}>
-                <Button variant="ghost" size="sm" onClick={() => { const caret = body.current?.caret(); if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret)); }}><Scissors aria-hidden="true" />{e.splitHere}</Button>
-              </Tooltip>
-            )}
-            {textSlide && next?.kind === "text" && <Button variant="ghost" size="sm" onClick={() => change((current) => mergeWithNext(current, slide.id))}><Merge aria-hidden="true" />{e.mergeNext}</Button>}
-            <Button variant="ghost" size="sm" aria-pressed={Boolean(slide.hidden)} onClick={() => setHidden([slide.id], !slide.hidden)}>{slide.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}{slide.hidden ? e.show : e.hide}</Button>
-            <Button variant="ghost" size="sm" disabled={!renderer.measureFor} onClick={() => openExport("current")}><Download aria-hidden="true" />{e.downloadSlide}</Button>
-            <Button variant="ghost" size="sm" disabled={deck.slides.length <= 1} onClick={removeCurrent}><Trash2 aria-hidden="true" />{e.remove}</Button>
           </div>
           {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
           {limitNotice && <p role="status" className="text-center text-xs text-foreground-muted">{e.full}</p>}
