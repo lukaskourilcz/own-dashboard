@@ -69,6 +69,7 @@ import {
   MAX_SLIDES,
   SLIDE_WIDTH,
   slideHeight,
+  slidePhoto,
   textStyle,
   THREADS_CAPTION_MAX,
   uploadPaths,
@@ -372,8 +373,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   }, []);
 
   const { ensure, ensureFonts } = renderer;
+  // Every slide's photo loads as a small copy for the thumbnails; the full photo loads for the open slide only.
   useEffect(() => {
-    void ensure([deck.photo, ...deck.slides.map((item) => item.photo)]);
+    void ensure([deck.photo, ...deck.slides.map((item) => item.photo)], "thumb");
   }, [deck.photo, deck.slides, ensure]);
   useEffect(() => {
     ensureFonts(deck).then(() => setFontError(false), () => setFontError(true));
@@ -381,6 +383,10 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
 
   const index = Math.max(0, deck.slides.findIndex((item) => item.id === activeId));
   const slide = deck.slides[index];
+  const activePhoto = slidePhoto(deck, slide);
+  useEffect(() => {
+    void ensure([activePhoto]);
+  }, [activePhoto, ensure]);
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;

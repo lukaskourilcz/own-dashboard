@@ -73,7 +73,7 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
         // A thumbnail that focus scrolls to stops below the editor's header where that sticks, not behind it.
         className={cn("block scroll-mt-[calc(var(--stuck-header,0px)+0.5rem)] rounded-md border-2 p-0.5 focus-ring", active ? "border-primary" : "border-transparent hover:border-border-strong", slide.hidden && "opacity-50")}
       >
-        <CarouselCanvas layout={layout} renderer={renderer} label="" width={width} format={deck.format} decorative />
+        <CarouselCanvas layout={layout} renderer={renderer} label="" width={width} format={deck.format} decorative tier={width > 100 ? "full" : "thumb"} />
       </button>
       <span aria-hidden="true" className="pointer-events-none absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded bg-surface-elevated/90 px-1 text-[10px] font-medium tabular-nums text-foreground">
         {slide.hidden ? <EyeOff className="size-3" /> : number}
