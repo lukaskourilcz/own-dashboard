@@ -122,7 +122,7 @@ function pastedSubtitle(text: string, rest: string): string | undefined {
  * The deck with the text size the owner asked for. `askedSize` stays only while the text is set smaller than that;
  * a deck whose text has the asked size holds none, as the decks saved before the field.
  */
-function withAsked(deck: Deck, asked: number): Deck {
+export function withAsked(deck: Deck, asked: number): Deck {
   const { askedSize: _was, ...rest } = deck;
   void _was;
   return rest.bodySize < asked ? { ...rest, askedSize: asked } : rest;
