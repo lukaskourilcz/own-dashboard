@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import fs from "node:fs";
+import path from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +17,7 @@ import type { Carousel, Deck } from "@/lib/text-carousels/model";
 /**
  * "Split the text again" in the editor: its dialog with the number of slides, opened from the Carousel tab and
  * from the slide strip. The editor is the real one on a store that keeps saves in memory; only the canvas is
- * stood in for. The story is neutral synthetic Czech text.
+ * stood in for. The stories are neutral synthetic Czech text.
  */
 vi.mock("@/components/text-carousels/carousel-canvas", () => ({ CarouselCanvas: () => null, useSlideLayout: () => null }));
 
@@ -25,6 +27,7 @@ const c = t.count;
 const SENTENCE = "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího.";
 /** Four paragraphs of five sentences: four slides at 36 px on its own, two only at 34 px. */
 const EVEN_STORY = Array.from({ length: 4 }, () => Array.from({ length: 5 }, () => SENTENCE).join(" ")).join("\n\n");
+const HIKE_STORY = fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels/hike-story.txt"), "utf8").trim();
 
 const carouselOf = (text: string): Carousel => ({
   id: "5d2f8a41-7c36-4e9b-a1d0-3b6c9e7f2a48",
@@ -282,5 +285,73 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     expect(thumbs()).toBe(5);
     await press(opener);
     expect(count().value).toBe("4");
+  });
+
+  it("names a changed text size and goes back to the size before when a higher number follows", async () => {
+    const carousel = carouselOf(EVEN_STORY);
+    await openEditor(carousel);
+    const opener = button(e.changeCount, editor());
+    await press(opener);
+    await type("2");
+    await press(button(e.resplitConfirm, dialog()!));
+    // Two slides hold the story only at 34 px, and the message says so.
+    expect(notice().textContent).toContain(`${e.resplitDone(2)} ${e.resplitSize(34, 36)}`);
+    expect((await lastSaved()).bodySize).toBe(34);
+
+    // Four slides again: the text is back at the 36 px it had before the number made it smaller.
+    await press(opener);
+    expect(count().value).toBe("2");
+    await type("4");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(notice().textContent).toContain(`${e.resplitDone(4)} ${e.resplitSize(36, 34)}`);
+    const four = await lastSaved();
+    expect(four.bodySize).toBe(36);
+    expect(bodies(four)).toEqual(bodies(carousel.deck));
+
+    // A split that leaves the size alone says nothing about it.
+    await press(opener);
+    await type("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(notice().textContent).toContain(e.resplitDone(5));
+    expect(notice().textContent).not.toContain("px");
+  });
+
+  it("goes back to the size before on an automatic split too, and shows that split's number", async () => {
+    // The hike story: five slides at 36 px on its own, two only at 30 px, and three on its own at 30 px.
+    const carousel = carouselOf(HIKE_STORY);
+    await openEditor(carousel);
+    expect(thumbs()).toBe(6);
+    await press(button(e.changeCount, editor()));
+    await type("2");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(3);
+    expect(notice().textContent).toContain(`${e.resplitDone(2)} ${e.resplitSize(30, 36)}`);
+
+    await openFromTab();
+    // The number in the field is the one the split at 36 px gives, not the three of a split at 30 px.
+    expect(count().placeholder).toBe("5");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(6);
+    expect(notice().textContent).toContain(`${e.resplitDone(5)} ${e.resplitSize(36, 30)}`);
+    const back = await lastSaved();
+    expect(back.bodySize).toBe(36);
+    expect(bodies(back)).toEqual(bodies(carousel.deck));
+  });
+
+  it("keeps a text size the owner set after a number made the text smaller", async () => {
+    await openEditor(carouselOf(EVEN_STORY));
+    await openFromTab();
+    await type("2");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(notice().textContent).toContain(e.resplitSize(34, 36));
+    // The owner sets 33 px himself: the next split is at 33 px, not back at 36 px.
+    await press(button(e.smaller, editor()));
+    await press(button(e.resplit, editor()));
+    await type("4");
+    await press(button(e.resplitConfirm, dialog()!));
+    expect(thumbs()).toBe(5);
+    expect(notice().textContent).toContain(e.resplitDone(4));
+    expect(notice().textContent).not.toContain("px");
+    expect((await lastSaved()).bodySize).toBe(33);
   });
 });

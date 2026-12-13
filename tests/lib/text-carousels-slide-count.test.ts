@@ -387,6 +387,11 @@ describe("what the studio says about a chosen number of slides", () => {
     expect(cs.editor.resplitFewer(2, 6)).toBe("Text je znovu rozdělený do 2 slidů. Na 6 slidů má málo vět.");
   });
 
+  it("names a text size the split changed", () => {
+    expect(en.editor.resplitSize(34, 36)).toBe("The text is now 34 px instead of 36 px.");
+    expect(cs.editor.resplitSize(36, 34)).toBe("Text má teď 36 px místo 34 px.");
+  });
+
   it("has every string of the control in both languages", () => {
     expect(Object.keys(cs.count)).toEqual(Object.keys(en.count));
     for (const text of [...Object.values(en.count), ...Object.values(cs.count), en.editor.changeCount, cs.editor.changeCount]) {
