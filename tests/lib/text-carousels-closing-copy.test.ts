@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { makeClosingSlide } from "@/components/text-carousels/closing-actions";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
+import { layoutClosing, type DrawOp } from "@/lib/text-carousels/layout";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { UPLOAD_PATH, newId, type Carousel, type ClosingSlide, type Photo, type Picture } from "@/lib/text-carousels/model";
 
 /** Adding a closing slide: a copy of the owner's last one, with its pictures uploaded again here. Made-up paths. */
@@ -95,7 +97,7 @@ describe("makeClosingSlide", () => {
     const slide = made.slide;
     expect(slide.id).not.toBe(source.id);
     expect(slide.heading).toBe("Noční vlak");
-    expect(slide.caption).toBe("Dostupná na všech platformách");
+    expect([slide.caption, slide.footer]).toEqual(["", "Dostupná na všech platformách"]);
     expect(slide.plates).toBe(false);
     expect(slide.background).toEqual(source.background);
     expect(slide.hidden).toBeUndefined();
@@ -115,11 +117,25 @@ describe("makeClosingSlide", () => {
     const made = await makeClosingSlide(store, HERE, "Available on all platforms");
 
     expect(made.slide).toMatchObject({ caption: source.caption, footer: source.footer, headingScale: 1.2, captionScale: 0.8, footerScale: 1.45, bookShift: 30, audiobookShift: -60 });
-    // A slide saved before these fields is copied without them, so it looks the same in the new carousel.
-    const { store: older } = fakeStore([carousel(OTHER, "2026-12-13T10:00:00.000Z", closing())]);
-    const copy = (await makeClosingSlide(older, HERE, "Available on all platforms")).slide;
-    for (const key of ["footer", "headingScale", "captionScale", "footerScale", "bookShift", "audiobookShift"]) expect(key in copy, key).toBe(false);
-    expect(copy.caption).toBe("Dostupná na všech platformách");
+  });
+
+  it("starts a copy of a slide saved before the line under the logos with its line under the logos", async () => {
+    const legacy = closing({ captionScale: 1.2 });
+    const before = structuredClone(legacy);
+    const { store } = fakeStore([carousel(OTHER, "2026-12-13T10:00:00.000Z", legacy)]);
+    const copy = (await makeClosingSlide(store, HERE, "Available on all platforms")).slide;
+
+    expect(copy).toMatchObject({ caption: "", footer: "Dostupná na všech platformách", footerScale: 1.2 });
+    for (const key of ["captionScale", "headingScale", "bookShift", "audiobookShift"]) expect(key in copy, key).toBe(false);
+    // The stored slide stays as it was.
+    expect(legacy).toEqual(before);
+    // The line keeps the size it was drawn at, now under the logos.
+    const size = (slide: ClosingSlide) => {
+      const deck = { ...demoCarousel().deck, slides: [...demoCarousel().deck.slides, slide] };
+      const ops = layoutClosing(slide, deck, metricsMeasureFor).ops;
+      return ops.find((op): op is Extract<DrawOp, { kind: "text" }> => op.kind === "text" && op.text.startsWith("DOSTUPN"))!.font.size;
+    };
+    expect(size(copy)).toBe(size(legacy));
   });
 
   it("leaves out a picture that could not be copied and counts it", async () => {
