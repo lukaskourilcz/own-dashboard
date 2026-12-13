@@ -57,7 +57,7 @@ export const SHIPPED_ENTRY_LIMIT = 2;
 export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-12-13",
-    title: "Design studio makes text carousels for Instagram and Threads from a pasted story",
+    title: "Design studio makes text carousels for Instagram and Threads from a pasted story; Career splits into Dev jobs, Cover letters and CV",
     features: [
       {
         title: "Design studio: a story becomes a carousel",
@@ -135,6 +135,30 @@ export const CHANGELOG: ChangelogEntry[] = [
         title: "Instant photos and your logo",
         summary:
           "The cover can show up to three of your photos above the title, each in a white instant print frame with a note written by hand in blue or black ballpoint or black marker. You can also put your logo on the slides in white, in black, or on Auto, which picks whichever reads better, always on a transparent background. Each slide can show or hide it and give it its own colour on its Look tab. Photos, logo and title never overlap, and anything that had to shrink is flagged before you download.",
+        media: null,
+      },
+      {
+        title: "Career in three sections, Dev jobs first",
+        summary:
+          "Career is now a group in the sidebar with three sections: Dev jobs, Cover letters and CV. Dev jobs opens on the offers you have not applied for yet, best chance first, with your sent applications below them. Each offer has one letter button, Mark as applied and Dismiss. Adding an offer from a link, dismissed offers and the research, job boards and companies sit under More. Home's five offers follow the same order.",
+        media: null,
+      },
+      {
+        title: "Cover letters: your letters, and new ones made from them",
+        summary:
+          "Cover letters keeps the letters you wrote. Paste one with Add a letter, search them, filter by language, and open, copy, edit or delete them. Letters saved with your applications and offers join the list with one click. Compose a new letter, or Write letter on an offer in Dev jobs, lists the paragraphs of your letters in the offer's language, closest role first. Add single paragraphs or a whole letter, put them in order and edit them. The old company and role are replaced with the new ones, and a warning names any other company the letter still mentions. Nothing is written for you and no model is called. A saved letter shows on its offer in Dev jobs as Letter (1), and an unfinished one waits in the tab until you continue or discard it.",
+        media: null,
+      },
+      {
+        title: "Mark as applied with the letter you sent",
+        summary:
+          "Mark as applied lists your letters for the offer first, then the ones for the same company, then the Google Drive link. The letter you pick is saved with the application and marked as sent on that day.",
+        media: null,
+      },
+      {
+        title: "CV in English and Czech side by side",
+        summary:
+          "CV shows one card per role with the English and the Czech version, each with Open in Google Docs and Download PDF. A missing language has its own Add button, and the dialog links Google's Make a copy page for every version you have. The dashboard keeps only the links and calls no Google API. The CV links moved here from Settings.",
         media: null,
       },
     ],
