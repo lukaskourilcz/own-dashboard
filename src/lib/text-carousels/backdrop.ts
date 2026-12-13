@@ -16,7 +16,7 @@ export type Backdrop = {
 };
 
 export type Cutout = Pixels & {
-  data: Uint8ClampedArray;
+  data: Uint8ClampedArray<ArrayBuffer>;
   /** Where the kept part sat in the picture, in its pixels. */
   crop: { x: number; y: number; width: number; height: number };
 };

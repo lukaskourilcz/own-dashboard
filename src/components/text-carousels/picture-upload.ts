@@ -1,0 +1,197 @@
+import { detectBackdrop, removeBackdrop } from "@/lib/text-carousels/backdrop";
+import type { Pixels } from "@/lib/text-carousels/palette";
+
+/**
+ * Prepares a cover or a logo file for the closing slide before it is uploaded. Unlike a photo, a picture is never
+ * cropped and keeps its see-through parts: it is stored as PNG when it has any, otherwise as JPEG. A cover that
+ * stands on a plain backdrop also comes cut out, so the owner can choose. The helpers at the top are pure and
+ * tested; the rest needs a browser.
+ */
+
+/** The longer side of a stored cover, and of a stored logo, in pixels. */
+export const COVER_SIDE = 1800;
+export const LOGO_SIDE = 1000;
+/** File types a cover may be. A logo may also be SVG, which is drawn into pixels here and never stored as SVG. */
+export const COVER_ACCEPT = "image/jpeg,image/png,image/webp";
+export const LOGO_ACCEPT = `${COVER_ACCEPT},image/svg+xml`;
+/** The error a file that is not a picture fails with; any other error means the picture could not be made. */
+export const NOT_IMAGE = "not-image";
+/** The side of the small copy of a picture its palette is read from. */
+const SAMPLE_SIDE = 64;
+
+export type PreparedPicture = {
+  blob: Blob;
+  width: number;
+  height: number;
+  /** True when the picture has see-through pixels; it is then a PNG. */
+  alpha: boolean;
+  /** A copy at most 64 px on its longer side, for the palette of the covers. */
+  sample: Pixels;
+};
+
+export type PreparedCover = PreparedPicture & {
+  /** The picture without its plain backdrop, when it stood on one and it could be taken away. */
+  cut: PreparedPicture | null;
+  /** A plain backdrop was found, but taking it away left too little: the picture stays as it is. */
+  backdropFailed: boolean;
+};
+
+/** The size a picture is stored at: its longer side at most `maxSide`. A bitmap is never made larger. */
+export function scaledSize(width: number, height: number, maxSide: number, enlarge = false): { width: number; height: number } {
+  const longer = Math.max(width, height);
+  if (!(longer > 0)) return { width: 1, height: 1 };
+  const scale = enlarge ? maxSide / longer : Math.min(1, maxSide / longer);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+/** PNG keeps see-through parts; anything opaque is smaller as JPEG. */
+export function outputType(alpha: boolean): "image/png" | "image/jpeg" {
+  return alpha ? "image/png" : "image/jpeg";
+}
+
+/** Whether any pixel is less than fully opaque. */
+export function hasAlpha(data: ArrayLike<number>): boolean {
+  for (let index = 3; index < data.length; index += 4) if (data[index] < 255) return true;
+  return false;
+}
+
+/** A number with a unit, as an SVG width or height: "24", "24px", "2.5em". Null for a percentage or nonsense. */
+function length(value: string | null | undefined): { value: number; unit: string } | null {
+  const match = value?.trim().match(/^(\d*\.?\d+(?:e[+-]?\d+)?)\s*([a-z]*)$/i);
+  if (!match) return null;
+  const number = Number(match[1]);
+  const unit = match[2].toLowerCase() === "px" ? "" : match[2].toLowerCase();
+  return number > 0 && Number.isFinite(number) ? { value: number, unit } : null;
+}
+
+/**
+ * The size an SVG draws at, from its root's width, height and viewBox: width over height when both are given in
+ * the same unit, otherwise the viewBox's. Many logo files have only a viewBox, which a browser would draw at
+ * 300 × 150 or not at all. `viewBox` is what to draw when the file has none. Null when neither tells a size.
+ */
+export function svgBox(attributes: { width?: string | null; height?: string | null; viewBox?: string | null }): { ratio: number; viewBox: string } | null {
+  const width = length(attributes.width);
+  const height = length(attributes.height);
+  const box = attributes.viewBox?.trim().split(/[\s,]+/).map(Number);
+  const boxOk = box && box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0;
+  if (width && height && width.unit === height.unit) {
+    return { ratio: width.value / height.value, viewBox: boxOk ? box.join(" ") : `0 0 ${width.value} ${height.value}` };
+  }
+  if (boxOk) return { ratio: box[2] / box[3], viewBox: box.join(" ") };
+  return null;
+}
+
+/** Every pixel's colour on a grid of at most `side` points a side, for the palette. */
+export function samplePixels(pixels: Pixels, side = SAMPLE_SIDE): Pixels & { data: Uint8ClampedArray<ArrayBuffer> } {
+  const size = scaledSize(pixels.width, pixels.height, side);
+  const data = new Uint8ClampedArray(size.width * size.height * 4);
+  for (let y = 0; y < size.height; y += 1) {
+    const sourceY = Math.min(pixels.height - 1, Math.floor(((y + 0.5) * pixels.height) / size.height));
+    for (let x = 0; x < size.width; x += 1) {
+      const sourceX = Math.min(pixels.width - 1, Math.floor(((x + 0.5) * pixels.width) / size.width));
+      const from = (sourceY * pixels.width + sourceX) * 4;
+      const to = (y * size.width + x) * 4;
+      for (let channel = 0; channel < 4; channel += 1) data[to + channel] = pixels.data[from + channel];
+    }
+  }
+  return { data, width: size.width, height: size.height };
+}
+
+function canvasOf(width: number, height: number): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("canvas-unavailable");
+  return { canvas, context };
+}
+
+function isSvg(file: Blob): boolean {
+  return file.type === "image/svg+xml" || (file instanceof File && /\.svg$/i.test(file.name));
+}
+
+/**
+ * Draws an SVG into a canvas. The file is read as text and given an explicit size from its own width, height or
+ * viewBox, then drawn through an image, so its scripts never run.
+ */
+async function drawSvg(file: Blob, maxSide: number): Promise<{ context: CanvasRenderingContext2D; width: number; height: number }> {
+  const svg = new DOMParser().parseFromString(await file.text(), "image/svg+xml");
+  const root = svg.documentElement;
+  if (root.nodeName.toLowerCase() !== "svg" || svg.getElementsByTagName("parsererror").length) throw new Error(NOT_IMAGE);
+  const box = svgBox({ width: root.getAttribute("width"), height: root.getAttribute("height"), viewBox: root.getAttribute("viewBox") });
+  if (!box) throw new Error(NOT_IMAGE);
+  const size = box.ratio >= 1 ? { width: maxSide, height: Math.max(1, Math.round(maxSide / box.ratio)) } : { width: Math.max(1, Math.round(maxSide * box.ratio)), height: maxSide };
+  root.setAttribute("viewBox", box.viewBox);
+  root.setAttribute("width", String(size.width));
+  root.setAttribute("height", String(size.height));
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
+  try {
+    const image = new Image();
+    image.decoding = "async";
+    image.src = url;
+    await image.decode().catch(() => { throw new Error(NOT_IMAGE); });
+    const { context } = canvasOf(size.width, size.height);
+    context.drawImage(image, 0, 0, size.width, size.height);
+    return { context, ...size };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Draws a JPEG, PNG or WebP into a canvas, at most `maxSide` on its longer side. */
+async function drawBitmap(file: Blob, maxSide: number): Promise<{ context: CanvasRenderingContext2D; width: number; height: number }> {
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error(NOT_IMAGE); });
+  try {
+    const size = scaledSize(bitmap.width, bitmap.height, maxSide);
+    const { context } = canvasOf(size.width, size.height);
+    context.imageSmoothingQuality = "high";
+    context.drawImage(bitmap, 0, 0, size.width, size.height);
+    return { context, ...size };
+  } finally {
+    bitmap.close();
+  }
+}
+
+function encode(pixels: { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number }, alpha: boolean): Promise<Blob> {
+  const { canvas, context } = canvasOf(pixels.width, pixels.height);
+  context.putImageData(new ImageData(pixels.data, pixels.width, pixels.height), 0, 0);
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("upload-encode-failed"))), outputType(alpha), alpha ? undefined : 0.9));
+}
+
+/**
+ * A picture file as it is uploaded: at most `maxSide` on its longer side, PNG with see-through parts, otherwise
+ * JPEG at 0.9. An SVG is allowed only with `svg` and is drawn at `maxSide` on its longer side. With `backdrop` a
+ * picture without see-through parts that stands on a plain backdrop also comes cut out. A file that cannot be
+ * read as a picture fails with NOT_IMAGE.
+ */
+export async function preparePicture(file: Blob, maxSide: number, options: { svg?: boolean; backdrop?: boolean } = {}): Promise<PreparedCover> {
+  if (isSvg(file) && !options.svg) throw new Error(NOT_IMAGE);
+  const { context, width, height } = isSvg(file) ? await drawSvg(file, maxSide) : await drawBitmap(file, maxSide);
+  const image = context.getImageData(0, 0, width, height);
+  const pixels = { data: image.data, width, height };
+  // A JPEG has no see-through pixels; reading them is skipped.
+  const alpha = file.type !== "image/jpeg" && hasAlpha(pixels.data);
+  const original: PreparedPicture = { blob: await encode(pixels, alpha), width, height, alpha, sample: samplePixels(pixels) };
+  if (!options.backdrop || alpha) return { ...original, cut: null, backdropFailed: false };
+  const backdrop = detectBackdrop(pixels);
+  if (!backdrop) return { ...original, cut: null, backdropFailed: false };
+  const cut = removeBackdrop(pixels, backdrop);
+  if (!cut) return { ...original, cut: null, backdropFailed: true };
+  return { ...original, cut: { blob: await encode(cut, true), width: cut.width, height: cut.height, alpha: true, sample: samplePixels(cut) }, backdropFailed: false };
+}
+
+/** A small copy of a picture that is already loaded, for the palette; null where no canvas can be made. */
+export function imageSample(image: CanvasImageSource & { width: number; height: number }): Pixels | null {
+  if (typeof document === "undefined") return null;
+  const width = image instanceof HTMLImageElement ? image.naturalWidth : image.width;
+  const height = image instanceof HTMLImageElement ? image.naturalHeight : image.height;
+  if (!width || !height) return null;
+  const size = scaledSize(width, height, SAMPLE_SIDE);
+  try {
+    const { context } = canvasOf(size.width, size.height);
+    context.drawImage(image, 0, 0, size.width, size.height);
+    return { data: context.getImageData(0, 0, size.width, size.height).data, width: size.width, height: size.height };
+  } catch {
+    return null;
+  }
+}
