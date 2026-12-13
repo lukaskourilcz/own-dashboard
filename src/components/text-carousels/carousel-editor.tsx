@@ -96,7 +96,6 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedUploads = useRef(uploadPaths(carousel.deck));
   const sessionUploads = useRef(new Set<string>());
-  const first = useRef(true);
   const { save, discardUploads } = store;
 
   const flush = useCallback(async () => {
@@ -128,11 +127,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   }, [carousel.id, save, discardUploads]);
 
   useEffect(() => {
+    // Unchanged values (the first render, or an effect run again by Strict Mode) are not an edit.
+    if (title === latest.current.title && deck === latest.current.deck) return;
     latest.current = { title, deck };
-    if (first.current) {
-      first.current = false;
-      return;
-    }
     setSaveState((state) => (state === "saving" ? state : "dirty"));
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
@@ -278,9 +275,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         ))}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
-        <div id="carousel-slide-panel" role="tabpanel" aria-labelledby={`carousel-tab-${slide.id}`} className="space-y-2">
-          <div className="mx-auto w-full max-w-[30rem]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
+        <div id="carousel-slide-panel" role="tabpanel" aria-labelledby={`carousel-tab-${slide.id}`} className="space-y-2 lg:sticky lg:top-0 lg:self-start">
+          <div className="mx-auto w-full max-w-[28rem]">
             <CarouselCanvas layout={layout} renderer={renderer} label={label(slide, index)} />
           </div>
           <div className="flex flex-wrap justify-center gap-1">
