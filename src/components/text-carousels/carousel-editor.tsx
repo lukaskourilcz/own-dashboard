@@ -937,8 +937,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
 
       {/* What floats over the bottom of the editor: the line about the last action, then the bar for the ticked slides.
           The line's element is always on the page, as a screen reader only reads out changes inside one it already
-          knows; with nothing to show the block has no height and gives back the gap above it. */}
-      <div className={cn("pointer-events-none sticky bottom-3 z-20 flex flex-col items-center gap-2", !line && selected.length === 0 && "-mt-4")}>
+          knows; with nothing to show the block has no height and gives back the gap above it. On a phone it floats
+          above the app's navigation, which is fixed to the bottom of the window (its row, then the safe area). */}
+      <div className={cn("pointer-events-none sticky bottom-[calc(4rem+max(0.5rem,env(safe-area-inset-bottom)))] z-20 flex flex-col items-center gap-2 md:bottom-3", !line && selected.length === 0 && "-mt-4")}>
         <div
           role="status"
           aria-live="polite"
