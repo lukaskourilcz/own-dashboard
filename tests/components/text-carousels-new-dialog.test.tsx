@@ -7,8 +7,9 @@ import type { CarouselStore } from "@/components/text-carousels/use-carousel-sto
 import type { StudioRenderer } from "@/components/text-carousels/use-studio-renderer";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { createDeck, resplitDeck } from "@/lib/text-carousels/deck";
+import { newDeckLogo } from "@/lib/text-carousels/logo";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { parseDeck, type Carousel, type Deck } from "@/lib/text-carousels/model";
+import { parseDeck, type Carousel, type Deck, type Photo } from "@/lib/text-carousels/model";
 
 /**
  * The new-carousel dialog with a store that keeps carousels in memory and the measurer the unit tests use. The
@@ -251,7 +252,7 @@ describe("New carousel dialog", () => {
     await act(async () => { button(t.sizeSmaller).click(); });
     await act(async () => { button(textCarousels.en.formats["1:1"]).click(); });
     expect(dialog().textContent).toContain(t.sizeValue(32));
-    expect(JSON.parse(localStorage.getItem(CHOICES_KEY)!)).toEqual({ format: "1:1", size: 32, styleFrom: "" });
+    expect(JSON.parse(localStorage.getItem(CHOICES_KEY)!)).toEqual({ format: "1:1", size: 32, styleFrom: "", logo: true });
 
     await type(field<HTMLTextAreaElement>(t.text), STORY);
     await submit();
@@ -606,17 +607,146 @@ describe("New carousel dialog: number of slides", () => {
   });
 });
 
+describe("New carousel dialog: the logo", () => {
+  const l = textCarousels.en.logo;
+  const OWNER = "7e1c2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
+  const SOURCE = "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97";
+  const CREATED = "0b9d6c1e-52a7-4c1f-9a3e-7d5f2b8c4e10";
+  const PICTURE = { path: `${OWNER}/${SOURCE}/1060a000-0000-4000-8000-000000000001.png`, width: 520, height: 150, alpha: true as const };
+  const plain = () => createDeck({ text: STORY, title: "Noční vlak", subtitle: "" }, metricsMeasureFor).deck;
+  const source = (logo = true): Carousel => ({ id: SOURCE, title: "Noční vlak", updatedAt: "2026-12-13T09:00:00.000Z", deck: logo ? { ...plain(), logo: { ...newDeckLogo(PICTURE, true), ink: "black" } } : plain() });
+
+  /** A store in memory that also copies files; `saveFails` and `downloadFails` stand in for a network error. */
+  function logoStore(carousels: Carousel[], options: { saveFails?: boolean; downloadFails?: boolean } = {}) {
+    const memory = memoryStore(carousels);
+    const calls = { downloads: [] as string[], uploads: [] as string[], saves: [] as Array<{ id: string; deck: Deck; base: string }>, discarded: [] as string[][] };
+    const store: CarouselStore = {
+      ...memory.store,
+      download: async (path) => {
+        calls.downloads.push(path);
+        if (options.downloadFails) throw new Error("download-failed");
+        return new Blob(["mark"], { type: "image/png" });
+      },
+      upload: async (carouselId): Promise<Photo> => {
+        const path = `${OWNER}/${carouselId}/1060a000-0000-4000-8000-00000000000${calls.uploads.length + 2}.png`;
+        calls.uploads.push(path);
+        return { kind: "upload", path, focus: { x: 0.5, y: 0.5 } };
+      },
+      save: async (id, _title, deck, base) => {
+        calls.saves.push({ id, deck, base });
+        if (options.saveFails) throw new Error("save-failed");
+        return "2026-12-13T10:00:01.000Z";
+      },
+      discardUploads: async (paths) => { calls.discarded.push(paths); },
+    };
+    return { store, calls, created: memory.created };
+  }
+
+  let opened: Carousel[];
+  async function openWith(store: CarouselStore) {
+    opened = [];
+    await act(async () => {
+      root.render(<NewCarouselDialog open onOpenChange={(next) => closed.push(next)} store={store} renderer={renderer} onCreated={(carousel, list) => { opened.push(carousel); notices.push(list); }} />);
+    });
+  }
+
+  it("offers the switch only when another carousel has a logo", async () => {
+    await openWith(logoStore([source(false)]).store);
+    expect(dialog().textContent).not.toContain(l.newDialog);
+
+    act(() => root.unmount());
+    root = createRoot(host);
+    await openWith(logoStore([source()]).store);
+    expect(field(l.newDialog).getAttribute("aria-checked")).toBe("true");
+    expect(dialog().textContent).toContain(l.newDialogHelp);
+  });
+
+  it("copies the logo into the new carousel and saves it once", async () => {
+    const { store, calls } = logoStore([source()]);
+    await openWith(store);
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await submit();
+
+    expect(calls.downloads).toEqual([PICTURE.path]);
+    expect(calls.uploads).toHaveLength(1);
+    expect(calls.uploads[0]).toContain(`/${CREATED}/`);
+    expect(calls.saves).toHaveLength(1);
+    expect(calls.saves[0]).toMatchObject({ id: CREATED, base: "2026-12-13T10:00:00.000Z" });
+    expect(calls.saves[0].deck.logo).toMatchObject({ ink: "black", picture: { path: calls.uploads[0], width: 520, height: 150, alpha: true } });
+    expect(opened[0]).toMatchObject({ id: CREATED, updatedAt: "2026-12-13T10:00:01.000Z", deck: { logo: { picture: { path: calls.uploads[0] } } } });
+    expect(notices).toEqual([[]]);
+  });
+
+  it("says it copies the logo while the copy runs", async () => {
+    const { store } = logoStore([source()]);
+    let finish = () => undefined as void;
+    const slow: CarouselStore = { ...store, download: (path) => new Promise((resolve) => { finish = () => resolve(new Blob([path], { type: "image/png" })); }) };
+    await openWith(slow);
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await act(async () => { button(t.submit).click(); });
+    await wait(300);
+    expect(dialog().querySelector('button[type="submit"]')!.textContent).toBe(l.copying);
+    expect(opened).toEqual([]);
+    await act(async () => { finish(); });
+    await wait(50);
+    expect(opened).toHaveLength(1);
+  });
+
+  it("makes no copy with the switch off, and remembers that", async () => {
+    const { store, calls } = logoStore([source()]);
+    await openWith(store);
+    await act(async () => { field(l.newDialog).click(); });
+    expect(JSON.parse(localStorage.getItem(CHOICES_KEY)!).logo).toBe(false);
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await submit();
+
+    expect(calls.downloads).toEqual([]);
+    expect(calls.saves).toEqual([]);
+    expect(opened[0].deck.logo).toBeUndefined();
+  });
+
+  it("opens the carousel without the logo and says so when the copy fails", async () => {
+    const { store, calls } = logoStore([source()], { downloadFails: true });
+    await openWith(store);
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await submit();
+
+    expect(calls.saves).toEqual([]);
+    expect(opened).toHaveLength(1);
+    expect(opened[0].deck.logo).toBeUndefined();
+    expect(notices).toEqual([[l.copyFailed]]);
+    expect(dialog()?.querySelector('[role="alert"]') ?? null).toBeNull();
+  });
+
+  it("keeps the copied logo when only the save fails, so the editor saves it again", async () => {
+    const { store, calls } = logoStore([source()], { saveFails: true });
+    await openWith(store);
+    await type(field<HTMLTextAreaElement>(t.text), STORY);
+    await submit();
+
+    expect(calls.saves).toHaveLength(1);
+    // The store keeps the deck with the logo as a draft, so the file must stay.
+    expect(calls.discarded).toEqual([]);
+    expect(opened[0]).toMatchObject({ updatedAt: "2026-12-13T10:00:00.000Z", deck: { logo: { picture: { path: calls.uploads[0] } } } });
+    expect(notices).toEqual([[]]);
+  });
+});
+
 describe("parseChoices", () => {
   it("reads what was stored", () => {
-    expect(parseChoices(JSON.stringify({ format: "3:4", size: 28, styleFrom: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97" }))).toEqual({ format: "3:4", size: 28, styleFrom: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97" });
+    expect(parseChoices(JSON.stringify({ format: "3:4", size: 28, styleFrom: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97", logo: false }))).toEqual({ format: "3:4", size: 28, styleFrom: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97", logo: false });
   });
 
   it("falls back to 4:5 at 36 px for anything unreadable", () => {
-    const defaults = { format: "4:5", size: 36, styleFrom: "" };
+    const defaults = { format: "4:5", size: 36, styleFrom: "", logo: true };
     expect(parseChoices(null)).toEqual(defaults);
     expect(parseChoices("not json")).toEqual(defaults);
     expect(parseChoices('"4:5"')).toEqual(defaults);
-    expect(parseChoices(JSON.stringify({ format: "16:9", size: "big", styleFrom: 7 }))).toEqual(defaults);
+    expect(parseChoices(JSON.stringify({ format: "16:9", size: "big", styleFrom: 7, logo: "no" }))).toEqual(defaults);
+  });
+
+  it("copies the logo when the stored choices are older than it", () => {
+    expect(parseChoices(JSON.stringify({ format: "1:1", size: 32, styleFrom: "" })).logo).toBe(true);
   });
 
   it("keeps the size inside 22 to 44 px on an even step", () => {
