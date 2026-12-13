@@ -115,7 +115,11 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
   const letterText = app.cover_letter?.trim() ? app.cover_letter : "";
   const statuses = d.statuses as Record<JobApplicationStatus, string>;
   function eventText(event: JobApplicationEvent): string {
-    if (event.kind === "applied") return d.eventApplied(formatOfferDate(event.detail?.slice(0, 10) || event.created_at, lang));
+    if (event.kind === "applied") {
+      // The send date only when it differs from the day the event was recorded, which the row already shows.
+      const sent = formatOfferDate(event.detail?.slice(0, 10) || event.created_at, lang);
+      return sent === formatOfferDate(event.created_at, lang) ? d.eventSent : d.eventApplied(sent);
+    }
     if (event.kind === "status") return d.eventStatus(statuses[event.detail as JobApplicationStatus] ?? event.detail ?? "");
     return progressEventLabel(event.detail, cs) || d.eventNote;
   }

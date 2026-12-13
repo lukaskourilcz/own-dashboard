@@ -372,14 +372,23 @@ describe("Sent applications", () => {
     const events = [
       { id: "e1", user_id: "u1", application_id: "2", kind: "applied" as const, detail: "2026-11-25", created_at: "2026-11-25T09:00:00Z" },
       { id: "e2", user_id: "u1", application_id: "2", kind: "status" as const, detail: "rejected", created_at: "2026-11-30T09:00:00Z" },
+      { id: "e3", user_id: "u1", application_id: "3", kind: "applied" as const, detail: "2026-11-10", created_at: "2026-11-12T09:00:00Z" },
     ];
     render(<SentApplications applications={sent} setApplications={() => undefined} status={READY} previewEvents={events} />);
     act(() => button(container, "Update Frontend Developer")!.click());
     await until(() => !!dialog()?.textContent?.includes("Stage changed to"));
     expect(dialog()?.textContent).toContain("Update application");
     expect(dialog()?.textContent).toContain("Stage changed to Rejected");
-    expect(dialog()?.textContent).toContain(`Sent ${formatOfferDate("2026-11-25", "en")}`);
+    // Sent and recorded on the same day: the row's date is enough.
+    const items = [...dialog()!.querySelectorAll("li")].map((item) => item.textContent);
+    expect(items).toEqual([`${formatOfferDate("2026-11-30T09:00:00Z", "en")}Stage changed to Rejected`, `${formatOfferDate("2026-11-25T09:00:00Z", "en")}Sent`]);
     expect(calls).toHaveLength(0);
+
+    // Recorded two days after it was sent: the line keeps the send date.
+    act(() => button(dialog()!, "Cancel")!.click());
+    act(() => button(container, "Update Web Engineer")!.click());
+    await until(() => !!dialog()?.textContent?.includes("Sent "));
+    expect(dialog()?.textContent).toContain(`Sent ${formatOfferDate("2026-11-10", "en")}`);
   });
 
   it("says when nothing was sent yet", () => {

@@ -143,7 +143,7 @@ test("Update shows the application's history without loading the job boards", as
   const progress = page.getByRole("dialog", { name: "Update application" });
   const history = progress.getByRole("region", { name: "History" });
   await expect(history.getByText("Stage changed to Interviewing")).toBeVisible();
-  await expect(history.getByText(/^Sent /)).toBeVisible();
+  await expect(history.getByText("Sent", { exact: true })).toBeVisible();
   expect(requests).toEqual([]);
 });
 
