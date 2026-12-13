@@ -458,6 +458,43 @@ describe("Mark as applied", () => {
     expect(payload.cover_letter).toBe("Dobrý den,\n\nrád bych se ucházel o pozici AI Product Engineer ve firmě Lumen Labs. Lumen Labs and AI Product Engineer.");
   });
 
+  it("asks for the company and holds Save while the chosen letter still has a company placeholder", async () => {
+    // An offer saved without a company, with its own letter (synthetic).
+    letterRows = [{ ...LIBRARY_LETTER, id: "lib-nc", company: "", saved_position_id: "nc", body: "Dear {company} team,\n\nI would like to join {firma} as {role}." }];
+    const handlers = open(offer("nc", { title: "Frontend Engineer", company: null }));
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    expect(dialog()!.querySelector("select")!.value).toBe("letter:lib-nc");
+    const warning = "The letter still has {company}, {firma}. Enter the company or pick another letter.";
+    expect(dialog()?.textContent).toContain(warning);
+    await submit(dialog()!.querySelector("form")!);
+    expect(calls).toHaveLength(0);
+    expect(document.activeElement).toBe(field("Company"));
+    expect(field("Company").getAttribute("aria-invalid")).toBe("true");
+
+    act(() => setValue(field("Company"), "Example Studio"));
+    expect(dialog()?.textContent).not.toContain(warning);
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.company).toBe("Example Studio");
+    expect(payload.cover_letter).toBe("Dear Example Studio team,\n\nI would like to join Example Studio as Frontend Engineer.");
+  });
+
+  it("lets another letter be picked instead of adding the company, in Czech too", async () => {
+    document.documentElement.lang = "cs";
+    letterRows = [{ ...LIBRARY_LETTER, id: "lib-nc", company: "", language: "cs", saved_position_id: "nc", body: "Dobrý den, rád bych nastoupil do {firma}." }];
+    open(offer("nc", { title: "Frontend Engineer", company: null }));
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    expect(dialog()?.textContent).toContain("V dopise zůstává {firma}. Doplň firmu, nebo vyber jiný dopis.");
+    act(() => setValue(dialog()!.querySelector("select")!, "none"));
+    expect(dialog()?.textContent).not.toContain("V dopise zůstává");
+    expect(dialog()?.textContent).not.toContain("Firma");
+    await submit(dialog()!.querySelector("form")!);
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.company).toBeNull();
+    expect(payload.cover_letter).toBe("");
+  });
+
   it("does not preselect a letter written for another role and never moves its earlier send date", async () => {
     // A letter for the same company, written for another role and sent before (synthetic).
     letterRows = [{ ...LIBRARY_LETTER, id: "old-1", title: "Lumen Labs · Backend Engineer", role: "Backend Engineer", saved_position_id: null, sent_on: "2026-09-01" }];
