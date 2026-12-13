@@ -282,7 +282,7 @@ type PlacedRun = { x: number; width: number; style: InlineStyle; color: string }
 /** Boxes behind highlighted runs (the marker look), one per stretch of highlighted words on a line. */
 function markBoxes(runs: PlacedRun[], left: number, y: number, size: number, color: string): DrawOp[] {
   const ops: DrawOp[] = [];
-  const padX = size * 0.14;
+  const padX = size * 0.1;
   const top = y - size * 0.9;
   const height = size * 1.18;
   let open: { x: number; end: number } | null = null;
