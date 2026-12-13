@@ -2,11 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { isOneLetterWord, isPreposition } from "@/lib/text-carousels/czech";
-import { createDeck } from "@/lib/text-carousels/deck";
+import { createDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { plainText } from "@/lib/text-carousels/inline";
-import { bodyHeight, contentMax, setBody, splitHeight } from "@/lib/text-carousels/layout";
+import { bodyHeight, bodyRoom, contentMax, layoutText, setBody, splitHeight, type MeasureFor } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DeckSchema, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
+import { BODY_SIZE_MIN, DeckSchema, DEFAULT_TEXT_STYLE, FORMAT_HEIGHTS, FORMATS, MAX_BODY_CHARS, textStyle, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText, SLIDE_BREAK } from "@/lib/text-carousels/normalize";
 import { cutBody, joinAt, joinBodies, paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
 
@@ -557,5 +557,92 @@ describe("the smallest size", () => {
       expect(paginateStory(paragraphs, { size: 23, measureFor, height, maxSlides: at22 })).toMatchObject({ size: 22, truncated: false, rest: [] });
     }
     expect(found).toBeGreaterThan(0);
+  });
+});
+
+describe("shrinking a slide's text to fit", () => {
+  /** The size the text ends at when it shrinks a px at a time, as it did before: the first size that fits. */
+  const stepwise = (slide: TextSlide, deck: Deck, measure: MeasureFor) => {
+    const style = textStyle(deck, slide);
+    const room = bodyRoom(slide, deck, measure);
+    const heightAt = (size: number) => bodyHeight(setBody(slide.body, size, measure, style), size, style.lineHeight);
+    let size = deck.bodySize;
+    while (heightAt(size) > room && size > BODY_SIZE_MIN) size -= 1;
+    return { size, overflow: heightAt(size) > room };
+  };
+  /** Bodies of every length: the bakery paragraph and the story, cut after each sentence or paragraph. */
+  const bodiesToTry = [
+    ...BAKERY_SENTENCES.map((_, index) => BAKERY_SENTENCES.slice(0, index + 1).join(" ")).filter((body) => body.length <= MAX_BODY_CHARS && body.length > 400),
+    ...normalizeStoryText(STORY).map((_, index, all) => all.slice(0, index + 1).join("\n")).filter((body) => body.length <= MAX_BODY_CHARS && body.length > 400),
+  ];
+
+  it("ends at the same size as shrinking a px at a time", () => {
+    const stats = { slides: 0, shrunk: 0, overflowing: 0, different: 0 };
+    for (const format of FORMATS) {
+      for (const bodySize of [44, 37, 30]) {
+        const base = { ...createDeck({ text: "Krátký text.", title: "Zkouška", subtitle: "", format }, measureFor).deck, bodySize };
+        const [slide] = textSlides(base);
+        for (const body of bodiesToTry) {
+          for (const quote of ["", "Chléb se peče v noci."]) {
+            const deck = updateSlide(base, slide.id, { body, quote });
+            const [edited] = textSlides(deck);
+            const expected = stepwise(edited, deck, measureFor);
+            const { warnings } = layoutText(edited, deck, measureFor);
+            const size = warnings.flatMap((warning) => (warning.kind === "shrunk" ? [warning.size] : []))[0] ?? bodySize;
+            stats.slides += 1;
+            if (expected.size < bodySize) stats.shrunk += 1;
+            if (expected.overflow) stats.overflowing += 1;
+            if (size !== expected.size || warnings.some((warning) => warning.kind === "overflow") !== expected.overflow) stats.different += 1;
+          }
+        }
+      }
+    }
+    // Measured: 324 slides, 214 of them shrunk, 6 too full even at the smallest size, none different.
+    expect(stats.slides).toBeGreaterThan(250);
+    expect(stats.shrunk).toBeGreaterThan(150);
+    expect(stats.overflowing).toBeGreaterThan(0);
+    expect(stats.different).toBe(0);
+  });
+
+  it("is never taller at a smaller size", () => {
+    // Halving is only right when this holds: once the text fits at a size, it fits at every smaller one.
+    let taller = 0;
+    let pairs = 0;
+    for (const body of bodiesToTry) {
+      let above = Number.POSITIVE_INFINITY;
+      for (let size = 44; size >= BODY_SIZE_MIN; size -= 1) {
+        const height = heightOfBody(body, size);
+        if (height > above) taller += 1;
+        above = height;
+        pairs += 1;
+      }
+    }
+    expect(pairs).toBeGreaterThan(300);
+    expect(taller).toBe(0);
+  });
+
+  it("sets the text far fewer times", () => {
+    const counting = () => {
+      let calls = 0;
+      const measure: MeasureFor = (font) => {
+        const width = measureFor(font);
+        return (text) => {
+          calls += 1;
+          return width(text);
+        };
+      };
+      return { measure, calls: () => calls };
+    };
+    const base = { ...createDeck({ text: "Krátký text.", title: "Zkouška", subtitle: "" }, measureFor).deck, bodySize: 44 };
+    const [slide] = textSlides(base);
+    const deck = updateSlide(base, slide.id, { body: BAKERY_SENTENCES.slice(0, 15).join(" ") });
+    const [edited] = textSlides(deck);
+    const before = counting();
+    const { size } = stepwise(edited, deck, before.measure);
+    expect(size).toBeLessThan(34);
+    const now = counting();
+    expect(layoutText(edited, deck, now.measure).warnings).toContainEqual({ kind: "shrunk", size });
+    // A px at a time set the text at every size on the way down. Halving sets it about five times.
+    expect(now.calls()).toBeLessThan(before.calls() / 2);
   });
 });
