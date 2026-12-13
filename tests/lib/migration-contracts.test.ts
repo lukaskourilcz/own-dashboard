@@ -271,3 +271,17 @@ describe("2026-10-23 TikTok chart spend (#167)", () => {
     expect(guide).toMatch(/TikTok sound chart spend, 23 October 2026 \(unapplied\)/);
   });
 });
+
+describe("2026-12-13 Design studio carousels", () => {
+  it("keeps carousels own-only and their photos private to the owner's folder", () => {
+    const sql = code("20261213090000_design_carousels.sql");
+    expect(sql).toMatch(/revoke all on public\.design_carousels from public, anon, authenticated/);
+    expect(sql).toMatch(/alter table public\.design_carousels enable row level security/);
+    for (const action of ["select", "insert", "update", "delete"]) expect(sql).toMatch(new RegExp(`design_carousels_${action}_own[^;]*\\(select auth\\.uid\\(\\)\\) = user_id`));
+    expect(sql).toMatch(/values\('design-studio-photos','design-studio-photos',false,10485760,/);
+    expect(sql).not.toMatch(/public=true/);
+    expect(sql).toMatch(/design_studio_photos_anon_guard on storage\.objects as restrictive\s+for all to anon/);
+    expect(sql).not.toMatch(/design_studio_photos_owner_update/);
+    expect(guide).toMatch(/Design studio: text carousels \(13 December 2026\)/);
+  });
+});

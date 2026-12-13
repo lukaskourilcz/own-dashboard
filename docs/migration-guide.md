@@ -1182,3 +1182,11 @@ The migration was applied through Supabase MCP. Rollback: remove the `kind<>'bri
 ## Links: an icon for every link (10 December 2026)
 
 `20261210230000_link_icons.sql` adds the nullable `ai_links.icon_url`. Both link lists show a link's logo from Google's favicon service by host name; that service has no icon for some small sites and for GitHub repositories it shows the GitHub mark, not the project's. When `icon_url` is set, the lists load that address instead: the site's own icon, the icon of the project's homepage, or the avatar of a repository's owner. The check allows only `https://` addresses and inline `data:image/` icons of at most 2,000 characters. The migration was applied through Supabase MCP. Rolling back is `alter table public.ai_links drop column icon_url;`, which brings back the favicon-service logos.
+
+## Design studio: text carousels (13 December 2026)
+
+`20261213090000_design_carousels.sql` adds `design_carousels`, one row per text carousel of the Design studio section, and the private Storage bucket `design-studio-photos`. A row holds the carousel's name and its slides as one JSON document (`deck`, at most 200,000 bytes, checked in the browser against `src/lib/text-carousels/model.ts`). `user_id` defaults to `auth.uid()`, a trigger keeps `user_id` and `created_at` on update and stamps `updated_at`, and the signed-in owner may select, insert, update and delete only his own rows.
+
+The bucket takes JPEG, PNG and WebP up to 10 MiB. The browser uploads, reads and deletes files only under its own `<owner>/` folder; there is no update policy, and restrictive guards keep anonymous users out and stop any broader policy from opening other owners' folders. Pexels photos are not stored: a slide keeps the address of the original on `images.pexels.com`.
+
+The migration was applied through Supabase MCP. Rolling back is `drop table public.design_carousels; drop function public.design_carousels_touch();`, then dropping the five `design_studio_photos_*` policies on `storage.objects` and, after emptying it, the bucket. That loses the carousels and their uploaded photos.
