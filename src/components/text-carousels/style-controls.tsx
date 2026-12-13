@@ -96,7 +96,7 @@ export function Choice<T extends string>({ legend, options, value, onChange, lab
   );
 }
 
-export function RangeField({ label, value, min, max, step, onChange, display, help }: {
+export function RangeField({ label, value, min, max, step, onChange, display, help, name, disabled }: {
   label: string;
   value: number;
   min: number;
@@ -106,6 +106,9 @@ export function RangeField({ label, value, min, max, step, onChange, display, he
   display: string;
   /** A line under the slider that says what it changes. */
   help?: string;
+  /** The slider's accessible name when several share one label; it should start with the label. */
+  name?: string;
+  disabled?: boolean;
 }) {
   const id = useId();
   return (
@@ -114,7 +117,7 @@ export function RangeField({ label, value, min, max, step, onChange, display, he
         <Label htmlFor={id}>{label}</Label>
         <span className="text-xs tabular-nums text-foreground-muted">{display}</span>
       </div>
-      <input id={id} type="range" min={min} max={max} step={step} value={value} aria-valuetext={display} aria-describedby={help ? `${id}-help` : undefined} onChange={(event) => onChange(Number(event.target.value))} className="w-full accent-primary" />
+      <input id={id} type="range" min={min} max={max} step={step} value={value} disabled={disabled} aria-label={name} aria-valuetext={display} aria-describedby={help ? `${id}-help` : undefined} onChange={(event) => onChange(Number(event.target.value))} className="w-full accent-primary disabled:cursor-not-allowed disabled:opacity-50" />
       {help && <p id={`${id}-help`} className="text-xs text-foreground-muted">{help}</p>}
     </div>
   );
