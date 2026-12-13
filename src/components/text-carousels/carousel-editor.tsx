@@ -54,6 +54,7 @@ import {
   removeSlide,
   removeSlides,
   pasteIntoSlide,
+  resizeText,
   resplitDeck,
   shiftSentence,
   splitSlideAt,
@@ -1118,7 +1119,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                       <SwitchField label={t.deck.swipe} checked={deck.style.swipe} onChange={(swipe) => changeDeckStyle({ swipe }, "swipe")} />
                     </div>
                     <AccentPicker value={deck.accent} onChange={(accent) => change((current) => ({ ...current, accent }))} t={t} />
-                    <SizeStepper legend={e.bodySize} value={deck.bodySize} onChange={(bodySize) => change((current) => ({ ...current, bodySize }), "deck:bodySize")} t={t} />
+                    <SizeStepper legend={e.bodySize} value={deck.bodySize} onChange={(bodySize) => change((current) => resizeText(current, bodySize), "deck:bodySize")} t={t} />
                   </div>
                   <div className="space-y-3 border-t border-border pt-4">
                     <h3 className="text-sm font-semibold text-foreground">{t.style.deckLook}</h3>

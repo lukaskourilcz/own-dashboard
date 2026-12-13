@@ -362,8 +362,13 @@ describe("Split the text again", { timeout: 20_000 }, () => {
     await type("2");
     await press(button(e.resplitConfirm, dialog()!));
     expect(notice().textContent).toContain(e.resplitSize(34, 36));
-    // The owner sets 33 px himself: the next split is at 33 px, not back at 36 px.
+    // The saved carousel holds the size the owner asked for beside the size the text has.
+    expect(await lastSaved()).toMatchObject({ bodySize: 34, askedSize: 36 });
+    // The owner sets 33 px himself: that is the size he asks for now, and the next split is at 33 px, not at 36 px.
     await press(button(e.smaller, editor()));
+    const set = await lastSaved();
+    expect(set.bodySize).toBe(33);
+    expect("askedSize" in set).toBe(false);
     await press(button(e.resplit, editor()));
     await type("4");
     await press(button(e.resplitConfirm, dialog()!));

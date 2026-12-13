@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createDeck, duplicateSlide, moveSlideTo, removeSlide, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
+import { historyReducer } from "@/components/text-carousels/use-deck-history";
+import { createDeck, duplicateSlide, moveSlideTo, removeSlide, resizeText, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { memoMeasureFor } from "@/lib/text-carousels/layout";
 import { figtreeMeasureFor, metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { BODY_SIZE_MAX, BODY_SIZE_MIN, DeckSchema, parseDeck, slidePhoto, type Deck, type TextSlide } from "@/lib/text-carousels/model";
@@ -15,6 +16,8 @@ const measureFor = memoMeasureFor(metricsMeasureFor);
 /** The hike story: five slides at 36 px on its own, two only at 30 px, and three on its own at 30 px. */
 const HIKE = fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels/hike-story.txt"), "utf8").trim();
 const SENTENCE = "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího.";
+/** About 14,000 characters: 18 slides, and those only at 34 px. */
+const LONG_STORY = Array.from({ length: 12 }, () => Array.from({ length: 10 }, () => SENTENCE).join(" ")).join("\n\n");
 
 const textSlides = (deck: Deck) => deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
 const bodies = (deck: Deck) => textSlides(deck).map((slide) => slide.body);
@@ -24,6 +27,24 @@ const reopened = (deck: Deck) => parseDeck(JSON.parse(JSON.stringify(deck))) as 
 const make = (slides?: number, size?: number) => createDeck({ text: HIKE, title: "Výlet", subtitle: "", slides, size }, measureFor).deck;
 
 describe("the asked text size in a deck", () => {
+  it("is stored only while a split has set the text smaller than asked", () => {
+    const five = make();
+    expect(textSlides(five)).toHaveLength(5);
+    expect(five.bodySize).toBe(36);
+    expect("askedSize" in five).toBe(false);
+
+    const two = make(2);
+    expect(textSlides(two)).toHaveLength(2);
+    expect(two.bodySize).toBe(30);
+    expect(two.askedSize).toBe(36);
+
+    // The owner asked for 30 px himself: nothing was made smaller.
+    const small = make(undefined, 30);
+    expect(textSlides(small)).toHaveLength(3);
+    expect(small.bodySize).toBe(30);
+    expect("askedSize" in small).toBe(false);
+  });
+
   it("is checked by the schema and travels with a saved deck", () => {
     const shrunk: Deck = { ...make(), bodySize: 30, askedSize: 36 };
     expect(DeckSchema.safeParse(shrunk).success).toBe(true);
@@ -39,6 +60,136 @@ describe("the asked text size in a deck", () => {
     const old = parseDeck(stored) as Deck;
     expect(old).toEqual(stored);
     expect("askedSize" in old).toBe(false);
+  });
+});
+
+describe("splitting the text again after a number made it smaller", () => {
+  const five = make();
+  const two = resplitDeck(five, measureFor, { slides: 2 }).deck;
+
+  it("names the asked size on the deck the smaller split made", () => {
+    expect(textSlides(two)).toHaveLength(2);
+    expect(two.bodySize).toBe(30);
+    expect(two.askedSize).toBe(36);
+    expect(DeckSchema.safeParse(two).success).toBe(true);
+  });
+
+  it("goes back to the asked size and the same slides when five are asked for again", () => {
+    const back = resplitDeck(two, measureFor, { slides: 5 }).deck;
+    expect(back.bodySize).toBe(36);
+    expect("askedSize" in back).toBe(false);
+    expect(bodies(back)).toEqual(bodies(five));
+    expect(DeckSchema.safeParse(back).success).toBe(true);
+  });
+
+  it("does so in a carousel that was saved and opened again", () => {
+    const stored = reopened(two);
+    const back = resplitDeck(stored, measureFor, { slides: 5 }).deck;
+    expect(back.bodySize).toBe(36);
+    expect("askedSize" in back).toBe(false);
+    expect(bodies(back)).toEqual(bodies(five));
+    // The automatic split asks for 36 px too and gives the five slides the story takes at that size.
+    const auto = resplitDeck(stored, measureFor).deck;
+    expect(auto.bodySize).toBe(36);
+    expect(bodies(auto)).toEqual(bodies(five));
+  });
+
+  it("does so after Undo and a further split", () => {
+    const split = (slides: number) => ({ type: "change" as const, update: (deck: Deck) => resplitDeck(deck, measureFor, { slides }).deck, key: null, at: 0 });
+    let state = historyReducer({ past: [], present: five, future: [], key: null, at: 0 }, split(2));
+    state = historyReducer(state, split(5));
+    expect(state.present.bodySize).toBe(36);
+    expect("askedSize" in state.present).toBe(false);
+    // Undo brings back the two slides at 30 px, and with them the size the owner asked for.
+    state = historyReducer(state, { type: "undo" });
+    expect(textSlides(state.present)).toHaveLength(2);
+    expect(state.present.bodySize).toBe(30);
+    expect(state.present.askedSize).toBe(36);
+    state = historyReducer(state, split(5));
+    expect(state.present.bodySize).toBe(36);
+    expect("askedSize" in state.present).toBe(false);
+    expect(bodies(state.present)).toEqual(bodies(five));
+  });
+
+  it("takes a carousel made with a low number back to the asked size on an automatic split", () => {
+    const made = reopened(make(2));
+    const auto = resplitDeck(made, measureFor);
+    expect("count" in auto).toBe(false);
+    expect(auto.deck.bodySize).toBe(36);
+    expect("askedSize" in auto.deck).toBe(false);
+    expect(bodies(auto.deck)).toEqual(bodies(five));
+  });
+
+  it("keeps asking for that size while the number still needs smaller text", () => {
+    const same = resplitDeck(two, measureFor, { slides: 2 }).deck;
+    expect(same.bodySize).toBe(30);
+    expect(same.askedSize).toBe(36);
+    expect(bodies(same)).toEqual(bodies(two));
+    // One slide cannot hold the story, so it stays on two at 30 px.
+    const one = resplitDeck(same, measureFor, { slides: 1 });
+    expect(one.count).toEqual({ asked: 1, outcome: "more" });
+    expect(one.deck.bodySize).toBe(30);
+    expect(one.deck.askedSize).toBe(36);
+  });
+
+  it("splits a carousel saved before the field at the size it is stored with", () => {
+    // What production holds today: a carousel made with a low number has small text and no asked size.
+    const stored = JSON.parse(JSON.stringify(two)) as Record<string, unknown>;
+    delete stored.askedSize;
+    const old = parseDeck(stored) as Deck;
+    const auto = resplitDeck(old, measureFor).deck;
+    expect(textSlides(auto)).toHaveLength(3);
+    expect(auto.bodySize).toBe(30);
+    expect("askedSize" in auto).toBe(false);
+    const more = resplitDeck(old, measureFor, { slides: 5 }).deck;
+    expect(textSlides(more)).toHaveLength(5);
+    expect(more.bodySize).toBe(30);
+    expect("askedSize" in more).toBe(false);
+  });
+
+  it("takes a size set by hand for the asked size", () => {
+    const set = resizeText(two, 33);
+    expect(set.bodySize).toBe(33);
+    expect("askedSize" in set).toBe(false);
+    expect(set.slides).toBe(two.slides);
+    expect(DeckSchema.safeParse(set).success).toBe(true);
+    // The next split keeps the 33 px, with a number and without one.
+    const again = resplitDeck(set, measureFor, { slides: 5 }).deck;
+    expect(textSlides(again)).toHaveLength(5);
+    expect(again.bodySize).toBe(33);
+    expect("askedSize" in again).toBe(false);
+    const auto = resplitDeck(set, measureFor).deck;
+    expect(textSlides(auto)).toHaveLength(4);
+    expect(auto.bodySize).toBe(33);
+    // A deck with no asked size only gets the new size.
+    expect(resizeText(five, 34)).toEqual({ ...five, bodySize: 34 });
+  });
+
+  it("never asks for a size below the one the text has", () => {
+    // A field left behind by a size change that did not clear it.
+    const stale: Deck = { ...five, bodySize: 40, askedSize: 36 };
+    const again = resplitDeck(stale, measureFor).deck;
+    expect(again.bodySize).toBe(40);
+    expect("askedSize" in again).toBe(false);
+  });
+
+  it("lets a story that had to shrink grow again once it is shorter", () => {
+    const long = createDeck({ text: LONG_STORY, title: "", subtitle: "" }, measureFor);
+    expect(long.truncated).toBe(false);
+    expect(textSlides(long.deck)).toHaveLength(18);
+    expect(long.deck.bodySize).toBe(34);
+    expect(long.deck.askedSize).toBe(36);
+    // The whole story still needs 34 px.
+    const same = resplitDeck(long.deck, measureFor).deck;
+    expect(same.bodySize).toBe(34);
+    expect(same.askedSize).toBe(36);
+    expect(bodies(same)).toEqual(bodies(long.deck));
+    // With the second half deleted the rest fits at the 36 px the owner asked for.
+    const half: Deck = { ...long.deck, slides: long.deck.slides.slice(0, 9) };
+    const grown = resplitDeck(half, measureFor).deck;
+    expect(textSlides(grown)).toHaveLength(10);
+    expect(grown.bodySize).toBe(36);
+    expect("askedSize" in grown).toBe(false);
   });
 });
 

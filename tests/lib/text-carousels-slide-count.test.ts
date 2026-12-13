@@ -57,8 +57,10 @@ describe("without a number of slides", () => {
     "trip-numbers": "2@36:2574282d7ed7/2@36:2574282d7ed7/0b6ffd74d83e/4290d3f2a4ea 2@36:2574282d7ed7/2@36:2574282d7ed7/a72f46c25456/99fd680f826d 2@36:2574282d7ed7/2@36:2574282d7ed7/8b61acf534b0/2205f2b9381c",
     "hike+bakery": "9@36:a7f849b30da7/3@22:2586875bffc2/1c23bdf1eb32/89a098af8805 8@36:221c17b882b4/3@22:6d1c3c93ce52/74e1b8252b84/f1120f64730d 11@36:012c8a4f5f26/3@22:2586875bffc2/2eff7bfa951a/318fb3e46b55",
     "hike---numbers": "7@36:812bb04f235a/3@24:c2f858ce6d41/a5616f56d9be/f60df6b67961 7@36:2dbb4732d9df/3@24:c2f858ce6d41/2069672b6d2e/8c9c5a98dbb5 8@36:c79d08b4234b/3@22:3d0dd56852f4/e40ef4656fc4/decd0b1a4b35",
-    longest: "19@28:0fb0c02fadb3/3@22!:423f734ba39b/4256a7c28f87/afb9078b70c1 18@28:0d88ad701953/3@22!:423f734ba39b/ba4e54a0c66f/5bbd3756f5a6 18@24:b3c459bec7d2/3@22!:423f734ba39b/b5afa8474aa1/e7b9641bed7e",
-    dialogue: "18@22:063bae17fedb/3@22!:87dea1b21948/d7c9e6135369/84fe25b83889 19@22:8eeecf5cd8d3/3@22!:0c02dc7a8890/68afbda10f5e/dc895636e297 19@22:a14d36aace38/3@22!:3f0bd5b2f6a6/b87274db3fcd/6b03ae276a1a",
+    // These two need smaller text than the 36 px asked for, so their decks now also hold `askedSize: 36`. The
+    // two deck digests of each format changed with that field alone; the slides are the ones of that commit.
+    longest: "19@28:0fb0c02fadb3/3@22!:423f734ba39b/342d4ad7e26e/bcc0a09c843d 18@28:0d88ad701953/3@22!:423f734ba39b/e1f52fa5bc0c/9b04ef8a1109 18@24:b3c459bec7d2/3@22!:423f734ba39b/b121b3d10f1a/2a9c4fb99a95",
+    dialogue: "18@22:063bae17fedb/3@22!:87dea1b21948/f5aaed664fe5/3e0993f47734 19@22:8eeecf5cd8d3/3@22!:0c02dc7a8890/e7703f75403c/14d5dab1bbdf 19@22:a14d36aace38/3@22!:3f0bd5b2f6a6/fdd780dbfa35/ffc59da35f7c",
   };
   const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 12);
   /** Slide ids are random, so they are left out of a digest. */
