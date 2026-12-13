@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { drawSlide } from "@/lib/text-carousels/canvas";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { drawSlide, inkedCopy, logoContrastWarning, readUnderLogo, type PhotoImage } from "@/lib/text-carousels/canvas";
 import type { DrawOp, LeafOp, SlideLayout } from "@/lib/text-carousels/layout";
 import { named, recordingContext, type Call } from "../helpers/recording-context";
 
@@ -72,5 +72,63 @@ describe("drawing ops one by one", () => {
     // @ts-expect-error A kind the layout does not know is not an op.
     const unknown: DrawOp = { kind: "sticker", x: 0, y: 0 };
     expect(unknown.kind).toBe("sticker");
+  });
+});
+
+describe("inkedCopy", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** A document whose canvases record what is drawn on them. */
+  const canvases = () => {
+    const made: Array<{ width: number; height: number; calls: Call[] }> = [];
+    vi.stubGlobal("document", {
+      createElement: (name: string) => {
+        expect(name).toBe("canvas");
+        const { context, calls } = recordingContext();
+        const canvas = { width: 0, height: 0, calls, getContext: () => context };
+        made.push(canvas);
+        return canvas;
+      },
+    });
+    return made;
+  };
+  const mark = () => ({ width: 520, height: 150 }) as unknown as PhotoImage;
+
+  it("draws the picture, then fills its shape with the ink, so see-through parts stay clear", () => {
+    const made = canvases();
+    const copy = inkedCopy(mark(), "#ffffff");
+    expect(made).toHaveLength(1);
+    expect(copy).toBe(made[0]);
+    expect(made[0]).toMatchObject({ width: 520, height: 150 });
+    const drawn = made[0].calls.filter((call) => call.name !== "save" && call.name !== "restore");
+    expect(drawn.map((call) => [call.name, call.state.globalCompositeOperation])).toEqual([["drawImage", "source-over"], ["fillRect", "source-in"]]);
+    expect(drawn[1].args).toEqual([0, 0, 520, 150]);
+    expect(drawn[1].state.fillStyle).toBe("#ffffff");
+  });
+
+  it("keeps one copy per picture and ink", () => {
+    const made = canvases();
+    const image = mark();
+    const white = inkedCopy(image, "#ffffff");
+    expect(inkedCopy(image, "#ffffff")).toBe(white);
+    const black = inkedCopy(image, "#111111");
+    expect(black).not.toBe(white);
+    expect(inkedCopy(mark(), "#ffffff")).not.toBe(white);
+    expect(made).toHaveLength(3);
+  });
+
+  it("gives null where no canvas can be made", () => {
+    expect(inkedCopy(mark(), "#ffffff")).toBeNull();
+    vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => null }) });
+    expect(inkedCopy(mark(), "#ffffff")).toBeNull();
+  });
+});
+
+describe("what lies under the logo", () => {
+  it("is not read on a slide without a logo", () => {
+    expect(readUnderLogo(layoutOf(PILL), new Map())).toBeNull();
+    expect(logoContrastWarning(layoutOf(PILL), new Map())).toBeNull();
   });
 });

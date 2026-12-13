@@ -1,4 +1,5 @@
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { logoContrastWarning, type PhotoSource } from "@/lib/text-carousels/canvas";
 import { layoutSlide, type MeasureFor, type SlideWarning } from "@/lib/text-carousels/layout";
 import type { Deck } from "@/lib/text-carousels/model";
 import { slidePositions } from "./slide-strip";
@@ -59,13 +60,18 @@ export function warningLevel(warning: SlideWarning): SlideIssue["level"] {
   return ERRORS.has(warning.kind) ? "error" : "info";
 }
 
-/** Layout warnings of every slide that will be downloaded, in slide order. Hidden slides are not checked. */
-export function slideIssues(deck: Deck, measureFor: MeasureFor, t: Strings): SlideIssue[] {
+/**
+ * Layout warnings of every slide that will be downloaded, in slide order. Hidden slides are not checked. With the
+ * loaded photos, a logo that is hard to see on what lies under it is reported too.
+ */
+export function slideIssues(deck: Deck, measureFor: MeasureFor, t: Strings, photos?: PhotoSource): SlideIssue[] {
   const positions = slidePositions(deck);
   const issues: SlideIssue[] = [];
   for (const slide of deck.slides) {
     if (slide.hidden) continue;
-    for (const warning of layoutSlide(slide, deck, measureFor, positions.get(slide.id)).warnings) {
+    const layout = layoutSlide(slide, deck, measureFor, positions.get(slide.id));
+    const contrast = photos ? logoContrastWarning(layout, photos) : null;
+    for (const warning of contrast ? [...layout.warnings, contrast] : layout.warnings) {
       issues.push({ slideId: slide.id, level: warningLevel(warning), kind: warning.kind, text: warningText(warning, t.editor) });
     }
   }

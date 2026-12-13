@@ -1,5 +1,5 @@
 import { cssFamily, facesFor, type FontFamily } from "./fonts";
-import { fontCss, layoutSlide, memoMeasureFor, type DrawOp, type DrawShadow, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
+import { fontCss, layoutSlide, memoMeasureFor, type DrawOp, type DrawShadow, type MeasureFor, type SlideLayout, type SlidePosition, type SlideWarning } from "./layout";
 import { coverStyle, pictureKey, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
 /**
@@ -260,6 +260,56 @@ function drawGradient(context: CanvasRenderingContext2D, op: GradientOp) {
   for (const stop of stops) gradient.addColorStop(clamp(stop.offset), rgba(stop.color, clamp(stop.alpha)));
   context.fillStyle = gradient;
   context.fillRect(op.x, op.y, op.w, op.h);
+}
+
+/**
+ * The picture drawn in one flat colour: every pixel keeps its opacity and takes the ink, so see-through parts stay
+ * clear and soft edges stay soft. No box is ever filled. One copy per picture and ink is kept while the picture is.
+ * Null where no canvas can be made, and the caller then draws the placeholder.
+ */
+const inkedCopies = new WeakMap<PhotoImage, Map<string, HTMLCanvasElement>>();
+export function inkedCopy(image: PhotoImage, ink: string): HTMLCanvasElement | null {
+  const known = inkedCopies.get(image)?.get(ink);
+  if (known) return known;
+  if (typeof document === "undefined") return null;
+  const { width, height } = imageSize(image);
+  if (!width || !height) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.drawImage(image, 0, 0, width, height);
+  context.globalCompositeOperation = "source-in";
+  context.fillStyle = ink;
+  context.fillRect(0, 0, width, height);
+  const byInk = inkedCopies.get(image) ?? new Map<string, HTMLCanvasElement>();
+  byInk.set(ink, canvas);
+  inkedCopies.set(image, byInk);
+  return canvas;
+}
+
+/** The scale Auto reads the slide at, so the preview and the download pick the same logo colour. */
+export const AUTO_INK_SCALE = 0.25;
+
+/**
+ * What lies under the slide's logo: the ink Auto draws, and the worst contrast of white and of near-black there.
+ * Null without a logo or a canvas. Not measured yet, so it is always null and Auto draws white.
+ */
+export function readUnderLogo(layout: SlideLayout, photos: PhotoSource): { auto: "white" | "black"; white: number; black: number } | null {
+  void layout;
+  void photos;
+  return null;
+}
+
+/**
+ * An info warning when the flat logo colour has under 3:1 contrast with what lies under it; null for own colours.
+ * Not measured yet, so it is always null.
+ */
+export function logoContrastWarning(layout: SlideLayout, photos: PhotoSource): SlideWarning | null {
+  void layout;
+  void photos;
+  return null;
 }
 
 type DrawEnv = { layout: SlideLayout; photos: PhotoSource; scale: number };

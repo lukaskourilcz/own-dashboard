@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { warningLevel, warningText } from "@/components/text-carousels/slide-issues";
+import { slideIssues, warningLevel, warningText } from "@/components/text-carousels/slide-issues";
+import { closingDemoCarousel } from "@/lib/demo/text-carousel-closing-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import type { SlideWarning } from "@/lib/text-carousels/layout";
+import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 
 /** The slide warnings of instant photos and the logo: their words in both languages and how much each matters. */
 
@@ -55,5 +57,13 @@ describe("instant photo and logo warnings", () => {
 
   it("are errors when something is left out or does not fit, and information otherwise", () => {
     expect(WARNINGS.map(warningLevel)).toEqual(["info", "error", "error", "info", "error", "info", "info", "info", "info"]);
+  });
+});
+
+describe("slideIssues with the loaded photos", () => {
+  it("gives the same issues for a carousel without a logo", () => {
+    const deck = closingDemoCarousel().deck;
+    const without = slideIssues(deck, metricsMeasureFor, en);
+    expect(slideIssues(deck, metricsMeasureFor, en, new Map())).toEqual(without);
   });
 });
