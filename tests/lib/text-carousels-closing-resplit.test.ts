@@ -4,8 +4,14 @@ import {
   createDeck,
   duplicateSlide,
   insertTextSlide,
+  mergeUp,
+  mergeWithNext,
+  moveOverflowOnward,
   moveSlideTo,
+  pasteIntoSlide,
   resplitDeck,
+  shiftSentence,
+  splitSlideAt,
   updateSlide,
 } from "@/lib/text-carousels/deck";
 import { memoMeasureFor } from "@/lib/text-carousels/layout";
@@ -14,9 +20,9 @@ import { DeckSchema, MAX_SLIDES, type ClosingSlide, type Deck, type TextSlide } 
 import { replaceStory } from "@/lib/text-carousels/replace-story";
 
 /**
- * The closing slide through the edits that rebuild the text: Split the text again and Load the text again. Each
- * keeps the closing slide last, counts it toward the 20 slides and never treats it as a text slide. The stories are
- * neutral synthetic text.
+ * The closing slide through the edits that rebuild or grow the text: Split the text again, Load the text again,
+ * pasting, splitting at the caret, joining, moving a sentence and moving overflow on. Each keeps the closing slide
+ * last, counts it toward the 20 slides and never treats it as a text slide. The stories are neutral synthetic text.
  */
 const measureFor = memoMeasureFor(metricsMeasureFor);
 const SENTENCE = "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího.";
@@ -122,5 +128,67 @@ describe("Load the text again with a closing slide", () => {
     expect(kinds(result.deck)).toEqual(["cover", "text", "text", "closing"]);
     expect(result.deck.askedSize).toBe(36);
     expect(result.deck.slides.at(-1)).toBe(closingOf(deck));
+  });
+});
+
+describe("pasting, splitting and joining beside a closing slide", () => {
+  /** The last text slide, the one right before the closing slide. */
+  const lastText = (deck: Deck) => deck.slides.at(-2) as TextSlide;
+
+  it("puts the slides a long paste flows onto before the closing slide", () => {
+    const deck = withClosing(made());
+    const slide = lastText(deck);
+    const result = pasteIntoSlide(deck, slide.id, slide.body.length, slide.body.length, `\n\n${STORY}`, measureFor);
+    expect(result.added).toBeGreaterThan(0);
+    expect(kinds(result.deck).at(-1)).toBe("closing");
+    expect(kinds(result.deck).filter((kind) => kind === "closing")).toHaveLength(1);
+    expect(result.deck.slides.at(-1)).toBe(closingOf(deck));
+  });
+
+  it("counts the closing slide when a paste fills the carousel", () => {
+    const deck = withClosing(made());
+    const slide = lastText(deck);
+    const long = Array.from({ length: 30 }, () => STORY).join("\n\n");
+    const result = pasteIntoSlide(deck, slide.id, slide.body.length, slide.body.length, `\n\n${long}`, measureFor);
+    expect(result.truncated).toBe(true);
+    expect(result.deck.slides).toHaveLength(MAX_SLIDES);
+    expect(kinds(result.deck).at(-1)).toBe("closing");
+    expect(valid(result.deck)).toBe(true);
+  });
+
+  it("splits the last text slide at the caret before the closing slide", () => {
+    const deck = withClosing(made());
+    const slide = lastText(deck);
+    const split = splitSlideAt(deck, slide.id, slide.body.indexOf(". ") + 2);
+    expect(split.id).not.toBeNull();
+    expect(kinds(split.deck).slice(-3)).toEqual(["text", "text", "closing"]);
+  });
+
+  it("never joins a text slide with the closing slide", () => {
+    const deck = withClosing(made());
+    const closing = closingOf(deck)!;
+    expect(mergeUp(deck, closing.id)).toEqual({ deck, id: null, offset: 0 });
+    expect(mergeWithNext(deck, lastText(deck).id)).toBe(deck);
+    expect(mergeWithNext(deck, closing.id)).toBe(deck);
+  });
+
+  it("pushes a sentence onto a new slide before the closing slide and pulls none from it", () => {
+    const deck = withClosing(made());
+    const slide = lastText(deck);
+    const pushed = shiftSentence(deck, slide.id, "push", measureFor);
+    expect(pushed.moved).toBe(true);
+    expect(kinds(pushed.deck).slice(-3)).toEqual(["text", "text", "closing"]);
+    expect(shiftSentence(deck, slide.id, "pull", measureFor)).toEqual({ deck, moved: false, fits: true });
+    expect(shiftSentence(deck, closingOf(deck)!.id, "push", measureFor).moved).toBe(false);
+  });
+
+  it("moves overflow onto new slides before the closing slide", () => {
+    const deck = withClosing(made());
+    const slide = lastText(deck);
+    const crowded = updateSlide(deck, slide.id, { body: `${slide.body}\n\n${slide.body}\n\n${slide.body}` });
+    const onward = moveOverflowOnward(crowded, measureFor, slide.id);
+    expect(onward.moved).toBeGreaterThan(0);
+    expect(kinds(onward.deck).at(-1)).toBe("closing");
+    expect(kinds(onward.deck).filter((kind) => kind === "closing")).toHaveLength(1);
   });
 });
