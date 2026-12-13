@@ -574,7 +574,8 @@ describe("pasting into a slide", () => {
     expect(stats.pastes).toBeGreaterThan(250);
     expect(stats).toMatchObject({ kept: stats.pastes, caretRight: stats.pastes, tooTall: 0, invalid: 0 });
     expect(stats.added).toBeGreaterThanOrEqual(stats.pastes);
-  });
+    // About two seconds alone; the whole suite runs many files at once, where five seconds are not enough.
+  }, 30_000);
 
   it("keeps the slide's own text and as much of the paste as fits when the carousel is full", () => {
     let deck = make(LONG);

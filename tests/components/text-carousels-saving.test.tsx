@@ -136,7 +136,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("saving a carousel", () => {
+// These tests wait out the editor's save delay several times; on a busy machine that passes the default five seconds.
+describe("saving a carousel", { timeout: 20_000 }, () => {
   it("saves on the version the editor holds and moves that version on with every save", async () => {
     await openPanel();
     await openCarousel();
