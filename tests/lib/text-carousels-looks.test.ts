@@ -357,11 +357,13 @@ describe("components", () => {
     let activeId: string;
     let calls: string[];
     let rootKeys: string[];
+    /** Which slide has something to fix. */
+    let flawed: number;
     const at = (id: string) => deck.slides.findIndex((slide) => slide.id === id) + 1;
     const draw = () => root.render(createElement(TooltipProvider, null, createElement("div", { onKeyDown: (event: { key: string }) => rootKeys.push(event.key) }, createElement(OutlineEditor, {
       deck,
       activeId,
-      issues: new Map<string, SlideIssue>(deck.slides[2] ? [[deck.slides[2].id, { slideId: deck.slides[2].id, level: "error", text: t.editor.warnings.overflow }]] : []),
+      issues: new Map<string, SlideIssue>(deck.slides[flawed] ? [[deck.slides[flawed].id, { slideId: deck.slides[flawed].id, level: "error", text: t.editor.warnings.overflow }]] : []),
       onActivate: (id) => { calls.push(`activate ${at(id)}`); activeId = id; draw(); },
       onChangeBody: (id, body) => { calls.push(`type ${at(id)}`); deck = updateSlide(deck, id, { body }); draw(); },
       onSplit: (id, caret) => {
@@ -388,7 +390,15 @@ describe("components", () => {
       activeId = deck.slides[0].id;
       calls = [];
       rootKeys = [];
+      flawed = 2;
       await act(async () => draw());
+    });
+
+    it("shows the cover's issue next to its title", async () => {
+      flawed = 0;
+      await act(async () => draw());
+      expect(host.querySelector("li")!.textContent).toBe(`1Cover · Vlak${t.editor.warnings.overflow}`);
+      expect(fields().every((field) => field.getAttribute("aria-invalid") === null)).toBe(true);
     });
 
     it("lists the cover and a named field for every text slide, with its issue and length", () => {
