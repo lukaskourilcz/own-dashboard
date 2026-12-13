@@ -237,9 +237,12 @@ export function textStyle(deck: Deck, slide?: Slide): TextStyle {
   return slide?.kind === "text" && slide.style ? { ...base, ...definedOnly(slide.style) } : base;
 }
 
-/** The cover's look: its own choices, else the deck's title face and band, capitals unless turned off. */
+/**
+ * The cover's look: its own choices, else the deck's title face and band, capitals unless turned off. The band
+ * takes the deck's colour and opacity, so the cover and the text slides match until the cover gets its own.
+ */
 export function coverStyle(deck: Deck, slide: CoverSlide): CoverStyle {
-  return { titleFont: deck.style.titleFont, textColor: "#ffffff", bandColor: deck.style.bandColor, bandOpacity: 0.72, uppercase: true, ...definedOnly(slide.style ?? {}) };
+  return { titleFont: deck.style.titleFont, textColor: "#ffffff", bandColor: deck.style.bandColor, bandOpacity: deck.style.bandOpacity, uppercase: true, ...definedOnly(slide.style ?? {}) };
 }
 
 function definedOnly<T extends object>(value: Partial<T>): Partial<T> {
