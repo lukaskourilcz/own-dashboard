@@ -51,7 +51,7 @@ const noStorageEvents = () => () => undefined;
 
 function CoverThumbnail({ carousel, renderer }: { carousel: Carousel; renderer: StudioRenderer }) {
   const layout = useSlideLayout(carousel.deck.slides[0], carousel.deck, renderer);
-  return <CarouselCanvas layout={layout} renderer={renderer} label="" width={96} format={carousel.deck.format} decorative />;
+  return <CarouselCanvas layout={layout} renderer={renderer} label="" width={96} format={carousel.deck.format} decorative tier="thumb" />;
 }
 
 /**
@@ -82,7 +82,7 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
 
   const { ensure } = renderer;
   useEffect(() => {
-    if (!open) void ensure(store.carousels.map((carousel) => carousel.deck.slides[0]?.photo === undefined ? carousel.deck.photo : carousel.deck.slides[0]?.photo));
+    if (!open) void ensure(store.carousels.map((carousel) => carousel.deck.slides[0]?.photo === undefined ? carousel.deck.photo : carousel.deck.slides[0]?.photo), "thumb");
   }, [open, store.carousels, ensure]);
 
   // A story pasted on the list, with no field in focus, opens the new-carousel dialog with that story filled in.
