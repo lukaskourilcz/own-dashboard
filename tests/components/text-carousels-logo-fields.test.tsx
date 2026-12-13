@@ -101,6 +101,30 @@ async function pickFile(file = new File(["x"], "vzor.png", { type: "image/png" }
   await settle();
 }
 
+/**
+ * Chromium takes focus off a focused button that turns disabled and leaves it on the page body; happy-dom keeps it,
+ * and ignores `blur()` on a disabled button. This observer does what Chromium does, so a test sees where focus
+ * really ends up.
+ */
+function blurOnDisable(): MutationObserver {
+  const observer = new MutationObserver(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement && active.disabled) document.body.focus();
+  });
+  observer.observe(document.body, { attributes: true, attributeFilter: ["disabled"], subtree: true });
+  return observer;
+}
+
+/** Focuses `target`, presses it, and sends `file` through the hidden file input, as a keyboard owner would. */
+async function pickFrom(target: HTMLButtonElement, file = new File(["x"], "vzor.png", { type: "image/png" })) {
+  target.focus();
+  await click(target);
+  const input = host.querySelector<HTMLInputElement>('[data-testid="logo-file"]')!;
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await settle();
+}
+
 async function slide(input: HTMLInputElement, value: number) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, String(value));
@@ -240,6 +264,101 @@ describe("Logo fields without a logo", () => {
     await pickFile();
     expect(host.querySelector('[role="status"]')?.textContent).toBe(en.logo.uploadFailed);
     expect(changes).toEqual([]);
+  });
+});
+
+describe("Focus after a logo upload or copy that did not go through", () => {
+  let observer: MutationObserver;
+  beforeEach(() => { observer = blurOnDisable(); });
+  afterEach(() => observer.disconnect());
+
+  /** A prepareLogo that waits, as decoding a real file does, so the buttons are off for a while. */
+  function slowPrepare(result: () => Promise<PreparedLogo>): () => Promise<void> {
+    let finish = () => undefined as void;
+    mocks.prepare.mockImplementation(() => new Promise<PreparedLogo>((resolve, reject) => {
+      finish = () => { result().then(resolve, reject); };
+    }));
+    return async () => {
+      await act(async () => { finish(); });
+      await settle();
+    };
+  }
+  const status = () => host.querySelector('[role="status"]')?.textContent;
+
+  it("goes back to Add logo after a file that is not a picture", async () => {
+    const finish = slowPrepare(() => Promise.reject(new Error("not-image")));
+    await open(demoCarousel().deck);
+    await pickFrom(button(en.logo.add, host)!);
+    expect(button(en.logo.preparing, host)!.disabled).toBe(true);
+    await finish();
+    expect(status()).toBe(en.logo.notImage);
+    expect(document.activeElement).toBe(button(en.logo.add, host));
+  });
+
+  it("goes back to Add logo when the owner cancels the check", async () => {
+    const finish = slowPrepare(async () => logoFile({ status: "removed", cut: prepared(), original: prepared({ alpha: false }) }));
+    await open(demoCarousel().deck);
+    await pickFrom(button(en.logo.add, host)!);
+    await finish();
+    const dialog = document.querySelector<HTMLElement>('[data-testid="logo-check"]')!;
+    await click(button(en.cancel, dialog));
+    // The dialog gives focus back a moment after it closes.
+    await settle();
+    expect(document.querySelector('[data-testid="logo-check"]')).toBeNull();
+    expect(changes).toEqual([]);
+    expect(document.activeElement).toBe(button(en.logo.add, host));
+  });
+
+  it("goes back to Add logo when the checked logo fails to upload", async () => {
+    const finish = slowPrepare(async () => logoFile({ status: "removed", cut: prepared(), original: prepared({ alpha: false }) }));
+    uploadFails = true;
+    hold.on = true;
+    await open(demoCarousel().deck);
+    await pickFrom(button(en.logo.add, host)!);
+    await finish();
+    await click(button(en.logo.use, document.querySelector<HTMLElement>('[data-testid="logo-check"]')!));
+    await settle();
+    expect(button(en.logo.uploading, host)!.disabled).toBe(true);
+    await act(async () => { hold.release(); });
+    await settle();
+    expect(status()).toBe(en.logo.uploadFailed);
+    expect(document.activeElement).toBe(button(en.logo.add, host));
+  });
+
+  it("goes back to Replace when the new file fails to upload", async () => {
+    const finish = slowPrepare(async () => logoFile());
+    uploadFails = true;
+    await open(withLogo(demoCarousel().deck));
+    await pickFrom(button(en.logo.replace, host)!);
+    expect(button(en.logo.replace, host)!.disabled).toBe(true);
+    await finish();
+    expect(status()).toBe(en.logo.uploadFailed);
+    expect(document.activeElement).toBe(button(en.logo.replace, host));
+  });
+
+  it("goes back to the copy button when the copy fails", async () => {
+    const base = demoCarousel().deck;
+    uploadFails = true;
+    hold.on = true;
+    await open(base, { carousels: [{ id: OTHER, title: "Zimní cesta", updatedAt: "2026-12-13T09:00:00.000Z", deck: withLogo(base) }] });
+    const copy = button(en.logo.reuse("Zimní cesta"), host)!;
+    copy.focus();
+    await click(copy);
+    await settle();
+    expect(button(en.logo.copying, host)!.disabled).toBe(true);
+    await act(async () => { hold.release(); });
+    await settle();
+    expect(status()).toBe(en.logo.copyFailed);
+    expect(document.activeElement).toBe(button(en.logo.reuse("Zimní cesta"), host));
+  });
+
+  it("still moves focus to Replace once a new logo is in", async () => {
+    const finish = slowPrepare(async () => logoFile());
+    await open(demoCarousel().deck);
+    await pickFrom(button(en.logo.add, host)!);
+    await finish();
+    expect(deck.logo).toBeTruthy();
+    expect(document.activeElement).toBe(button(en.logo.replace, host));
   });
 });
 

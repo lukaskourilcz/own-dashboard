@@ -10,7 +10,6 @@ import { inkedCopy, type PhotoImage } from "@/lib/text-carousels/canvas";
 import { NEAR_BLACK, WHITE } from "@/lib/text-carousels/color";
 import { deckLogoBox, newDeckLogo, newestLogo, showsLogo, withLogoPicture } from "@/lib/text-carousels/logo";
 import { LOGO_INKS, LOGO_SIZE_MAX, LOGO_SIZE_MIN, LOGO_SIZE_STEP, pictureKey, picturePhoto, type Deck, type LogoInk, type LogoKind, type LogoPlace, type Photo, type Picture, type Slide } from "@/lib/text-carousels/model";
-import { useReturnFocus } from "@/lib/use-return-focus";
 import { copyLogo, LOGO_PLACES, removeLogo, setLogoInk, setLogoSpot, setSlideLogo } from "./logo-actions";
 import { LOGO_ACCEPT, NOT_IMAGE, prepareLogo, type PreparedLogo, type PreparedPicture } from "./picture-upload";
 import { Choice, Legend, RangeField, SwitchField } from "./style-controls";
@@ -105,12 +104,13 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
 
 /**
  * Shows a logo without its plain background before it is uploaded: on the dark ground in its own colours, and on
- * the light ground as Auto would draw it there. The owner can keep the file as it is instead.
+ * the light ground as Auto would draw it there. The owner can keep the file as it is instead. On close, focus goes
+ * to `returnTo`: the button that opened the check was off while the file was read, so the browser had moved focus
+ * to the page and cannot bring it back by itself.
  */
-function LogoCheck({ draft, onUse, onCancel, t }: { draft: Draft | null; onUse: (cut: boolean) => void; onCancel: () => void; t: Strings }) {
+function LogoCheck({ draft, onUse, onCancel, returnTo, t }: { draft: Draft | null; onUse: (cut: boolean) => void; onCancel: () => void; returnTo: () => HTMLButtonElement | null; t: Strings }) {
   const l = t.logo;
   const open = draft !== null;
-  const returnFocus = useReturnFocus(open);
   const [cut, setCut] = useState(true);
   // Each new logo starts with its background removed, whatever the owner chose for the one before.
   const [shown, setShown] = useState<Draft | null>(null);
@@ -123,7 +123,16 @@ function LogoCheck({ draft, onUse, onCancel, t }: { draft: Draft | null; onUse: 
   const flat = Boolean(draft && cut && draft.cut.mono);
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
-      <DialogContent className="max-w-lg" data-testid="logo-check" onCloseAutoFocus={returnFocus}>
+      <DialogContent
+        className="max-w-lg"
+        data-testid="logo-check"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          // After Use the buttons are off while the file uploads; the section moves focus once they are on again.
+          const target = returnTo();
+          if (target && !target.disabled) target.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{l.check}</DialogTitle>
           <DialogDescription>{l.checkHelp}</DialogDescription>
@@ -174,13 +183,18 @@ export function LogoFields({ deck, carouselId, store, renderer, autoPick, onChan
   const input = useRef<HTMLInputElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const replaceButton = useRef<HTMLButtonElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
   const [pressed, setPressed] = useState<"add" | "copy" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const draftRef = useRef<Draft | null>(null);
-  /** Where focus goes once the section has changed shape: the button that took the place of the one pressed. */
-  const focusNext = useRef<"add" | "replace" | null>(null);
+  /**
+   * Where focus goes once the section has changed shape, or once its buttons are on again: the button that took the
+   * place of the one pressed, or the pressed one itself after a failure. A browser moves focus to the page when the
+   * focused button turns off, and does not bring it back.
+   */
+  const focusNext = useRef<"add" | "replace" | "copy" | null>(null);
   const source = logo ? null : newestLogo(store.carousels, carouselId);
   const { ensure } = renderer;
   const picture = logo?.picture ?? null;
@@ -192,12 +206,15 @@ export function LogoFields({ deck, carouselId, store, renderer, autoPick, onChan
   }, [picture, ensure]);
 
   useEffect(() => {
-    const target = focusNext.current === "add" ? addButton.current : focusNext.current === "replace" ? replaceButton.current : null;
-    if (!target) return;
+    // While a file is read or sent the buttons are off, and while the check is open it holds focus.
+    if (busy || draft) return;
+    const next = focusNext.current;
+    if (!next) return;
     focusNext.current = null;
+    const target = next === "add" ? addButton.current : next === "replace" ? replaceButton.current : copyButton.current;
     // Only focus that fell to the page moves; a press elsewhere in the meantime keeps its place.
-    if (!document.activeElement || document.activeElement === document.body) target.focus();
-  }, [logo]);
+    if (target && (!document.activeElement || document.activeElement === document.body)) target.focus();
+  }, [logo, busy, draft]);
 
   const showDraft = (next: Draft | null) => {
     const previous = draftRef.current;
@@ -244,6 +261,8 @@ export function LogoFields({ deck, carouselId, store, renderer, autoPick, onChan
   const takeFile = async (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
+    // Add logo or Replace turns off now; whatever happens next, focus comes back to it or to what took its place.
+    focusNext.current = logo ? "replace" : "add";
     setNote(null);
     setBusy("preparing");
     let prepared: PreparedLogo;
@@ -272,6 +291,7 @@ export function LogoFields({ deck, carouselId, store, renderer, autoPick, onChan
   };
 
   const copy = async () => {
+    focusNext.current = "copy";
     setNote(null);
     setPressed("copy");
     setBusy("copying");
@@ -316,7 +336,7 @@ export function LogoFields({ deck, carouselId, store, renderer, autoPick, onChan
             <p id={`${id}-types`} className="text-xs text-foreground-muted">{l.types}</p>
           </div>
           {source && (
-            <Button type="button" variant="ghost" size="sm" className="-ml-2 max-w-full" disabled={busy !== null} aria-busy={pressed === "copy" && busy ? true : undefined} onClick={() => void copy()}>
+            <Button ref={copyButton} type="button" variant="ghost" size="sm" className="-ml-2 max-w-full" disabled={busy !== null} aria-busy={pressed === "copy" && busy ? true : undefined} onClick={() => void copy()}>
               <span className="truncate">{pressed === "copy" && busyText ? busyText : l.reuse(source.title || t.untitled)}</span>
             </Button>
           )}
@@ -364,7 +384,7 @@ export function LogoFields({ deck, carouselId, store, renderer, autoPick, onChan
       )}
 
       <p role="status" className="text-xs text-foreground-muted">{logo && busyText ? busyText : note}</p>
-      <LogoCheck draft={draft} onUse={takeDraft} onCancel={() => { showDraft(null); setPressed(null); }} t={t} />
+      <LogoCheck draft={draft} onUse={takeDraft} onCancel={() => { showDraft(null); setPressed(null); }} returnTo={() => replaceButton.current ?? addButton.current} t={t} />
     </section>
   );
 }
