@@ -12,7 +12,7 @@ import { SimpleSelect } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useDict, useLang } from "@/lib/i18n";
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
-import { formatOfferDate } from "@/lib/jobs/offers";
+import { formatOfferDate, pragueToday } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl, progressEventLabel } from "@/lib/jobs/pipeline";
 import { fetchJobApplicationEventsFor } from "@/lib/queries/fetchers";
 import { createClient } from "@/lib/supabase/client";
@@ -47,7 +47,8 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
   const deleted = useRef(false);
   // The dialog has no Radix trigger to return focus to, so it remembers the button that opened it.
   const [opener] = useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
-  const today = new Date().toLocaleDateString("en-CA", {timeZone:"Europe/Prague"});
+  // The Prague day, the one update_job_application_progress checks a first answer against.
+  const [today] = useState(() => pragueToday());
   // One application's history, read when the dialog opens: newest first, at most 100 events.
   const history = useQuery({
     queryKey: [...qk.jobApplicationEventsFor, app.id],

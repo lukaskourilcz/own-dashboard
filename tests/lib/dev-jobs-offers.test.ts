@@ -4,7 +4,6 @@ import {
   dismissedOffers,
   formatScorePercent,
   isPlaceholderFavicon,
-  latestApplicationDay,
   offerNote,
   offerScore,
   parseNotesScore,
@@ -129,13 +128,11 @@ describe("company logo sources", () => {
 });
 
 describe("the latest day an application can be sent on", () => {
-  it("is today in Prague, but never after the UTC day the database checks", () => {
-    const afterMidnight = new Date("2026-12-13T23:30:00Z");
-    expect(pragueToday(afterMidnight)).toBe("2026-12-14");
-    expect(latestApplicationDay(afterMidnight)).toBe("2026-12-13");
-    expect(latestApplicationDay(new Date("2026-12-13T10:00:00Z"))).toBe("2026-12-13");
+  it("is today in Prague, also between midnight and the UTC day change", () => {
+    expect(pragueToday(new Date("2026-12-13T23:30:00Z"))).toBe("2026-12-14");
+    expect(pragueToday(new Date("2026-12-13T10:00:00Z"))).toBe("2026-12-13");
     // Summer time: 01:30 in Prague is 23:30 UTC the day before.
-    expect(latestApplicationDay(new Date("2026-07-01T23:30:00Z"))).toBe("2026-07-01");
-    expect(latestApplicationDay(new Date("2026-07-02T00:30:00Z"))).toBe("2026-07-02");
+    expect(pragueToday(new Date("2026-07-01T23:30:00Z"))).toBe("2026-07-02");
+    expect(pragueToday(new Date("2026-07-01T21:30:00Z"))).toBe("2026-07-01");
   });
 });

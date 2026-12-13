@@ -93,19 +93,12 @@ export function isPlaceholderFavicon(src: string, naturalWidth: number): boolean
   return src.startsWith(FAVICON_SERVICE) && naturalWidth <= 16;
 }
 
-/** Today in Prague as YYYY-MM-DD. */
+/**
+ * Today in Prague as YYYY-MM-DD: the latest day an application can be sent on or answered, the same day
+ * `record_job_application` and `update_job_application_progress` check against.
+ */
 export function pragueToday(now: Date = new Date()): string {
   return now.toLocaleDateString("en-CA", { timeZone: "Europe/Prague" });
-}
-
-/**
- * The latest day an application can be sent on: today in Prague, but never after today in UTC, the day
- * `record_job_application` checks against. From midnight to 1 a.m. (2 a.m. in summer) Prague time that is yesterday.
- */
-export function latestApplicationDay(now: Date = new Date()): string {
-  const prague = pragueToday(now);
-  const utc = now.toISOString().slice(0, 10);
-  return prague < utc ? prague : utc;
 }
 
 /** A whole number from 0 to 100 typed by the owner, null for an empty field, undefined when it is not valid. */

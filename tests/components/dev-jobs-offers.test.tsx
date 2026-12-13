@@ -95,7 +95,7 @@ import { OfferList } from "@/components/career/offer-list";
 import { MarkAppliedDialog } from "@/components/career/mark-applied-dialog";
 import { SentApplications } from "@/components/career/sent-applications";
 import { AddOfferView, DismissedOffersView } from "@/components/career/dev-jobs-more";
-import { formatOfferDate, latestApplicationDay, unansweredOffers } from "@/lib/jobs/offers";
+import { formatOfferDate, pragueToday, unansweredOffers } from "@/lib/jobs/offers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -340,8 +340,8 @@ describe("Mark as applied", () => {
   it("asks for the Drive link by default and records the offer id as the request", async () => {
     const handlers = open(LUMEN);
     expect(dialog()?.textContent).toContain("AI Product Engineer at Lumen Labs. The offer moves to Sent applications.");
-    expect(field("Sent on").value).toBe(latestApplicationDay());
-    expect(field("Sent on").getAttribute("max")).toBe(latestApplicationDay());
+    expect(field("Sent on").value).toBe(pragueToday());
+    expect(field("Sent on").getAttribute("max")).toBe(pragueToday());
     const form = dialog()!.querySelector("form")!;
     await submit(form);
     expect(dialog()?.textContent).toContain("Enter a Google Drive document link.");
@@ -359,7 +359,7 @@ describe("Mark as applied", () => {
       title: "AI Product Engineer",
       company: "Lumen Labs",
       url: "https://jobs.example/b",
-      applied_on: latestApplicationDay(),
+      applied_on: pragueToday(),
       notes: "Sent through the careers page.",
       cover_letter_url: "https://docs.google.com/document/d/preview-letter-111111111/edit",
     });
@@ -371,13 +371,13 @@ describe("Mark as applied", () => {
     expect(nextSaved([EXAMPLE, LUMEN]).map((row) => row.id)).toEqual(["a"]);
   });
 
-  it("offers the database's day after midnight in Prague, so the default date saves", () => {
-    // 00:30 in Prague is still the previous day in UTC, the day `record_job_application` checks against.
+  it("offers today in Prague after midnight, while it is still the day before in UTC", () => {
+    // 00:30 in Prague is 23:30 UTC the day before; `record_job_application` checks the Prague day.
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-13T23:30:00Z") });
     try {
       open(QUIET);
-      expect(field("Sent on").value).toBe("2026-12-13");
-      expect(field("Sent on").getAttribute("max")).toBe("2026-12-13");
+      expect(field("Sent on").value).toBe("2026-12-14");
+      expect(field("Sent on").getAttribute("max")).toBe("2026-12-14");
     } finally {
       vi.useRealTimers();
     }
@@ -416,7 +416,7 @@ describe("Mark as applied", () => {
     // Only after the application is saved, the letter gets the same day as sent.
     const sent = calls.find((call) => call.table === "cover_letters")!;
     expect(calls.indexOf(sent)).toBeGreaterThan(calls.indexOf(rpc));
-    expect(sent.payload).toEqual({ sent_on: latestApplicationDay() });
+    expect(sent.payload).toEqual({ sent_on: pragueToday() });
     expect(sent.filters).toEqual([["id", "lib-1"], ["is:sent_on", null]]);
     expect(toastApi.ok).toHaveBeenCalledWith("Moved to Sent applications.");
   });
@@ -505,7 +505,7 @@ describe("Mark as applied", () => {
     expect(dialog()?.textContent).toContain("Pick a date that is not in the future.");
     expect(calls).toHaveLength(0);
 
-    act(() => setValue(field("Sent on"), latestApplicationDay()));
+    act(() => setValue(field("Sent on"), pragueToday()));
     failNext = true;
     await submit(dialog()!.querySelector("form")!);
     expect(dialog()?.querySelector("[role='alert']")?.textContent).toBe("The application could not be saved. Nothing changed.");
@@ -579,6 +579,20 @@ describe("Sent applications", () => {
     await until(() => !dialog());
     await settle();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("lets a first answer be dated today in Prague after midnight", async () => {
+    // 00:30 in Prague is 23:30 UTC the day before; `update_job_application_progress` checks the Prague day.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-13T23:30:00Z") });
+    try {
+      render(<SentApplications applications={sent} setApplications={() => undefined} status={READY} previewEvents={[]} />);
+      act(() => button(container, "Update Web Engineer")!.click());
+      await until(() => !!dialog());
+      act(() => setValue(dialog()!.querySelector<HTMLSelectElement>("select[aria-label='First substantive response']")!, "positive"));
+      expect(dialog()!.querySelector("#response-date")?.getAttribute("max")).toBe("2026-12-14");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says when nothing was sent yet", () => {
