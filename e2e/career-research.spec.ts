@@ -1,12 +1,24 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { gotoPreview } from "./helpers";
 
-test("Czech research grid opens complete research, protects edits and has keyboard-safe dialogs", async ({
+/** Researched roles, job boards and companies live in Dev jobs under More, Find offers. */
+async function openFindOffers(page: Page, lang: "en" | "cs", tab?: string) {
+  await page.goto("/dev-preview?tab=career");
+  await page
+    .getByRole("button", {
+      name: lang === "cs" ? "Hledat nabídky: průzkum, portály, firmy" : "Find offers: research, job boards, companies",
+      exact: true,
+    })
+    .click();
+  if (tab) await page.getByRole("tab", { name: tab, exact: true }).click();
+}
+
+test("Czech research grid opens complete research with its save action and a keyboard-safe dialog", async ({
   page,
 }, info) => {
   await gotoPreview(page, { lang: "cs" });
-  await page.goto("/dev-preview?tab=career");
+  await openFindOffers(page, "cs");
   const grid = page.getByTestId("career-job-grid");
   await expect(grid).toBeVisible();
   // The first page holds only the five strongest roles; the rest load on request.
@@ -36,7 +48,9 @@ test("Czech research grid opens complete research, protects edits and has keyboa
   await expect(
     dialog.getByRole("link", { name: /Otevřít původní nabídku/ }),
   ).toHaveAttribute("href", /^https:\/\//);
-  await expect(dialog.getByLabel("Text průvodního dopisu")).toBeVisible();
+  // The research dialog saves the role to Dev jobs; letters are no longer written here.
+  await expect(dialog.getByRole("button", { name: "Uložit do Dev inzerátů", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
   expect(
     (
       await new AxeBuilder({
@@ -48,25 +62,7 @@ test("Czech research grid opens complete research, protects edits and has keyboa
         .analyze()
     ).violations,
   ).toEqual([]);
-  await dialog
-    .getByLabel("Text průvodního dopisu")
-    .fill("Preview-only edited draft.");
   await page.keyboard.press("Escape");
-  const confirmation = page.getByRole("dialog", {
-    name: "Zahodit neuložené úpravy?",
-  });
-  await expect(confirmation).toBeVisible();
-  await confirmation
-    .getByRole("button", { name: "Pokračovat v úpravách" })
-    .click();
-  await expect(dialog.getByLabel("Text průvodního dopisu")).toHaveValue(
-    "Preview-only edited draft.",
-  );
-  await page.keyboard.press("Escape");
-  await page
-    .getByRole("dialog", { name: "Zahodit neuložené úpravy?" })
-    .getByRole("button", { name: "Zahodit úpravy", exact: true })
-    .click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(
     grid.getByRole("button", { name: /Momence.*92%/ }),
@@ -77,14 +73,11 @@ test("Czech research grid opens complete research, protects edits and has keyboa
   });
 });
 
-test("Career links list Czech employers and Settings has no market opt-in", async ({
+test("Find offers lists Czech employers and Settings has no market opt-in", async ({
   page,
 }) => {
   await gotoPreview(page, { lang: "cs" });
-  await page.goto("/dev-preview?tab=career");
-  await page
-    .getByRole("button", { name: "Kariérní odkazy", exact: true })
-    .click();
+  await openFindOffers(page, "cs", "Firmy");
   for (const name of ["Productboard", "STRV", "Apify"])
     await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
   await expect(
@@ -103,7 +96,7 @@ test("Research filters narrow to remote and B2B roles and recover from no result
   page,
 }) => {
   await gotoPreview(page);
-  await page.goto("/dev-preview?tab=career");
+  await openFindOffers(page, "en");
   const grid = page.getByTestId("career-job-grid");
   await page.getByRole("combobox", { name: "Opportunity filter" }).click();
   await page.getByRole("option", { name: "B2B and contracts" }).click();
@@ -122,7 +115,7 @@ test("Czech research reflows at six widths in both themes", async ({
     for (const width of [360, 430, 768, 1024, 1440, 1728]) {
       await page.setViewportSize({ width, height: 1000 });
       await gotoPreview(page, { lang: theme === "light" ? "cs" : "en", theme });
-      await page.goto("/dev-preview?tab=career");
+      await openFindOffers(page, theme === "light" ? "cs" : "en");
       await expect(page.getByTestId("career-job-grid")).toBeVisible();
       expect(
         await page.evaluate(

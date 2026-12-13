@@ -137,16 +137,9 @@ const CAPTURES: readonly {
     control: "Manage subscriptions",
     charts: true,
   },
-  {
-    file: "2026-09-07-career-matching.png",
-    tab: "Career",
-    panelHeading: "Career",
-    // Career loads nothing until the check is pressed (#81), so pressing it is
-    // ordinary use of the real UI and what puts the listings in the frame.
-    activate: "Check for new offers",
-    control: "Open positions",
-    charts: false,
-  },
+  // `2026-09-07-career-matching.png` is not captured again: it shows Career as
+  // it shipped in September. Career became Dev jobs on 13 December 2026, and a
+  // new capture would put today's page under the old entry.
 ];
 
 test.describe("changelog captures", () => {
