@@ -11,7 +11,10 @@ for (const lang of ['cs','en'] as const) {
     const home=page.getByTestId('execution-home');
     // The plan tasks above are an unordered list; the two execution queues are the ordered ones.
     await expect(home.locator('ol').first().getByRole('listitem')).toHaveCount(5);
-    await expect(home.locator('ol').nth(1).getByRole('listitem')).toHaveCount(1);
+    // Up to five unapplied saved offers in the Dev jobs order: the preview has five, the best chance first.
+    const offers=home.locator('ol').nth(1).getByRole('listitem');
+    await expect(offers).toHaveCount(5);
+    await expect(offers.first()).toContainText('Senior Frontend Engineer');
     await expect(page.getByRole('heading',{level:1})).toHaveCount(1);
     for(const width of [360,430,768,1024,1440,1728]){
       await page.setViewportSize({width,height:900});
