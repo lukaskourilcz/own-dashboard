@@ -137,6 +137,40 @@ describe("Czech typesetting of a whole story", () => {
     // Nothing is added at the break: put together again, the address is as typed.
     expect(text.replace(/(?<=[/._-]) /g, "")).toContain("https://example.com/velmi/dlouha/adresa/ktera/se/nevejde/na/jeden/radek/slidu");
   });
+
+  it("leaves an address with a hyphen whole and adds no hyphen to it", () => {
+    // A web or e-mail address is no compound: a hyphen repeated on the next line would be read as part of it.
+    const samples = [
+      ["Fotky z celé cesty jsou na www.nase-hory.example/fotky/letni-prechod a přidáme další.", "www.nase-hory.example/fotky/letni-prechod"],
+      ["Napsat nám můžete kdykoli na adresu redakce@prechod-hrebene.example a odpovíme.", "redakce@prechod-hrebene.example"],
+    ];
+    const added: string[] = [];
+    const cut: string[] = [];
+    let flushLeft = 0;
+    for (const [sentence, address] of samples) {
+      for (const opening of OPENINGS) {
+        for (const size of [22, 24, 26, ...SIZES]) {
+          const fits = metricsMeasureFor(bodyFont(size, "figtree"))(address) <= TEXT_WIDTH;
+          for (const align of ["justify", "left"] as Align[]) {
+            const set = setBody(opening + sentence, size, metricsMeasureFor, { ...DEFAULT_TEXT_STYLE, align });
+            const words = set.paragraphs[0].flatMap((line) => line.words.map((word) => word.text));
+            if (words.some((word) => word.startsWith("-"))) added.push(`${address} @${size} ${align}`);
+            // An address that fits the line is one piece; a wider one breaks at its own signs and is not reported.
+            if (fits !== words.includes(address) || set.tooWide.length) cut.push(`${address} @${size} ${align}`);
+            if (align === "justify") flushLeft += set.paragraphs[0].slice(0, -1).filter((line) => !line.justified).length;
+          }
+        }
+      }
+    }
+    expect(added).toEqual([]);
+    expect(cut).toEqual([]);
+    // The price of a whole address: more lines next to it are too loose to justify and are set flush left.
+    // 87 lines in these 120 justified settings, 44 while the address still broke after its hyphen.
+    expect(flushLeft).toBeLessThanOrEqual(87);
+    // A compound of plain words still breaks after its hyphen and repeats it on the next line.
+    const compound = setBody("Byla to opravdu nezapomenutelně-dlouhá-a-klikatá-horská-cesta, po které jsme šli.", 36, metricsMeasureFor, DEFAULT_TEXT_STYLE);
+    expect(compound.paragraphs[0].some((line) => line.words[0].text.startsWith("-"))).toBe(true);
+  });
 });
 
 /** The room a cover title has: the slide less its side padding and the reach of the title shadow. */

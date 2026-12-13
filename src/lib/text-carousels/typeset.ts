@@ -166,7 +166,8 @@ function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: 
     const penalty = bond === "strong" ? STRONG_BOND_COST : bond === "weak" ? WEAK_BOND_COST : 0;
     const text = runText(word);
     const whole = measureRuns(word);
-    const compound = hyphenParts(text);
+    // A web or e-mail address is no compound: nothing may be added to it, so it stays whole while it fits the line.
+    const compound = /@|[\p{L}\d]\.\p{L}/u.test(text) ? [text] : hyphenParts(text);
     if (whole <= width && (compound.length === 1 || whole <= width * BREAKABLE_COMPOUND)) {
       out.push({ runs: word, text, width: whole, glue, penalty, repeat: false });
       return;
