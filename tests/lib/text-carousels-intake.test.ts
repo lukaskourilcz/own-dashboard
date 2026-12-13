@@ -700,6 +700,10 @@ describe("reading what a line is", () => {
       "**To je všechno.**",
       "**Petr**",
     ]);
+    // A "#" on the last word of a heading is text. Hashes that close a heading stand behind a space and go.
+    expect(normalizeStoryText("# Kurz C#\n\nText pod nadpisem.")).toEqual(["**Kurz C#**", "Text pod nadpisem."]);
+    expect(normalizeStoryText("## C# a F#\nText pod nadpisem.")).toEqual(["**C# a F#**", "Text pod nadpisem."]);
+    expect(normalizeStoryText("# Nadpis #\n\nText.\n\n## Druhý nadpis ##\nText.")).toEqual(["**Nadpis**", "Text.", SLIDE_BREAK, "**Druhý nadpis**", "Text."]);
     // Two headings in a row share a slide, and bold inside a heading goes.
     expect(normalizeStoryText(MARKED.headingChain)).toEqual(["**Jak upéct chleba**", "**Co budete potřebovat**", "Mouku, vodu a sůl.", SLIDE_BREAK, "**Postup**", "Smíchat a péct."]);
   });
@@ -1025,6 +1029,7 @@ describe("the title above a paste", () => {
     expect(leadingTitle(shape("title-then-wrapped"))?.title).toBe("Noc na horské chatě");
     expect(leadingTitle(shape("wrapped-heading-inside"))?.title).toBe("Jak to začalo");
     expect(leadingTitle(MARKED.capitals)?.title).toBe("JAK TO ZAČALO");
+    expect(leadingTitle(`# Kurz C#\n\n${read("bakery-paragraph.txt")}`)?.title).toBe("Kurz C#");
     // An underlined first line is a heading too, with or without a blank line after its row.
     const body = "Vlak zastavil na malé stanici, kde na peróně stál jen výpravčí s lucernou a pes, který štěkal na každého cestujícího.";
     expect(leadingTitle(`Noční vlak\n==========\n\n${body}`)).toEqual({ title: "Noční vlak", rest: body });

@@ -346,7 +346,8 @@ const FENCE = /^(?:`{3,}[^`]*|~{3,}[^~]*)$/u;
 const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}(?:\s*([:.)–—-])(\s*)(.*)|\s*)$/iu;
 /** A page counter alone on its line: "3/7". */
 const PAGE_COUNT = /^(\d{1,2})\s?\/\s?(\d{1,2})$/u;
-const HEADING = /^#{1,6}\s+(.+?)\s*#*$/u;
+/** A Markdown heading. Hashes that close it stand behind a space; a "#" on the last word ("C#") is text. */
+const HEADING = /^#{1,6}\s+(.+?)(?:\s+#+)?\s*$/u;
 const BOLD_LINE = /^\*\*([^*]+)\*\*:?$/u;
 /** A hyphen, a star, a plus or a bullet before a list item. An en or em dash is left out: it opens direct speech. */
 const BULLET = /^([-*+•·\u25aa\u25e6\u2023])\s+(?:\[[ xX]\]\s+)?(.+)$/u;

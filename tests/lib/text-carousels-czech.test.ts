@@ -251,6 +251,10 @@ describe("reading pasted lines", () => {
     expect(classifyLine("Snímek č. 4 –")).toEqual({ kind: "break", text: "" });
     expect(classifyLine("## Druhá část")).toEqual({ kind: "heading", text: "Druhá část" });
     expect(classifyLine("# **Tučný nadpis**")).toEqual({ kind: "heading", text: "Tučný nadpis" });
+    // Closing hashes go; a hash on the last word stays.
+    expect(classifyLine("## Druhá část ##")).toEqual({ kind: "heading", text: "Druhá část" });
+    expect(classifyLine("# Kurz C#")).toEqual({ kind: "heading", text: "Kurz C#" });
+    expect(classifyLine("#hashtag na začátku")).toEqual({ kind: "text", text: "#hashtag na začátku" });
     // Every bullet is written the same way and every list number with a full stop.
     expect(classifyLine("- první bod")).toEqual({ kind: "item", text: "• první bod" });
     expect(classifyLine("* druhý bod")).toEqual({ kind: "item", text: "• druhý bod" });
