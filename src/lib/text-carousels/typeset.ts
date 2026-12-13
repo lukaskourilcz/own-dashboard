@@ -38,7 +38,7 @@ export type TypesetOptions = {
   measureStyle?: StyleMeasure;
 };
 
-const NBSP = " ";
+const NBSP = "\u00a0";
 /** Spaces may shrink to this share of their width before a line counts as too full (the lower limit Czech typesetting names for a word space). */
 const MIN_SPACE = 0.75;
 /** A line that cannot be justified (one word) is worse than any amount of stretch. */
@@ -103,10 +103,10 @@ function runWords(runs: Run[]): Run[][] {
 
 /**
  * Splits a compound after its inner hyphens ("moc-důležitá" → "moc-", "důležitá"). At least two letters stay on
- * each side, so "e-mail" is never split, and "-li" is not left to start a line.
+ * each side, so "e-mail" is never split, and "-li" is not left to start a line, nor "-LI" on a slide set in capitals.
  */
 export function hyphenParts(word: string): string[] {
-  const parts = word.split(/(?<=\p{L}{2}-)(?=\p{L}{2})(?!li(?:\P{L}|$))/u);
+  const parts = word.split(/(?<=\p{L}{2}-)(?=\p{L}{2})(?!(?:li|LI)(?:\P{L}|$))/u);
   return parts.length > 1 ? parts : [word];
 }
 
@@ -118,12 +118,17 @@ function addressParts(word: string): string[] {
 
 /** Cuts a string into the longest pieces that fit the line, between any two characters. */
 function chunks(runs: Run[], measureRuns: (runs: Run[]) => number, width: number): Run[][] {
-  const length = runText(runs).length;
+  const text = runText(runs);
+  const length = text.length;
   const out: Run[][] = [];
   let from = 0;
   while (from < length) {
     let to = from + 1;
     while (to < length && measureRuns(sliceRuns(runs, from, to + 1)) <= width) to += 1;
+    // Never between the two halves of one character (an emoji): the cut moves in front of it, or behind it when
+    // the piece would hold nothing else.
+    const unit = text.charCodeAt(to - 1);
+    if (to < length && unit >= 0xd800 && unit <= 0xdbff) to += to - from > 1 ? -1 : 1;
     out.push(sliceRuns(runs, from, to));
     from = to;
   }
@@ -153,6 +158,11 @@ function runPieces(word: Run[], parts: string[]): Run[][] {
   });
 }
 
+/** A bare "s" that ends a paragraph cannot be the preposition: it is seconds and stays with the number before it. */
+function endsInSeconds(words: string[], index: number): boolean {
+  return index === words.length - 1 && words[index] === "s" && /^\d/u.test(words[index - 1] ?? "");
+}
+
 function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: number, uppercase: boolean): { tokens: Token[]; tooWide: string[] } {
   // Bonds are read from the words as typed: units and names are told by their capitals.
   const typed = runWords(parseInline(paragraph));
@@ -162,11 +172,12 @@ function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: 
   typed.forEach((source, index) => {
     const word = uppercase ? source.map((run) => ({ text: run.text.toLocaleUpperCase("cs"), style: run.style })) : source;
     const bond = index > 0 ? bondAfter(plain[index - 1], plain[index], { previous: plain[index - 2] }) : "free";
-    const glue = bond === "tie" ? "tie" : "space";
+    const glue = bond === "tie" || endsInSeconds(plain, index) ? "tie" : "space";
     const penalty = bond === "strong" ? STRONG_BOND_COST : bond === "weak" ? WEAK_BOND_COST : 0;
     const text = runText(word);
     const whole = measureRuns(word);
-    const compound = hyphenParts(text);
+    // A web or e-mail address is no compound: nothing may be added to it, so it stays whole while it fits the line.
+    const compound = /@|[\p{L}\d]\.\p{L}/u.test(text) ? [text] : hyphenParts(text);
     if (whole <= width && (compound.length === 1 || whole <= width * BREAKABLE_COMPOUND)) {
       out.push({ runs: word, text, width: whole, glue, penalty, repeat: false });
       return;
@@ -180,16 +191,19 @@ function tokens(paragraph: string, measureRuns: (runs: Run[]) => number, width: 
     };
     // A word cut between two characters is reported, so the owner can shorten or reword it.
     let cut = false;
+    // A piece that can start a line behind the repeated hyphen leaves room for it.
+    const lead = (runs: Run[]) => (first ? 0 : measureRuns([{ text: "-", style: runs[0]?.style ?? PLAIN_STYLE }]));
     for (const part of runPieces(word, compound)) {
-      if (measureRuns(part) <= width) {
+      if (measureRuns(part) <= width - lead(part)) {
         push(part, true);
         continue;
       }
       let inner = true;
       for (const piece of runPieces(part, addressParts(runText(part)))) {
-        const fits = measureRuns(piece) <= width;
+        const room = width - (inner ? lead(piece) : 0);
+        const fits = measureRuns(piece) <= room;
         if (!fits) cut = true;
-        for (const chunk of fits ? [piece] : chunks(piece, measureRuns, width)) {
+        for (const chunk of fits ? [piece] : chunks(piece, measureRuns, room)) {
           // Only the first piece of a compound part starts after a hyphen that the next line repeats.
           push(chunk, inner);
           inner = false;
@@ -325,11 +339,17 @@ export function typeset(paragraphs: string[], measure: Measure, width: number, o
  */
 export function tieWords(paragraph: string, measure?: Measure, width = Number.POSITIVE_INFINITY): string[] {
   const words = paragraph.split(" ").filter(Boolean);
+  const bonds = words.map((word, index) => {
+    if (index === 0) return "free";
+    return endsInSeconds(words, index) ? "tie" : bondAfter(words[index - 1], word, { previous: words[index - 2], display: measure !== undefined });
+  });
   const groups: string[] = [];
   words.forEach((word, index) => {
-    const bond = index > 0 ? bondAfter(words[index - 1], word, { previous: words[index - 2], display: measure !== undefined }) : "free";
-    const joined = `${groups[groups.length - 1]}${NBSP}${word}`;
-    if (bond === "tie" || (bond === "strong" && measure && measure(joined) <= width)) groups[groups.length - 1] = joined;
+    const last = groups.length - 1;
+    const joined = `${groups[last]}${NBSP}${word}`;
+    // The pair is held when the two fit the line. A unit tied behind them (za 100 Kč) may then make the group wider
+    // than the line: the title is set smaller for it, and the preposition is let go only when no size fits.
+    if (bonds[index] === "tie" || (bonds[index] === "strong" && measure && measure(joined) <= width)) groups[last] = joined;
     else groups.push(word);
   });
   return groups;
@@ -337,10 +357,15 @@ export function tieWords(paragraph: string, measure?: Measure, width = Number.PO
 
 /**
  * Greedy wrap without justification, for titles and pull quotes: the fewest lines, each at most `width`. Lines
- * break by sense: no preposition or conjunction is left at a line end when it fits with the next word.
+ * break by sense: no preposition or conjunction is left at a line end when it fits with the next word. With
+ * `sense` off only the ties hold.
  */
-export function wrapLines(text: string, measure: Measure, width: number): string[] {
-  const words = tieWords(text.replace(/\s+/g, " ").trim(), measure, width);
+export function wrapLines(text: string, measure: Measure, width: number, sense = true): string[] {
+  return wrapGroups(tieWords(text.replace(/\s+/g, " ").trim(), sense ? measure : undefined, width), measure, width);
+}
+
+/** The fewest lines of at most `width` that hold the groups in order. A group is never cut. */
+function wrapGroups(words: string[], measure: Measure, width: number): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of words) {
@@ -356,17 +381,19 @@ export function wrapLines(text: string, measure: Measure, width: number): string
 
 /**
  * Re-wraps lines so they are about equally long, keeping the same line count: titles and quotes look better as
- * "ONE TWO / THREE FOUR" than "ONE TWO THREE / FOUR".
+ * "ONE TWO / THREE FOUR" than "ONE TWO THREE / FOUR". With `sense` off only the ties hold, as in `wrapLines`.
  */
-export function balanceLines(text: string, measure: Measure, width: number): string[] {
-  const greedy = wrapLines(text, measure, width);
+export function balanceLines(text: string, measure: Measure, width: number, sense = true): string[] {
+  // The groups are made once, at the real width: a pair that fits the line stays whole at every narrower trial.
+  const groups = tieWords(text.replace(/\s+/g, " ").trim(), sense ? measure : undefined, width);
+  const greedy = wrapGroups(groups, measure, width);
   if (greedy.length < 2) return greedy;
   let low = 0;
   let high = width;
   let best = greedy;
   for (let step = 0; step < 12; step += 1) {
     const middle = (low + high) / 2;
-    const attempt = wrapLines(text, measure, middle);
+    const attempt = wrapGroups(groups, measure, middle);
     if (attempt.length <= greedy.length && attempt.every((line) => measure(line) <= middle || !line.includes(" "))) {
       best = attempt;
       high = middle;

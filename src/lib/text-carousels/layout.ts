@@ -157,17 +157,32 @@ export function markColorOf(deck: Deck, style: TextStyle): string {
 
 type FittedLines = { lines: string[]; size: number; fits: boolean };
 
-/** The largest size from `max` down to `min` at which the text needs at most `maxLines` lines of `width`. */
-function fitLines(text: string, font: Omit<FontSpec, "size">, max: number, min: number, step: number, maxLines: number, width: number, measureFor: MeasureFor): FittedLines {
-  let last: FittedLines = { lines: [], size: min, fits: false };
-  for (let size = max; size >= min; size -= step) {
-    const measure = measureFor({ ...font, size });
-    const lines = balanceLines(text, measure, width);
-    const fits = lines.length <= maxLines && lines.every((line) => measure(line) <= width);
-    last = { lines, size, fits };
-    if (fits) return last;
-  }
-  return last;
+/**
+ * The largest size from `max` down to `min` at which the text needs at most `maxLines` lines of `width`. `text` is
+ * the text as typed: the Czech bonds read its capitals (Kč, km, a name), so capitals are put on only for measuring
+ * and for the lines that come back.
+ *
+ * Lines break by sense (a preposition stays with its word). When that fits at no size, only the ties hold: one
+ * preposition at a line end is better than a line too many. Text that still does not fit comes back broken by sense.
+ */
+function fitLines(text: string, uppercase: boolean, font: Omit<FontSpec, "size">, max: number, min: number, step: number, maxLines: number, width: number, measureFor: MeasureFor): FittedLines {
+  const shown = (value: string) => (uppercase ? upper(value) : value);
+  const fit = (sense: boolean): FittedLines => {
+    let last: FittedLines = { lines: [], size: min, fits: false };
+    for (let size = max; size >= min; size -= step) {
+      const measure = measureFor({ ...font, size });
+      const lines = balanceLines(text, (value) => measure(shown(value)), width, sense).map(shown);
+      const fits = lines.length <= maxLines && lines.every((line) => measure(line) <= width);
+      last = { lines, size, fits };
+      if (fits) return last;
+    }
+    return last;
+  };
+  const bySense = fit(true);
+  // One line holds every word either way, so there is nothing to give up.
+  if (bySense.fits || maxLines === 1) return bySense;
+  const byTies = fit(false);
+  return byTies.fits ? byTies : bySense;
 }
 
 function textLines(lines: string[], top: number, size: number, lineHeight: number, font: FontSpec, x: number, align: TextAlign, color: string, shadow = false): DrawOp[] {
@@ -220,11 +235,13 @@ export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFo
   if (title) {
     // The shadow reaches three offsets to the right, so the title keeps that much room.
     const width = SLIDE_WIDTH - 2 * TITLE.padX - 0.09 * TITLE.max;
+    // The lines are fitted on the title as typed, which the Czech bonds read.
+    const typed = slide.title.trim();
     if (slide.titleSize) {
-      fittedTitle = fitLines(title, titleFont, slide.titleSize, slide.titleSize, 1, 3, width, measureFor);
+      fittedTitle = fitLines(typed, look.uppercase, titleFont, slide.titleSize, slide.titleSize, 1, 3, width, measureFor);
     } else {
-      const oneLine = fitLines(title, titleFont, TITLE.max, TITLE.oneLineMin, TITLE.step, 1, width, measureFor);
-      fittedTitle = oneLine.fits ? oneLine : fitLines(title, titleFont, TITLE.max, TITLE.min, TITLE.step, TITLE.maxLines, width, measureFor);
+      const oneLine = fitLines(typed, look.uppercase, titleFont, TITLE.max, TITLE.oneLineMin, TITLE.step, 1, width, measureFor);
+      fittedTitle = oneLine.fits ? oneLine : fitLines(typed, look.uppercase, titleFont, TITLE.max, TITLE.min, TITLE.step, TITLE.maxLines, width, measureFor);
     }
     if (!fittedTitle.fits) warnings.push({ kind: "overflow" });
     bandHeight = fittedTitle.lines.length * fittedTitle.size * TITLE.lineHeight + 2 * TITLE.padY;
@@ -279,8 +296,8 @@ export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFo
 }
 
 function fitQuote(slide: TextSlide, style: TextStyle, measureFor: MeasureFor): FittedLines | null {
-  const text = upper(plainText(slide.quote).trim());
-  return text ? fitLines(text, { family: style.bodyFont, weight: HEAVY_WEIGHTS[style.bodyFont] }, QUOTE.max, QUOTE.min, 2, QUOTE.maxLines, TEXT_WIDTH, measureFor) : null;
+  const text = plainText(slide.quote).trim();
+  return text ? fitLines(text, true, { family: style.bodyFont, weight: HEAVY_WEIGHTS[style.bodyFont] }, QUOTE.max, QUOTE.min, 2, QUOTE.maxLines, TEXT_WIDTH, measureFor) : null;
 }
 
 function roomFor(quote: FittedLines | null, hasBody: boolean, height: number): { quoteHeight: number; room: number } {

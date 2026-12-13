@@ -29,6 +29,14 @@ placeholder or generated screenshot.
 
 - **One dark on the cover** — The band under the title and the box under the subtitle now share one colour and one opacity and are drawn as one shape, so a cover no longer shows two different darks. The cover follows the carousel's band opacity (90 % in the default look; it was a fixed 72 %, so existing covers get darker). A Band opacity slider under the subtitle on the cover's Text tab sets it for the cover alone, with a button back to the carousel's value. The handle, the slide number and the swipe arrow take their slide's band colour and opacity too.
 
+### Fixes
+
+- Design studio: cover titles and pull quotes keep a number with its unit and a preposition with its word when they are set in capitals.
+- Design studio: ranges (5–10 km, 1 500–2 000 Kč), sums in millions (2 mil. Kč), prices per unit (299 Kč/měsíc) and seconds at the end of a paragraph stay on one line with their unit.
+- Design studio: a web or e-mail address with a hyphen is left whole, a line never starts with -li, never runs past the measure behind a repeated hyphen and never cuts an emoji in half.
+- Design studio reads pasted text more carefully: words a PDF divided at line ends are joined, a page from a document no longer gets paragraph breaks it never had, a mail with a greeting is still read as a mail, and verse, a chat or a list typed in lower case stays one paragraph per line.
+- Design studio: underlined headings, nested lists, quoted blocks, code written in ticks, ">90 %", emoticons, italics around emoji and hashtags, "C#" in a heading, links with brackets, file names with dimensions and quotation marks after a colon come out as written.
+
 ## 2026-12-10 — Links get a public page; growth plans get a section, daily tasks on Home and reminders from Muse; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts
 
 ### Shipped
