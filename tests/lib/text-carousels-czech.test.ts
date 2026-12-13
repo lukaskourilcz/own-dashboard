@@ -166,15 +166,50 @@ describe("reading pasted lines", () => {
     expect(classifyLine("Snímek č. 4 –")).toEqual({ kind: "break", text: "" });
     expect(classifyLine("## Druhá část")).toEqual({ kind: "heading", text: "Druhá část" });
     expect(classifyLine("# **Tučný nadpis**")).toEqual({ kind: "heading", text: "Tučný nadpis" });
-    expect(classifyLine("- první bod")).toEqual({ kind: "item", text: "– první bod" });
+    // Every bullet is written the same way and every list number with a full stop.
+    expect(classifyLine("- první bod")).toEqual({ kind: "item", text: "• první bod" });
     expect(classifyLine("* druhý bod")).toEqual({ kind: "item", text: "• druhý bod" });
-    expect(classifyLine("- [x] hotovo")).toEqual({ kind: "item", text: "– hotovo" });
-    expect(classifyLine("2) třetí bod")).toEqual({ kind: "item", text: "2) třetí bod" });
+    expect(classifyLine("• druhý bod")).toEqual({ kind: "item", text: "• druhý bod" });
+    expect(classifyLine("- [x] hotovo")).toEqual({ kind: "item", text: "• hotovo" });
+    expect(classifyLine("2) třetí bod")).toEqual({ kind: "item", text: "2. třetí bod" });
+    expect(classifyLine("2. třetí bod")).toEqual({ kind: "item", text: "2. třetí bod" });
     expect(classifyLine("> citovaný řádek")).toEqual({ kind: "text", text: "citovaný řádek" });
+    expect(classifyLine("> > - bod v citaci")).toEqual({ kind: "item", text: "• bod v citaci" });
     expect(classifyLine("```ts")).toEqual({ kind: "skip" });
     expect(classifyLine("Obyčejná věta.")).toEqual({ kind: "text", text: "Obyčejná věta." });
     // A slide of the story that only starts with the word is text.
     expect(classifyLine("Slide show začala v osm.")).toEqual({ kind: "text", text: "Slide show začala v osm." });
+  });
+
+  it("reads the rules a writer draws between parts", () => {
+    for (const rule of ["• • •", "· · ·", "•••", "—", "———", "3/7", "1 / 5"]) expect(classifyLine(rule), rule).toEqual({ kind: "break", text: "" });
+    // Three dots are a pause, a fraction over one is no page counter, and a dash with text opens speech.
+    for (const text of ["...", "…", "24/7", "–", "-", "•"]) expect(classifyLine(text), text).toEqual({ kind: "text", text });
+  });
+
+  it("keeps a sentence that only starts like a slide label, a list number or a bullet", () => {
+    const sentences = [
+      "Snímek 5 byl rozmazaný a šestý taky.",
+      "Slide 10 ukazuje graf prodejů.",
+      "13. 12. 2026 jsme odjeli na hory.",
+      "5. května jsme se vrátili.",
+      "1. 1. začíná nový rok.",
+      "– Ahoj, řekl Petr.",
+      "— Ahoj, řekl Petr.",
+      "- 5 °C bylo ráno na horách.",
+      "- 12,5° ukazoval teploměr.",
+    ];
+    for (const sentence of sentences) expect(classifyLine(sentence), sentence).toEqual({ kind: "text", text: sentence });
+    // A list number before a word that only starts like a month, and a weight after a hyphen, are list items.
+    expect(classifyLine("5. květnatá louka")).toEqual({ kind: "item", text: "5. květnatá louka" });
+    expect(classifyLine("- 500 g hladké mouky")).toEqual({ kind: "item", text: "• 500 g hladké mouky" });
+    expect(classifyLine("Snímek 5: Rozmazaný")).toEqual({ kind: "break", text: "Rozmazaný" });
+  });
+
+  it("turns the rows of a table into lines and drops the rule under its head", () => {
+    expect(classifyLine("| Surovina | Množství |")).toEqual({ kind: "item", text: "Surovina – Množství" });
+    expect(classifyLine("| mouka | 500 g | hladká |")).toEqual({ kind: "item", text: "mouka – 500 g – hladká" });
+    for (const rule of ["| --- | --- |", "|:--|--:|", "|---|"]) expect(classifyLine(rule), rule).toEqual({ kind: "skip" });
   });
 
   it("reads a bold line as a heading and thread numbers as parts", () => {

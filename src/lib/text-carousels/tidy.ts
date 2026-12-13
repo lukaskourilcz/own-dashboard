@@ -112,33 +112,52 @@ export type LineKind =
   /** A code fence or another line that carries no text. */
   | { kind: "skip" };
 
-const RULE = /^(?:-{3,}|\*{3,}|_{3,}|={3,}|~{3,}|—{2,}|–{2,}|(?:[-*_] ){2,}[-*_])$/u;
+/** A line that only parts two pieces of text: "---", "***", "* * *", "• • •", a lone em dash. */
+const RULE = /^(?:-{3,}|\*{3,}|_{3,}|={3,}|~{3,}|—+|–{2,}|[•·]{3,}|(?:[-*_•·] ){2,}[-*_•·])$/u;
 const FENCE = /^(?:```|~~~)/u;
-const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}\s*[:.)–—-]?\s*(.*)$/iu;
+/** "Slide 3: text", "Snímek č. 4 –", "SLIDE 2". A separator or the end of the line follows the number, so "Snímek 5 byl rozmazaný" is text. */
+const SLIDE_LABEL = /^(?:slide|slajd|snímek)\s*(?:č\.\s*)?#?\d{1,2}(?:\s*[:.)–—-]\s*(.*)|\s*)$/iu;
+/** A page counter alone on its line: "3/7". */
+const PAGE_COUNT = /^(\d{1,2})\s?\/\s?(\d{1,2})$/u;
 const HEADING = /^#{1,6}\s+(.+?)\s*#*$/u;
 const BOLD_LINE = /^\*\*([^*]+)\*\*:?$/u;
-const BULLET = /^([-–—*+•·\u25aa\u25e6\u2023])\s+(?:\[[ xX]\]\s+)?(.+)$/u;
-const NUMBERED = /^(\d{1,2})([.)])\s+(.+)$/u;
-const BLOCKQUOTE = /^>+\s?(.*)$/u;
+/** A hyphen, a star, a plus or a bullet before a list item. An en or em dash is left out: it opens direct speech. */
+const BULLET = /^([-*+•·\u25aa\u25e6\u2023])\s+(?:\[[ xX]\]\s+)?(.+)$/u;
+/** "- 5 °C bylo ráno" is a temperature and no list item. */
+const DEGREES = /^[-+]\s\d+(?:[.,]\d+)?\s?°/u;
+const MONTHS = "ledna|února|března|dubna|května|června|července|srpna|září|října|listopadu|prosince";
+/** "1. text", "2) text". A date is no list number: "13. 12. 2026 jsme odjeli", "5. května jsme se vrátili". */
+const NUMBERED = new RegExp(String.raw`^(\d{1,2})[.)]\s+(?!\d{1,2}\.(?:\s|$))(?!(?:${MONTHS})(?!\p{L}))(.+)$`, "u");
+const BLOCKQUOTE = /^(?:>\s?)+(.*)$/u;
+const TABLE_ROW = /^\|(.+)\|$/u;
+const TABLE_RULE = /^:?-+:?$/u;
 
 /**
  * What one pasted line is, before lines are joined into paragraphs. A Markdown heading or a rule starts a new
  * slide, "Slide 3:" labels from a carousel script are dropped and start a new slide too, and list items stay
- * paragraphs of their own. A dash before a list item becomes an en dash, the Czech list mark.
+ * paragraphs of their own. Every bullet is written "•" and every list number "1.", so that reading the result
+ * again changes nothing. A row of a table becomes its cells with en dashes between them.
  */
 export function classifyLine(raw: string): LineKind {
   const line = raw.replace(BLOCKQUOTE, "$1").trim();
   if (!line) return { kind: "text", text: "" };
   if (FENCE.test(line)) return { kind: "skip" };
-  if (RULE.test(line)) return { kind: "break", text: "" };
+  const count = PAGE_COUNT.exec(line);
+  if (RULE.test(line) || (count && Number(count[1]) >= 1 && Number(count[1]) <= Number(count[2]))) return { kind: "break", text: "" };
   const label = SLIDE_LABEL.exec(line);
-  if (label) return { kind: "break", text: label[1].trim() };
+  if (label) return { kind: "break", text: (label[1] ?? "").trim() };
   const heading = HEADING.exec(line);
   if (heading) return { kind: "heading", text: heading[1].replace(/^\*\*(.+)\*\*$/u, "$1").trim() };
+  const row = TABLE_ROW.exec(line);
+  if (row) {
+    const cells = row[1].split("|").map((cell) => cell.trim()).filter(Boolean);
+    if (cells.every((cell) => TABLE_RULE.test(cell))) return { kind: "skip" };
+    return { kind: "item", text: cells.join(" – ") };
+  }
   const bullet = BULLET.exec(line);
-  if (bullet) return { kind: "item", text: `${/[-–—]/u.test(bullet[1]) ? "–" : "•"} ${bullet[2].trim()}` };
+  if (bullet && !DEGREES.test(line)) return { kind: "item", text: `• ${bullet[2].trim()}` };
   const numbered = NUMBERED.exec(line);
-  if (numbered) return { kind: "item", text: `${numbered[1]}${numbered[2]} ${numbered[3].trim()}` };
+  if (numbered) return { kind: "item", text: `${numbered[1]}. ${numbered[2].trim()}` };
   return { kind: "text", text: line };
 }
 
