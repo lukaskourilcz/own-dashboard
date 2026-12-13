@@ -729,6 +729,32 @@ describe("pasting into a slide", () => {
     expect(none).toEqual({ deck: crowded, added: 0, truncated: true, caret: { slideId: slide.id, offset: 10 } });
   });
 
+  it("leaves no line of dashes behind when a paste is cut off right at a forced break", () => {
+    let deck = make("Začátek příběhu o vlaku. Konec příběhu o lese.");
+    while (deck.slides.length < MAX_SLIDES - 1) deck = insertTextSlide(deck, deck.slides[deck.slides.length - 1].id, "Krátký text.").deck;
+    const [slide] = texts(deck);
+    const at = slide.body.indexOf(" Konec");
+    const stats = { pastes: 0, cut: 0, dashes: 0, caretRight: 0 };
+    // 20, 21 and 22 sentences before the break fill the one slide that can be added, so the paste ends at the break.
+    for (const before of [10, 20, 21, 22]) {
+      for (const breakLine of ["---", "# Druhá část"]) {
+        const result = paste(deck, slide.id, at, at, ` ${paragraph(1, before)}\n${breakLine}\n${paragraph(100, 40)}`);
+        const mine = texts(result.deck).slice(0, 1 + result.added).map((item) => item.body);
+        stats.pastes += 1;
+        if (result.truncated) stats.cut += 1;
+        // Before, the slide's own text followed three dashes on one line: "--- Konec příběhu o lese."
+        if (mine.join("\n").includes("---")) stats.dashes += 1;
+        if (aroundCaret(result.deck, slide.id, result.caret).after.startsWith(" Konec příběhu o lese.")) stats.caretRight += 1;
+        expect(result.deck.slides).toHaveLength(MAX_SLIDES);
+        expect(mine.join(" ").endsWith(" Konec příběhu o lese.")).toBe(true);
+        expect(mine.join(" ")).toContain(sentence(before < 21 ? before : 20));
+        expect(DeckSchema.safeParse(result.deck).success).toBe(true);
+      }
+    }
+    // Measured: all 8 pastes are cut off, none leaves dashes and the caret is right in each. Before, 6 left dashes.
+    expect(stats).toEqual({ pastes: 8, cut: 8, dashes: 0, caretRight: 8 });
+  }, 30_000);
+
   it("keeps a paragraph one paragraph when a paste into its middle flows on to new slides", () => {
     // Twelve sentences in one paragraph, on two slides at 44 px in a square.
     const deck = createDeck({ text: paragraph(1, 12), title: "Vlak", subtitle: "", size: 44, format: "1:1" }, metricsMeasureFor).deck;

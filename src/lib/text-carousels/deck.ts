@@ -583,6 +583,9 @@ function placeAfter(bodies: string[], count: number, closing = ""): { index: num
   return { index: 0, offset: 0 };
 }
 
+/** A break line at the very end of a text. */
+const TRAILING_BREAK = new RegExp(`(?:^|\\n)${SLIDE_BREAK}\\s*$`, "u");
+
 export type PasteResult = { deck: Deck; added: number; truncated: boolean; caret: { slideId: string; offset: number } };
 
 /**
@@ -620,7 +623,9 @@ export function pasteIntoSlide(deck: Deck, id: string, start: number, end: numbe
   const room = bodyRoom(slide, deck, measureFor);
   const total = cutBody(pasted, 0).sentences;
   const attempt = (count: number): { bodies: string[]; continues: boolean[]; caret: { index: number; offset: number }; first: string; last: string } | null => {
-    const insert = `${lead}${count === total ? pasted : cutBody(pasted, count).head}${trail}`;
+    // A paste cut off right at a break line ends without it: the break has no slide left to start, and the text
+    // after the caret would follow the dashes on their line.
+    const insert = `${lead}${count === total ? pasted : cutBody(pasted, count).head.replace(TRAILING_BREAK, "")}${trail}`;
     const joined = `${before}${insert}`;
     const firstBreak = joined.indexOf("\n", before.length);
     const lastBreak = joined.lastIndexOf("\n");
