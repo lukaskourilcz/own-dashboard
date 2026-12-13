@@ -33,16 +33,30 @@ const NEUTRAL_SPREAD = 32;
 /** How thick the border is that the backdrop is read from, in pixels. */
 const BORDER = 2;
 
-/** A pixel within this RGB distance of the backdrop is backdrop, whatever its neighbours. */
+/**
+ * Two fills take the backdrop. The core takes what is plainly paper: within CORE_NEAR of its colour, or the paper
+ * in shadow with at most CORE_COLOUR of colour of its own (more when the border's own colour varies more, so paper
+ * lit warmer on one side still goes). The fringe goes on from the core with the loose NEAR and SHADOW_COLOUR, but
+ * only a few pixels deep and in gentle steps: it takes the paper the book blurs or tints next to its edge, and
+ * stops at a near-white page block behind a soft edge, which the loose tolerances alone would take with it.
+ */
+const CORE_NEAR = 10;
+const CORE_COLOUR = 4;
+/** A pixel within this RGB distance of the backdrop looks like it. */
 const NEAR = 24;
 /** A shadow is the backdrop made darker: at least this share of its brightness, with almost no colour of its own. */
 const SHADOW_DARKEST = 0.45;
 const SHADOW_COLOUR = 14;
 /**
  * The fill steps to a neighbour only when no channel changes by more than this. A soft shadow changes slowly from
- * pixel to pixel; the edge of the book is a sudden step, so a near-white page block behind that edge stays.
+ * pixel to pixel; the edge of the book is a sudden step, so a near-white page block behind that edge stays. The
+ * fringe takes only gentler steps still.
  */
 const STEP = 14;
+const FRINGE_STEP = 10;
+/** How deep the fringe goes: this share of the picture's longer side, at least FRINGE_MIN pixels. */
+const FRINGE_SHARE = 1 / 160;
+const FRINGE_MIN = 3;
 /** Below this darkness against the backdrop a pixel is clear; twice as dark keeps its full shadow. */
 const CLEAR = 0.04;
 /** Too little was taken away to be worth it, or too little was left: the picture stays as it is. */
@@ -88,14 +102,36 @@ export function detectBackdrop(pixels: Pixels): Backdrop | null {
   return share >= BACKDROP_SHARE ? { color, share } : null;
 }
 
-/** Whether a pixel looks like the backdrop: close to its colour, or the same colour in shadow. */
-function backdropLike(p: Rgb, b: Rgb): boolean {
-  if (Math.hypot(p[0] - b[0], p[1] - b[1], p[2] - b[2]) <= NEAR) return true;
+/** How light a pixel is against the backdrop, and how far it lies from the backdrop's colour at that lightness. */
+function againstBackdrop(p: Rgb, b: Rgb): { share: number; off: number } {
   const own = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
-  if (own === 0) return false;
+  if (own === 0) return { share: 0, off: Infinity };
   const share = (p[0] * b[0] + p[1] * b[1] + p[2] * b[2]) / own;
-  if (share < SHADOW_DARKEST || share > 1.15) return false;
-  return Math.hypot(p[0] - share * b[0], p[1] - share * b[1], p[2] - share * b[2]) <= SHADOW_COLOUR;
+  return { share, off: Math.hypot(p[0] - share * b[0], p[1] - share * b[1], p[2] - share * b[2]) };
+}
+
+/** Whether a pixel looks like the backdrop: close to its colour, or the same colour in shadow. */
+function backdropLike(p: Rgb, b: Rgb, near: number, colour: number): boolean {
+  if (Math.hypot(p[0] - b[0], p[1] - b[1], p[2] - b[2]) <= near) return true;
+  const { share, off } = againstBackdrop(p, b);
+  return share >= SHADOW_DARKEST && share <= 1.15 && off <= colour;
+}
+
+/**
+ * The core's colour tolerance: CORE_COLOUR, or a quarter more than the colour the backdrop's border varies by
+ * (leaving out its 2 % most different pixels), up to SHADOW_COLOUR.
+ */
+function coreColour(pixels: Pixels, b: Rgb): number {
+  const offs: number[] = [];
+  for (const index of borderIndexes(pixels.width, pixels.height)) {
+    const p = at(pixels, index);
+    if (Math.hypot(p[0] - b[0], p[1] - b[1], p[2] - b[2]) > BORDER_NEAR) continue;
+    const { off } = againstBackdrop(p, b);
+    if (Number.isFinite(off)) offs.push(off);
+  }
+  if (!offs.length) return CORE_COLOUR;
+  offs.sort((x, y) => x - y);
+  return Math.min(SHADOW_COLOUR, Math.max(CORE_COLOUR, 1.25 * offs[Math.floor(0.98 * (offs.length - 1))]));
 }
 
 /**
@@ -116,7 +152,8 @@ function unmix(p: Rgb, b: Rgb): { alpha: number; color: Rgb } {
 
 /**
  * The picture with its backdrop taken away. From the border inwards every pixel that looks like the backdrop and
- * is reached in small steps is filled. Inside that fill the backdrop becomes see-through and a shadow on it a
+ * is reached in small steps is filled: the core first, then its fringe. Inside that fill the backdrop becomes
+ * see-through and a shadow on it a
  * see-through dark shadow; a pixel the fill never reached keeps its full colour, however light. The cut edge is
  * softened over about two pixels, and the result is cropped to what is left plus a margin, across which any
  * shadow fades out. Null when the fill took almost nothing or left almost nothing: the picture then stays as it is.
@@ -127,29 +164,41 @@ export function removeBackdrop(pixels: Pixels, backdrop: Backdrop): Cutout | nul
   if (width < 8 || height < 8 || data.length < count * 4) return null;
   const b = backdrop.color;
   const filled = new Uint8Array(count);
+  const depth = new Uint16Array(count);
   const queue = new Int32Array(count);
   let head = 0;
   let tail = 0;
+  const core = coreColour(pixels, b);
   for (const index of borderIndexes(width, height)) {
-    if (!filled[index] && backdropLike(at(pixels, index), b)) {
+    if (!filled[index] && backdropLike(at(pixels, index), b, CORE_NEAR, core)) {
       filled[index] = 1;
       queue[tail++] = index;
     }
   }
-  while (head < tail) {
-    const index = queue[head++];
-    const x = index % width;
-    const here = index * 4;
-    const neighbours = [x > 0 ? index - 1 : -1, x < width - 1 ? index + 1 : -1, index - width, index + width];
-    for (const next of neighbours) {
-      if (next < 0 || next >= count || filled[next]) continue;
-      const there = next * 4;
-      if (Math.abs(data[there] - data[here]) > STEP || Math.abs(data[there + 1] - data[here + 1]) > STEP || Math.abs(data[there + 2] - data[here + 2]) > STEP) continue;
-      if (!backdropLike(at(pixels, next), b)) continue;
-      filled[next] = 1;
-      queue[tail++] = next;
+  // Spreads the fill from the queue to the neighbours that look like the backdrop and change by at most `step` in
+  // any channel. With a `limit` it counts how deep it went and stops there.
+  const spread = (step: number, near: number, colour: number, limit?: number) => {
+    while (head < tail) {
+      const index = queue[head++];
+      if (limit !== undefined && depth[index] >= limit) continue;
+      const x = index % width;
+      const here = index * 4;
+      const neighbours = [x > 0 ? index - 1 : -1, x < width - 1 ? index + 1 : -1, index - width, index + width];
+      for (const next of neighbours) {
+        if (next < 0 || next >= count || filled[next]) continue;
+        const there = next * 4;
+        if (Math.abs(data[there] - data[here]) > step || Math.abs(data[there + 1] - data[here + 1]) > step || Math.abs(data[there + 2] - data[here + 2]) > step) continue;
+        if (!backdropLike(at(pixels, next), b, near, colour)) continue;
+        filled[next] = 1;
+        if (limit !== undefined) depth[next] = depth[index] + 1;
+        queue[tail++] = next;
+      }
     }
-  }
+  };
+  spread(STEP, CORE_NEAR, core);
+  // The fringe goes on from every pixel of the core.
+  head = 0;
+  spread(FRINGE_STEP, NEAR, SHADOW_COLOUR, Math.max(FRINGE_MIN, Math.round(Math.max(width, height) * FRINGE_SHARE)));
   if (tail < count * TAKEN_MIN) return null;
 
   const out = new Uint8ClampedArray(data.length);

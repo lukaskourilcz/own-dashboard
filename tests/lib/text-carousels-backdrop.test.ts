@@ -18,24 +18,69 @@ const noise = (x: number, y: number) => ((x * 7 + y * 13) % 5) - 2;
 /**
  * A product photo drawn by code: a brown book from x 100 to 299 and y 60 to 359 with a cream label inside it and
  * a near-white page strip along its right side (x 300 to 315), on white paper with a soft grey shadow that falls
- * to the right of the strip and below the book.
+ * to the right of the strip and below the book. `bleed` tints the paper within 6 px left of and below the book
+ * towards its brown, as light the cover throws back does. `tint` makes the paper warmer from left to right.
  */
 const BOOK = { left: 100, right: 315, top: 60, bottom: 359 };
-function productPhoto() {
+const BROWN: Rgba = [120, 80, 50, 255];
+function productPhoto({ strip = [238, 234, 226, 255] as Rgba, bleed = false, tint = [0, 0, 0] } = {}) {
   return picture(420, 440, (x, y) => {
     if (y >= BOOK.top && y <= BOOK.bottom) {
       if (x >= 100 && x <= 299) {
         if (x >= 140 && x <= 260 && y >= 100 && y <= 180) return [244, 238, 222, 255];
-        return [120, 80, 50, 255];
+        return BROWN;
       }
-      if (x >= 300 && x <= 315) return [238, 234, 226, 255];
+      if (x >= 300 && x <= 315) return strip;
     }
     // The shadow: darkest right next to the book, fading out over 40 px.
     const away = Math.max(x > BOOK.right ? x - BOOK.right : y > BOOK.bottom && x >= BOOK.left ? 0 : 99, y > BOOK.bottom ? y - BOOK.bottom : y >= BOOK.top ? 0 : 99);
     const dark = away < 40 && x >= BOOK.left + 10 && y >= BOOK.top + 10 ? 45 * (1 - away / 40) : 0;
     const paper = 250 + noise(x, y) - dark;
-    return [paper, paper, paper, 255];
+    const color = [0, 1, 2].map((channel) => paper - (tint[channel] * x) / 419);
+    const near = Math.max(x < BOOK.left && y >= BOOK.top && y <= BOOK.bottom + 6 ? BOOK.left - 1 - x : 99, y > BOOK.bottom && x >= BOOK.left - 6 && x <= 299 ? y - BOOK.bottom - 1 : 99);
+    const mix = bleed && near < 6 ? 0.12 * (1 - near / 6) : 0;
+    return [...color.map((value, channel) => value - mix * (value - BROWN[channel])), 255] as Rgba;
   });
+}
+
+/** A photo a little out of focus: every channel blurred with a Gaussian of 0.7 px. */
+function soften(image: Pixels & { data: Uint8ClampedArray }) {
+  const weights = [-2, -1, 0, 1, 2].map((offset) => Math.exp(-(offset * offset) / (2 * 0.7 * 0.7)));
+  const pass = (source: Uint8ClampedArray, dx: number, dy: number) => {
+    const out = new Uint8ClampedArray(source.length);
+    for (let y = 0; y < image.height; y += 1) {
+      for (let x = 0; x < image.width; x += 1) {
+        for (let channel = 0; channel < 4; channel += 1) {
+          let sum = 0;
+          let total = 0;
+          weights.forEach((weight, at) => {
+            const nx = Math.min(image.width - 1, Math.max(0, x + (at - 2) * dx));
+            const ny = Math.min(image.height - 1, Math.max(0, y + (at - 2) * dy));
+            sum += weight * source[(ny * image.width + nx) * 4 + channel];
+            total += weight;
+          });
+          out[(y * image.width + x) * 4 + channel] = Math.round(sum / total);
+        }
+      }
+    }
+    return out;
+  };
+  return { ...image, data: pass(pass(image.data, 1, 0), 0, 1) };
+}
+
+/** Every pixel of a cut with its place in the picture it was cut from. */
+function cutPixels(cut: NonNullable<ReturnType<typeof removeBackdrop>>) {
+  const all: Array<{ x: number; y: number; rgba: number[] }> = [];
+  for (let y = 0; y < cut.height; y += 1) {
+    for (let x = 0; x < cut.width; x += 1) all.push({ x: x + cut.crop.x, y: y + cut.crop.y, rgba: Array.from(cut.data.slice((y * cut.width + x) * 4, (y * cut.width + x) * 4 + 4)) });
+  }
+  return all;
+}
+
+/** The mean opacity of the page strip's inside, from 0 to 255. */
+function stripAlpha(cut: NonNullable<ReturnType<typeof removeBackdrop>>) {
+  const inside = cutPixels(cut).filter(({ x, y }) => x >= 302 && x <= 313 && y >= 80 && y <= 340);
+  return inside.reduce((sum, { rgba }) => sum + rgba[3], 0) / inside.length;
 }
 
 const pixel = (image: Pixels, x: number, y: number) => Array.from(image.data).slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 4);
@@ -124,5 +169,49 @@ describe("removeBackdrop", () => {
     const paper = picture(100, 100, (x, y) => [250 + noise(x, y), 250 + noise(x, y), 250 + noise(x, y), 255]);
 
     expect(removeBackdrop(paper, detectBackdrop(paper)!)).toBeNull();
+  });
+});
+
+describe("removeBackdrop on photos that are not tidy", () => {
+  const cutOf = (image: Pixels) => removeBackdrop(image, detectBackdrop(image)!)!;
+
+  it("keeps a page strip that is almost as white as the paper", () => {
+    const cut = cutOf(productPhoto({ strip: [244, 242, 236, 255] }));
+
+    expect(pixel(cut, 307 - cut.crop.x, 200 - cut.crop.y)).toEqual([244, 242, 236, 255]);
+    expect(stripAlpha(cut)).toBeGreaterThan(250);
+  });
+
+  it("keeps the page strip of a photo a little out of focus", () => {
+    for (const strip of [[238, 234, 226, 255], [244, 242, 236, 255]] as Rgba[]) {
+      const cut = cutOf(soften(productPhoto({ strip })));
+
+      expect(stripAlpha(cut)).toBeGreaterThan(250);
+      expect(pixel(cut, BOOK.left - 4 - cut.crop.x, 200 - cut.crop.y)[3]).toBe(0);
+    }
+  });
+
+  it("leaves no light rim where the book tints the paper beside it", () => {
+    const cut = cutOf(productPhoto({ bleed: true }));
+    // Left of the book and below its brown part nothing opaque is left, and nothing lighter than the brown.
+    const beside = cutPixels(cut).filter(({ x, y }) => (x < BOOK.left && y >= BOOK.top && y <= BOOK.bottom) || (y > BOOK.bottom && x >= BOOK.left && x < 300));
+
+    expect(beside.length).toBeGreaterThan(0);
+    for (const { rgba } of beside) {
+      if (rgba[3] === 0) continue;
+      expect(rgba[3]).toBeLessThan(128);
+      expect(Math.max(rgba[0], rgba[1], rgba[2])).toBeLessThan(200);
+    }
+  });
+
+  it("takes away paper that is lit warmer on one side", () => {
+    const cut = cutOf(productPhoto({ tint: [0, 10, 24] }));
+
+    // The page strip is as warm as the paper there, so it may go with it; the paper on both sides must go.
+    expect(cut.crop).toMatchObject({ x: 94, y: 54, height: 312 });
+    expect(cut.crop.width).toBeLessThanOrEqual(229);
+    for (const { x, y, rgba } of cutPixels(cut)) {
+      if (x < BOOK.left - 2 || y < BOOK.top - 2) expect(rgba[3]).toBe(0);
+    }
   });
 });
