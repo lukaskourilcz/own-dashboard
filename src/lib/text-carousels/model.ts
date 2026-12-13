@@ -412,9 +412,15 @@ export function instantPhotos(slide: Slide): Photo[] {
   return slide.kind === "cover" ? (slide.instants ?? []).map((instant) => instant.photo) : [];
 }
 
-/** The note as drawn: NFC, invisible characters removed, runs of white space as one space, trimmed. */
+/**
+ * Invisible characters a note drops: INVISIBLE_CHARACTERS without the zero-width joiner (U+200D), which holds an
+ * emoji sequence such as a family together.
+ */
+const NOTE_INVISIBLE = /[\u00AD\u200B\u200C\u200E\u200F\u2060\uFEFF]/gu;
+
+/** The note as drawn: NFC, invisible characters removed but the emoji joiner kept, runs of white space as one space, trimmed. */
 export function instantNote(text: string): string {
-  return text.normalize("NFC").replace(INVISIBLE_CHARACTERS, "").replace(/\s+/gu, " ").trim();
+  return text.normalize("NFC").replace(NOTE_INVISIBLE, "").replace(/\s+/gu, " ").trim();
 }
 
 /**

@@ -204,6 +204,12 @@ describe("instantPhotos, instantNote and slideText", () => {
     expect(instantNote(" \u200B ")).toBe("");
   });
 
+  it("keeps the joiner of an emoji sequence, so a family stays one picture", () => {
+    const family = String.fromCodePoint(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467);
+    expect(instantNote(`${family} doma`)).toBe(`${family} doma`);
+    expect(instantNote(`\u200C${family}\u200E`)).toBe(family);
+  });
+
   it("ends a cover's text with its notes, empty ones left out", () => {
     const deck = withCover(base(), { instants: [instant(1, upload(1), { note: "Nástupiště 3" }), instant(2, upload(2), { note: " \u200B" }), instant(3, upload(3), { note: "Cesta  domů!" })] });
     expect(slideText(deck.slides[0])).toBe("Noční vlak. Příběh ze zasněžené stanice. Nástupiště 3. Cesta domů!");
