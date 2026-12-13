@@ -7,9 +7,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { fileStem, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
+import { fileStem, photoKey, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
 import { layoutSlide, type SlidePosition } from "@/lib/text-carousels/layout";
 import { CAPTION_MAX, SLIDE_WIDTH, slideHeight, slidePhoto, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
+import { slideNumbers, slidesMissingPhoto } from "@/lib/text-carousels/photo-edits";
 import { zipStore } from "@/lib/text-carousels/zip";
 import { Choice } from "./style-controls";
 import { warningText } from "./slide-issues";
@@ -45,26 +46,32 @@ function savedType(): ExportType {
 }
 
 type Issue = { level: "error" | "info"; text: string; slideId?: string };
+type Action = "download" | "share" | "copy";
+/** Why no picture came out; `again` is the action "Try again" repeats. */
+type Failure = { text: string; again: Action | null };
 
 /**
- * What to fix before posting: slides that overflow or are empty, a slide left without a photo, caption limits.
- * A slide carries the number it has in the strip, the pager and Find (hidden slides counted), so "Slide 4" is
- * the fourth thumbnail.
+ * What to fix before posting: a photo that did not load, slides that overflow or are empty, a slide left without
+ * a photo, caption limits. A slide carries the number it has in the strip, the pager and Find (hidden slides
+ * counted), so "Slide 4" is the fourth thumbnail.
  */
-export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady">, t: Strings): Issue[] {
+export function checkDeck(deck: Deck, slides: Slide[], renderer: Pick<StudioRenderer, "measureFor" | "fontsReady" | "failedPhotos">, t: Strings): Issue[] {
   const issues: Issue[] = [];
   const positions = slidePositions(deck);
-  const numbers = new Map(deck.slides.map((slide, index) => [slide.id, index + 1]));
+  const numbers = slideNumbers(deck);
   const withPhoto = deck.slides.filter((slide) => !slide.hidden && slidePhoto(deck, slide)).length;
-  if (renderer.measureFor && renderer.fontsReady(deck)) {
-    for (const slide of slides) {
-      const number = numbers.get(slide.id) ?? 0;
-      const layout = layoutSlide(slide, deck, renderer.measureFor, positions.get(slide.id));
-      for (const warning of layout.warnings) {
-        issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
-      }
-      if (withPhoto > 0 && !slidePhoto(deck, slide)) issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto), slideId: slide.id });
+  // Text is measured only once its faces are in; a missing photo is known without them.
+  const measureFor = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
+  for (const slide of slides) {
+    const number = numbers.get(slide.id) ?? 0;
+    const photo = slidePhoto(deck, slide);
+    if (photo && renderer.failedPhotos.has(photoKey(photo))) issues.push({ level: "error", text: t.exporter.checkSlide(number, t.exporter.photoFailed), slideId: slide.id });
+    if (!measureFor) continue;
+    const layout = layoutSlide(slide, deck, measureFor, positions.get(slide.id));
+    for (const warning of layout.warnings) {
+      issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, warningText(warning, t.editor)), slideId: slide.id });
     }
+    if (withPhoto > 0 && !photo) issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto), slideId: slide.id });
   }
   if (deck.caption.length > CAPTION_MAX) issues.push({ level: "error", text: t.exporter.captionLong });
   else if (deck.caption.length > THREADS_CAPTION_MAX) issues.push({ level: "info", text: t.exporter.captionThreads });
@@ -94,7 +101,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   const [type, setType] = useState<ExportType>(savedType);
   const [withCaption, setWithCaption] = useState(true);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [error, setError] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [copied, setCopied] = useState(false);
   const cancelled = useRef(false);
 
@@ -122,16 +129,25 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
     }
   };
 
-  /** Draws the chosen slides at full size, one at a time, so the progress shows and Stop works between slides. */
-  const render = async (as: ExportType): Promise<Array<{ name: string; blob: Blob }> | null> => {
+  /**
+   * Draws the chosen slides at full size, one at a time, so the progress shows and Stop works between slides.
+   * Stops before drawing when a photo did not load: a slide never comes out with the dark ground in its place.
+   */
+  const render = async (as: ExportType, action: Action): Promise<Array<{ name: string; blob: Blob }> | null> => {
     const measureFor = renderer.measureFor;
     if (!measureFor || !chosen.length) return null;
     cancelled.current = false;
-    setError(false);
+    setFailure(null);
     setProgress({ done: 0, total: chosen.length });
     try {
       await renderer.ensureFonts(deck);
       await renderer.ensure(chosen.map((slide) => slidePhoto(deck, slide)));
+      const missing = slidesMissingPhoto(deck, chosen, renderer.photos);
+      if (missing.length) {
+        const numbers = slideNumbers(deck);
+        setFailure({ text: e.photosMissing(missing.map((slide) => numbers.get(slide.id) ?? 0)), again: action });
+        return null;
+      }
       const positions = slidePositions(deck);
       const files: Array<{ name: string; blob: Blob }> = [];
       for (const slide of chosen) {
@@ -145,7 +161,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
       }
       return files;
     } catch {
-      setError(true);
+      setFailure({ text: t.editor.exportFailed, again: null });
       return null;
     } finally {
       setProgress(null);
@@ -153,7 +169,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   };
 
   const download = async () => {
-    const files = await render(type);
+    const files = await render(type, "download");
     if (!files) return;
     if (!zipped) {
       downloadBlob(files[0].blob, files[0].name);
@@ -168,25 +184,26 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   };
 
   const share = async () => {
-    const files = await render(type);
+    const files = await render(type, "share");
     if (!files) return;
     try {
       await navigator.share({ files: files.map((file) => new File([file.blob], file.name, { type: type === "jpeg" ? "image/jpeg" : "image/png" })) });
-    } catch (failure) {
-      if (!(failure instanceof DOMException && failure.name === "AbortError")) setError(true);
+    } catch (reason) {
+      if (!(reason instanceof DOMException && reason.name === "AbortError")) setFailure({ text: t.editor.exportFailed, again: null });
     }
   };
 
   const copy = async () => {
-    const files = await render("png");
+    const files = await render("png", "copy");
     if (!files?.[0]) return;
     try {
       await navigator.clipboard.write([new ClipboardItem({ "image/png": files[0].blob })]);
       setCopied(true);
     } catch {
-      setError(true);
+      setFailure({ text: t.editor.exportFailed, again: null });
     }
   };
+  const run = (action: Action) => void (action === "download" ? download() : action === "share" ? share() : copy());
 
   const busy = progress !== null;
   const scopes: ExportScope[] = ["all", "selected", "current"];
@@ -249,7 +266,12 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
             <p className="text-xs tabular-nums text-foreground-muted" data-testid="carousel-export-summary">{e.summary(chosen.length, type === "jpeg" ? "JPG" : "PNG", `${SLIDE_WIDTH} × ${slideHeight(deck)}`, zipped)}</p>
           )}
           {progress && <p role="status" className="text-sm tabular-nums text-foreground-muted">{e.progress(Math.min(progress.total, progress.done + 1), progress.total)}</p>}
-          {error && <p role="alert" className="text-sm text-destructive">{t.editor.exportFailed}</p>}
+          {failure && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p role="alert" className="text-sm text-destructive">{failure.text}</p>
+              {failure.again && <Button variant="outline" size="sm" onClick={() => run(failure.again!)}>{e.tryAgain}</Button>}
+            </div>
+          )}
           {copied && <p role="status" className="text-sm text-success">{e.copied}</p>}
         </div>
         <DialogFooter className="flex-wrap gap-2">

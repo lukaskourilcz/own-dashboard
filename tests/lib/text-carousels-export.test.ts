@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { checkDeck } from "@/components/text-carousels/export-dialog";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { photoKey } from "@/lib/text-carousels/canvas";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DEFAULT_DECK_STYLE, type Deck, type Slide } from "@/lib/text-carousels/model";
+import { DEFAULT_DECK_STYLE, type Deck, type Photo, type Slide } from "@/lib/text-carousels/model";
+import { slideNumbers, slidesMissingPhoto } from "@/lib/text-carousels/photo-edits";
 
 const t = textCarousels.en;
 const BODY = "Vlak zastavil na malé stanici a na peróně stál jen výpravčí s lucernou.";
@@ -26,7 +28,10 @@ function deck(change: Partial<Deck> = {}): Deck {
   };
 }
 
-const ready = { measureFor: metricsMeasureFor, fontsReady: () => true };
+const UPLOAD: Photo = { kind: "upload", path: `${ID(7)}/${ID(8)}/${ID(9)}.jpg`, focus: { x: 0.5, y: 0.5 } };
+const PEXELS: Photo = { kind: "pexels", id: 1234, src: "https://images.pexels.com/photos/1234/pexels-photo-1234.jpeg", page: "https://www.pexels.com/photo/les-1234/", photographer: "", alt: "", focus: { x: 0.5, y: 0.5 } };
+
+const ready = { measureFor: metricsMeasureFor, fontsReady: () => true, failedPhotos: new Set<string>() };
 const visible = (value: Deck) => value.slides.filter((slide) => !slide.hidden);
 
 describe("checkDeck", () => {
@@ -35,5 +40,39 @@ describe("checkDeck", () => {
     const issues = checkDeck(value, visible(value), ready, t);
     // The empty slide is the fifth thumbnail and the fourth picture of the download.
     expect(issues).toEqual([{ level: "error", text: `Slide 5: ${t.editor.warnings.empty}`, slideId: ID(5) }]);
+  });
+
+  it("reports every chosen slide whose photo failed to load as an error", () => {
+    const value = deck({ photo: PEXELS });
+    value.slides[3] = { ...value.slides[3], photo: UPLOAD };
+    const chosen = value.slides.slice(0, 4).filter((slide) => !slide.hidden);
+    const failed = checkDeck(value, chosen, { ...ready, failedPhotos: new Set([photoKey(UPLOAD)]) }, t);
+    expect(failed).toEqual([{ level: "error", text: `Slide 4: ${t.exporter.photoFailed}`, slideId: ID(4) }]);
+    // The carousel's own photo is on the cover and on slide 2; the hidden slide 3 is not downloaded.
+    const shared = checkDeck(value, chosen, { ...ready, failedPhotos: new Set([photoKey(PEXELS)]) }, t);
+    expect(shared.map((issue) => issue.slideId)).toEqual([ID(1), ID(2)]);
+    expect(checkDeck(value, chosen, ready, t)).toEqual([]);
+  });
+
+  it("knows a failed photo before the fonts are in", () => {
+    const value = deck({ photo: PEXELS });
+    const issues = checkDeck(value, [value.slides[1]], { measureFor: null, fontsReady: () => false, failedPhotos: new Set([photoKey(PEXELS)]) }, t);
+    expect(issues).toEqual([{ level: "error", text: `Slide 2: ${t.exporter.photoFailed}`, slideId: ID(2) }]);
+  });
+});
+
+describe("slidesMissingPhoto", () => {
+  it("lists the slides that would be drawn without their photo", () => {
+    const value = deck({ photo: PEXELS });
+    value.slides[1] = { ...value.slides[1], photo: UPLOAD };
+    value.slides[3] = { ...value.slides[3], photo: null };
+    const ids = (photos: string[]) => slidesMissingPhoto(value, value.slides, new Set(photos)).map((slide) => slide.id);
+    expect(ids([])).toEqual([ID(1), ID(2), ID(3), ID(5)]);
+    expect(ids([photoKey(PEXELS)])).toEqual([ID(2)]);
+    expect(ids([photoKey(PEXELS), photoKey(UPLOAD)])).toEqual([]);
+  });
+
+  it("numbers slides by their place among all slides", () => {
+    expect([...slideNumbers(deck())]).toEqual([[ID(1), 1], [ID(2), 2], [ID(3), 3], [ID(4), 4], [ID(5), 5]]);
   });
 });
