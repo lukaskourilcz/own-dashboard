@@ -22,7 +22,7 @@ import {
 } from "./model";
 import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, wrapOpenMarks } from "./inline";
-import { normalizeStoryText, SLIDE_BREAK } from "./normalize";
+import { normalizeStoryText, SLIDE_BREAK, storyShape, type LineBreaks } from "./normalize";
 import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow } from "./paginate";
 import { leadingTitle } from "./tidy";
 
@@ -66,7 +66,31 @@ function settleContinues(before: Slide[], after: Slide[]): Slide[] {
   return after.map((slide, index) => (slide.kind === "text" && slide.continues && (index === 0 || previous.get(slide.id) !== after[index - 1].id) ? continuing(slide, false) : slide));
 }
 
-export type NewDeck = { text: string; title: string; subtitle: string; accent?: Accent; photo?: Photo | null; size?: number; format?: Format; style?: Partial<DeckStyle> };
+export type NewDeck = {
+  text: string;
+  title: string;
+  subtitle: string;
+  accent?: Accent;
+  photo?: Photo | null;
+  size?: number;
+  format?: Format;
+  style?: Partial<DeckStyle>;
+  /** How single line breaks of the paste are read: as wraps to join, as paragraph ends, or decided from the text. */
+  lineBreaks?: LineBreaks;
+};
+
+export type NewDeckResult = {
+  deck: Deck;
+  truncated: boolean;
+  detectedTitle: string | null;
+  /** The line under a detected title that went to the cover as its subtitle. */
+  detectedSubtitle: string | null;
+  /** Text that did not fit the slide limit, as paragraphs. */
+  rest: string[];
+  /** How many paragraphs the story was read as, and whether its line breaks were read as wraps and joined. */
+  paragraphs: number;
+  wrapped: boolean;
+};
 
 /**
  * A new carousel from a pasted story. With no title given, a short first line set apart from the text (or written
@@ -74,23 +98,34 @@ export type NewDeck = { text: string; title: string; subtitle: string; accent?: 
  * size when the story needed smaller text to fit the slide limit. A story too long even for the smallest text
  * fills the slides further before any of it is cut off; what is cut off comes back in `rest`, as paragraphs.
  */
-export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck; truncated: boolean; detectedTitle: string | null; rest: string[] } {
+export function createDeck(input: NewDeck, measureFor: MeasureFor): NewDeckResult {
   const size = input.size ?? BODY_SIZE_DEFAULT;
   const format = input.format ?? "4:5";
   const style: DeckStyle = { ...DEFAULT_DECK_STYLE, ...input.style };
   const typed = input.title.trim();
+  const typedSubtitle = input.subtitle.trim();
   const lead = typed ? null : leadingTitle(input.text);
+  // A second short line under the title goes to the cover; with a subtitle typed by hand it stays in the story.
+  const detectedSubtitle = lead?.subtitle && !typedSubtitle ? lead.subtitle : null;
+  const story = !lead ? input.text : lead.subtitle && typedSubtitle ? `${lead.subtitle}\n\n${lead.rest}` : lead.rest;
+  const shape = storyShape(story, { lineBreaks: input.lineBreaks });
   const height = slideHeight({ format });
-  const { bodies, size: used, truncated, continues, rest } = paginateStory(normalizeStoryText(lead ? lead.rest : input.text), { size, measureFor, height: splitHeight(height), maxHeight: contentMax(height), style });
-  const slides: Slide[] = [coverSlide(lead ? lead.title : typed, input.subtitle.trim()), ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))];
+  const { bodies, size: used, truncated, continues, rest } = paginateStory(shape.paragraphs, { size, measureFor, height: splitHeight(height), maxHeight: contentMax(height), style });
+  const slides: Slide[] = [coverSlide(lead ? lead.title : typed, typedSubtitle || detectedSubtitle || ""), ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index]))];
   const photo = input.photo ?? null;
   return {
     deck: { version: 1, format, photo, library: photo ? [photo] : [], accent: input.accent ?? "amber", style, bodySize: used, source: input.text.slice(0, 20_000), caption: "", slides },
     truncated,
     detectedTitle: lead ? lead.title : null,
+    detectedSubtitle,
     rest,
+    paragraphs: shape.paragraphs.filter((paragraph) => paragraph !== SLIDE_BREAK).length,
+    wrapped: shape.wrapped,
   };
 }
+
+/** A heading as a pasted story holds it: one line that is bold from its first character to its last. */
+const HEADING_LINE = /^\*\*(?:[^*]|\*(?!\*))+\*\*$/u;
 
 /**
  * Joins the text of every text slide and splits it again at the deck's size and style. A paragraph that runs over
@@ -99,7 +134,11 @@ export function createDeck(input: NewDeck, measureFor: MeasureFor): { deck: Deck
  */
 export function resplitDeck(deck: Deck, measureFor: MeasureFor): { deck: Deck; truncated: boolean; rest: string[] } {
   const textSlides = deck.slides.filter((slide): slide is TextSlide => slide.kind === "text");
-  const story = textSlides.reduce((joined, slide) => joinBodies(joined, slide.body, slide.continues === true), "");
+  // A slide that opens with a heading (a line that is bold and nothing else) opens a slide after the new split too.
+  const story = textSlides.reduce((joined, slide) => {
+    const heading = joined !== "" && slide.continues !== true && HEADING_LINE.test(firstLine(slide.body).trim());
+    return joinBodies(heading ? `${joined}\n${SLIDE_BREAK}` : joined, slide.body, slide.continues === true);
+  }, "");
   const paragraphs = story.split("\n").map((line) => line.trim()).filter(Boolean);
   const covers = deck.slides.filter((slide) => slide.kind === "cover");
   const height = slideHeight(deck);
