@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SLIDE_BREAK, bodyParagraphs, joinWrapped, normalizeStoryText, storyShape } from "@/lib/text-carousels/normalize";
-import { cleanLines, plainSpaces } from "@/lib/text-carousels/tidy";
+import { hasFormatting, plainText } from "@/lib/text-carousels/inline";
+import { cleanLines, escapeStrayMarks, markdownInline, plainSpaces, tidyParagraph } from "@/lib/text-carousels/tidy";
 
 // Neutral synthetic Czech texts in the shapes a paste arrives in: typed, copied from a page, an e-mail, a chat,
 // a poem, a list, Markdown, an Instagram caption with spacer lines.
@@ -493,6 +494,146 @@ describe("reading a result a second time", () => {
       if (JSON.stringify(kept) !== JSON.stringify(first) || JSON.stringify(parted) !== JSON.stringify(first)) changed.push(name);
     }
     expect(Object.keys(samples).length).toBeGreaterThan(110);
+    expect(changed).toEqual([]);
+  });
+});
+
+/** A source of numbers that gives the same run every time. */
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** How often each mark is left for the editor to read, counted the way the editor reads them. */
+function openMarks(text: string): Record<string, number> {
+  const counts: Record<string, number> = { "**": 0, __: 0, "~~": 0, "==": 0, "*": 0 };
+  for (let index = 0; index < text.length; ) {
+    const token = Object.keys(counts).find((mark) => text.startsWith(mark, index));
+    if (text[index] === "\\" && "*_~=\\".includes(text[index + 1] ?? " ")) index += 2;
+    else if (token) {
+      counts[token] += 1;
+      index += token.length;
+    } else index += 1;
+  }
+  return counts;
+}
+
+describe("marks that format nothing", () => {
+  // What was pasted, and how it is written so that the editor draws every character of it.
+  const STRAY: Array<[string, string]> = [
+    ["Byl to z*traceně dlouhý den a s*kra těžký.", String.raw`Byl to z\*traceně dlouhý den a s\*kra těžký.`],
+    ["Spočítej 5 * 3 a potom 2 * 2 a výsledky sečti.", String.raw`Spočítej 5 \* 3 a potom 2 \* 2 a výsledky sečti.`],
+    ["Je to 5*3*2 a 2**3.", String.raw`Je to 5\*3\*2 a 2\*\*3.`],
+    ["Dobrou noc :* a zítra zase :* ahoj.", String.raw`Dobrou noc :\* a zítra zase :\* ahoj.`],
+    ["Když a == b a také c == d, je to v pořádku.", String.raw`Když a \=\= b a také c \=\= d, je to v pořádku.`],
+    ["Platí a === b.", String.raw`Platí a \=\=\= b.`],
+    ["Soubor __init__ a pak __main__ jsou důležité.", String.raw`Soubor \_\_init\_\_ a pak \_\_main\_\_ jsou důležité.`],
+    ["Soubor muj__soubor a podpis ______.", String.raw`Soubor muj\_\_soubor a podpis \_\_\_\_\_\_.`],
+    ["Hotel měl ***** a snídani v ceně.", String.raw`Hotel měl \*\*\*\*\* a snídani v ceně.`],
+    ["Cena je 100 Kč* a platí jen dnes. *Bez DPH.", String.raw`Cena je 100 Kč\* a platí jen dnes. \*Bez DPH.`],
+    ["Akce platí do neděle*. Sleva se nesčítá**. *Do vyprodání zásob. **Neplatí pro e-shop.", String.raw`Akce platí do neděle\*. Sleva se nesčítá\*\*. \*Do vyprodání zásob. \*\*Neplatí pro e-shop.`],
+    ["* Platí do vyprodání zásob.", String.raw`\* Platí do vyprodání zásob.`],
+    ["První část * * * druhá část.", String.raw`První část \* \* \* druhá část.`],
+    ["Karel Novák (* 1950) a Jan (*1960).", String.raw`Karel Novák (\* 1950) a Jan (\*1960).`],
+    ["Váha ~~ 5 kg a vlnovky ~~~.", String.raw`Váha \~\~ 5 kg a vlnovky \~\~\~.`],
+    ["Tři hvězdy ***tady a nic.", String.raw`Tři hvězdy \*\*\*tady a nic.`],
+  ];
+
+  it.each(STRAY)("draws every character of %s", (pasted, written) => {
+    expect(escapeStrayMarks(pasted)).toBe(written);
+    // The reader sees the paste as it was, and nothing in it is bold, italic, underlined, struck or marked.
+    expect(plainText(written)).toBe(pasted);
+    expect(hasFormatting(written)).toBe(false);
+  });
+
+  it.each([
+    "**Tučně** a *kurzíva*, __podtržení__, ~~škrt~~ a ==zvýraznění==.",
+    "„*Ahoj*,“ řekl a (*tiše*) dodal: *„Pojď.“* A pak **„hlasitě“**!",
+    "To je ne**uvěřitelné** a **ne**pochopitelné.",
+    "To je ***velmi důležité*** místo.",
+    "Proměnná snake_case, jiná_proměnná_tři a a_b.",
+    "Cena je ~~200~~ 150 Kč a váha ~5 kg, x = y.",
+    "Šli jsme s **tučným** slovem a *v* kurzívě.",
+  ])("leaves the marks of %s alone", (text) => {
+    expect(escapeStrayMarks(text)).toBe(text);
+  });
+
+  it("tells formatting from stray marks in one paragraph", () => {
+    expect(escapeStrayMarks("**Tučné** a 5 * 3 a *kurzíva* a sleva*.")).toBe(String.raw`**Tučné** a 5 \* 3 a *kurzíva* a sleva\*.`);
+    // Of two opening marks the one nearer to the closing mark is meant.
+    expect(escapeStrayMarks("*Bez DPH a *jen dnes* platí.")).toBe(String.raw`\*Bez DPH a *jen dnes* platí.`);
+    // Three stars are bold and italic together or nothing.
+    expect(escapeStrayMarks("***tohle** ne")).toBe(String.raw`\*\*\*tohle\*\* ne`);
+  });
+
+  it("keeps a backslash of the text in sight", () => {
+    const shrug = String.raw`No a co ¯\_(ツ)_/¯ nevadí.`;
+    expect(escapeStrayMarks(shrug)).toBe(String.raw`No a co ¯\\_(ツ)_/¯ nevadí.`);
+    expect(plainText(escapeStrayMarks(shrug))).toBe(shrug);
+    const path = String.raw`Soubor C:\Users\jan\poznamky.txt a síť \\server\sdilene.`;
+    expect(plainText(escapeStrayMarks(path))).toBe(String.raw`Soubor C:\Users\jan\poznamky.txt a síť \server\sdilene.`);
+    // What is already written with a backslash stays: a second reading must change nothing.
+    for (const written of [String.raw`5 \* 3`, String.raw`\_\_init\_\_`, String.raw`a \=\= b`, String.raw`¯\\_(ツ)_/¯`]) expect(escapeStrayMarks(written)).toBe(written);
+    // Not solved: "\*" is how the editor and Markdown write a plain star, so the backslash of this path is taken
+    // for that and is not drawn. The star itself stays a star.
+    expect(escapeStrayMarks(String.raw`C:\*.txt`)).toBe(String.raw`C:\*.txt`);
+    expect(plainText(String.raw`C:\*.txt`)).toBe("C:*.txt");
+  });
+
+  it("is applied to a paste and not to what the owner typed into a slide", () => {
+    expect(normalizeStoryText(shape("censored"))).toEqual([String.raw`Byl to z\*traceně dlouhý den a s\*kra těžký.`]);
+    expect(normalizeStoryText(shape("five-stars"))).toEqual([String.raw`Hotel měl \*\*\*\*\* a snídani v ceně.`]);
+    expect(normalizeStoryText(shape("tilde"))).toEqual(["Cena je ~~200~~ 150 Kč a váha ~5 kg."]);
+    expect(normalizeStoryText("# Cena* a 5 * 3\nText pod nadpisem.")).toEqual([String.raw`**Cena\* a 5 \* 3**`, "Text pod nadpisem."]);
+    expect(bodyParagraphs(shape("censored"))).toEqual([shape("censored")]);
+    for (const name of ["censored", "footnote-star", "multiply", "dunder", "double-equals", "kiss-emoticon", "five-stars", "two-footnotes"]) {
+      const [paragraph] = normalizeStoryText(shape(name));
+      expect(plainText(paragraph), name).toBe(shape(name));
+      expect(hasFormatting(paragraph), name).toBe(false);
+    }
+  });
+
+  it("holds on 20 000 random strings: stable, nothing lost, every mark left has a partner", () => {
+    const next = seeded(7);
+    const alphabet = ["*", "*", "*", "_", "_", "~", "=", "\\", " ", " ", " ", "a", "b", "č", "1", "2", ".", ",", "(", ")", "„", "“", ":"];
+    let escaped = 0;
+    for (let run = 0; run < 20000; run += 1) {
+      const text = Array.from({ length: 1 + Math.floor(next() * 24) }, () => alphabet[Math.floor(next() * alphabet.length)]).join("");
+      const once = escapeStrayMarks(text);
+      if (once !== text) escaped += 1;
+      expect(escapeStrayMarks(once), text).toBe(once);
+      expect(Object.values(openMarks(once)).filter((count) => count % 2), text).toEqual([]);
+      // Without a backslash in the paste, the reader sees every character of it but the marks that pair up.
+      if (!text.includes("\\")) expect(plainText(once).replace(/[*_~=]/g, ""), text).toBe(text.replace(/[*_~=]/g, ""));
+    }
+    // Seven in ten of these strings hold a stray mark or a backslash to double.
+    expect(escaped).toBe(14084);
+  });
+});
+
+describe("reading random text a second time", () => {
+  // Pieces of everything the cleanup looks at, thrown together. The result is nonsense; it only has to stand.
+  const PIECES = ["Ahoj", "a", "v", "s.r.o.", "5km", "100Kč", "50%", "50 %", "-5 °C", "13.12.2026", "01.02.2007", "1920x1080", "3x", "Ph.D.", "18.30", "2.5.3", ",,dole''", "”", "„", "“", "'", '"', "(", ")", " ,", " .", "...", "…", " … ", "--", " - ", "—", "1990 - 2000", "slovo—slovo", "mohl…bych", "a.s.", "t.č.", "př.n.l.", "https://example.com/a.b", "jan@example.com", " :", "x :", "( a )", "„ a “", '5"', "5'", "’", "x", "X", "\n", "\n\n", "- ", "* ", "1. ", "# ", "> ", "**", "*", "__", "==", "~~", "\\", "z*t", "| a | b |", "---", "Slide 2:", "2/5", "1/ ", "2/ ", "KONEC", "NADPIS", ":", ";", "!", "?", ".", ","];
+  const CHARS = Array.from("***__~=\\   abč12.,()„“:\n\n-–—#>|/\"'ABx…;!?%°kmsro05  []`+•");
+
+  it.each(["auto", "join", "keep"] as const)("changes nothing on 6000 random pastes (%s)", (lineBreaks) => {
+    const next = seeded(11);
+    const pick = (list: string[]) => list[Math.floor(next() * list.length)];
+    const changed: string[] = [];
+    for (let run = 0; run < 6000; run += 1) {
+      const text = run % 2 ? Array.from({ length: 1 + Math.floor(next() * 40) }, () => pick(CHARS)).join("") : Array.from({ length: 1 + Math.floor(next() * 12) }, () => pick(PIECES)).join(run % 4 ? " " : "");
+      const first = normalizeStoryText(text, { lineBreaks });
+      const kept = normalizeStoryText(first.join("\n"), { lineBreaks: "keep" });
+      const parted = normalizeStoryText(first.join("\n\n"));
+      if (JSON.stringify(kept) !== JSON.stringify(first) || JSON.stringify(parted) !== JSON.stringify(first)) changed.push(text);
+      const tidy = tidyParagraph(text);
+      if (tidyParagraph(tidy) !== tidy || markdownInline(markdownInline(text)) !== markdownInline(text)) changed.push(text);
+    }
     expect(changed).toEqual([]);
   });
 });

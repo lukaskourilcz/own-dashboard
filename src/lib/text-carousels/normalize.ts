@@ -10,7 +10,7 @@
  * changes nothing.
  */
 
-import { boldLineHeading, classifyLine, cleanLines, isThread, markdownInline, threadPart, tidyParagraph } from "./tidy";
+import { boldLineHeading, classifyLine, cleanLines, escapeStrayMarks, isThread, markdownInline, threadPart, tidyParagraph } from "./tidy";
 
 /** A line of three or more dashes forces a new slide when a story is split. */
 export const SLIDE_BREAK = "---";
@@ -216,9 +216,8 @@ function readLines(lines: string[]): Line[] {
 }
 
 /**
- * Settles what a line is from the lines around it. A line in bold or in capitals is a heading when text follows
- * it; the one in capitals must also stand between blank lines. A single line after a star is a footnote and no
- * list: a list has a second star next to it.
+ * Settles what a line is from the lines around it. A line in bold is a heading when text follows it. A single
+ * line after a star is a footnote and no list: a list has a second star next to it.
  */
 function settleLines(lines: Line[]): Line[] {
   // The nearest line with text after and before each line.
@@ -238,28 +237,57 @@ function settleLines(lines: Line[]): Line[] {
     if (line.kind === "item" && line.star && !starred(next) && !starred(before[index])) return { kind: "text", text: line.line, alone: false };
     if (line.kind !== "text" || line.alone || !next || next.kind === "break") return line;
     const bold = boldHeading(line.text);
-    if (bold !== null) return { kind: "heading", text: bold };
-    const above = lines[index - 1];
-    const setApart = (!above || above.kind === "blank" || above.kind === "break") && lines[index + 1]?.kind === "blank";
-    if (setApart && inCapitals(line.text) && next.kind === "text" && !inCapitals(next.text)) return { kind: "heading", text: line.text };
-    return line;
+    return bold === null ? line : { kind: "heading", text: bold };
   });
+}
+
+/**
+ * Finds the headings that only show once the paragraphs stand: a paragraph that is one short line in capitals
+ * (in a wrapped paste it stood between blank lines), or one that is bold from end to end. Text has to follow it,
+ * and after capitals that text is not in capitals too, or the whole paste is shouting. Read from the end, so
+ * that two headings in a row are both found.
+ */
+function settleParagraphs(parts: Array<Paragraph | null>): void {
+  for (let index = parts.length - 2; index >= 0; index -= 1) {
+    const part = parts[index];
+    const next = parts[index + 1];
+    if (!part || part.kind !== "text" || !next) continue;
+    const bold = boldHeading(part.text);
+    if (bold !== null) parts[index] = { kind: "heading", text: bold };
+    else if (inCapitals(part.text) && !(next.kind === "text" && inCapitals(next.text))) parts[index] = { kind: "heading", text: part.text };
+  }
 }
 
 type Paragraph = { kind: "text" | "item" | "heading"; text: string };
 
-/** One paragraph, cleaned up: Markdown the slides cannot show goes, Czech typography comes. */
+/**
+ * One paragraph, cleaned up: Markdown the slides cannot show goes, Czech typography comes, and a star or another
+ * mark that formats nothing gets a backslash, so that the editor draws it instead of reading it.
+ */
 function cleanParagraph(text: string): string {
-  return tidyParagraph(markdownInline(text));
+  return escapeStrayMarks(tidyParagraph(markdownInline(text)));
 }
 
 /**
  * The paragraphs of a paste and what was detected about it, for the dialog that offers the owner the other two
  * readings of the line breaks. `paragraphs` holds `SLIDE_BREAK` where the text asks for a new slide. A heading is
  * a paragraph of its own, written in bold, with a slide break before it unless the text starts with it.
+ *
+ * "Split the text again" reads the paragraphs of the slides a second time, one per line. That must change
+ * nothing, so the result is read again here until it stands. It almost always stands at once; it does not when
+ * joined lines start like something else, as a lone "#" joined to the line after it starts like a heading.
  */
 export function storyShape(raw: string, options: StoryOptions = {}): StoryShape {
-  const mode = options.lineBreaks ?? "auto";
+  const shape = readStory(raw, options.lineBreaks ?? "auto");
+  for (let pass = 0; pass < 4; pass += 1) {
+    const again = readStory(shape.paragraphs.join("\n"), "keep").paragraphs;
+    if (again.length === shape.paragraphs.length && again.every((paragraph, index) => paragraph === shape.paragraphs[index])) break;
+    shape.paragraphs = again;
+  }
+  return shape;
+}
+
+function readStory(raw: string, mode: LineBreaks): StoryShape {
   const lines = settleLines(readLines(cleanLines(raw)));
   // Only running text shows a wrap column. A list item is a line its writer ended.
   const running = lines.map((line) => (line.kind === "text" && !line.alone ? line.text : null));
@@ -306,17 +334,18 @@ export function storyShape(raw: string, options: StoryOptions = {}): StoryShape 
     blank = false;
   });
   flush();
+  // Clean every paragraph and drop those that hold nothing after it, such as a line with only a picture.
+  const cleaned = parts.map((part) => (part ? { kind: part.kind, text: cleanParagraph(part.text) } : null)).filter((part) => !part || part.text);
+  settleParagraphs(cleaned);
   const paragraphs: string[] = [];
   let afterHeading = false;
-  for (const part of parts) {
-    const last = paragraphs[paragraphs.length - 1];
-    const text = part ? cleanParagraph(part.text) : "";
-    if (!part || (part.kind === "heading" && text && !afterHeading)) {
-      if (paragraphs.length && last !== SLIDE_BREAK) paragraphs.push(SLIDE_BREAK);
+  for (const part of cleaned) {
+    if (!part || (part.kind === "heading" && !afterHeading)) {
+      if (paragraphs.length && paragraphs[paragraphs.length - 1] !== SLIDE_BREAK) paragraphs.push(SLIDE_BREAK);
     }
-    if (!part || !text) continue;
-    // Bold inside a bold heading would only end it early.
-    paragraphs.push(part.kind === "heading" ? `**${text.replaceAll("**", "")}**` : text);
+    if (!part) continue;
+    // Bold inside a bold heading would only end it early. A star behind a backslash is text and stays.
+    paragraphs.push(part.kind === "heading" ? `**${part.text.replace(/(\\[\s\S])|\*\*/gu, "$1")}**` : part.text);
     afterHeading = part.kind === "heading";
   }
   if (paragraphs[paragraphs.length - 1] === SLIDE_BREAK) paragraphs.pop();

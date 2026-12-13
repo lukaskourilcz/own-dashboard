@@ -45,14 +45,186 @@ export function cleanLines(raw: string): string[] {
 
 const URL_LIKE = /^(?:https?:\/\/|www\.)|@\S+\.\S/iu;
 
+/**
+ * Runs a cleanup until it changes nothing more. One rule can lay bare what another one looks for ("0x,o" gains a
+ * space after its comma and then ends in "0x"), and a text that was cleaned once must come back as it is.
+ */
+function settled(text: string, step: (text: string) => string): string {
+  let current = text;
+  for (let pass = 0; pass < 6; pass += 1) {
+    const next = step(current);
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
 /** Markdown the slides cannot show: links keep their text, images go, code ticks go, `_italic_` becomes `*italic*`. */
 export function markdownInline(text: string): string {
+  return settled(text, inlineOnce);
+}
+
+function inlineOnce(text: string): string {
   return text
     .replace(/!\[[^\]]*\]\([^)\s]*\)/gu, "")
     .replace(/\[([^\]]+)\]\((?:https?:\/\/|mailto:|\/|#)[^)\s]*\)/gu, "$1")
     .replace(/`+([^`]+)`+/gu, "$1")
-    .replace(/(?<![\p{L}\p{N}_\\])_(?=\S)([^_]+?)(?<=\S)_(?![\p{L}\p{N}_])/gu, "*$1*")
-    .replace(/\\$/u, "");
+    // An underscore behind a backslash is text: it neither opens nor closes the italics.
+    .replace(/(?<![\p{L}\p{N}_\\])_(?=\S)((?:[^_\\]|\\[\s\S])+?)(?<=\S)_(?![\p{L}\p{N}_])/gu, "*$1*")
+    .replace(/(?<!\\)\\$/u, "");
+}
+
+const MARK_CHARS = "*_~=";
+/** Python's names between double underscores. Read as underlining they would lose what makes them names. */
+const DUNDERS = new Set("all call class del dict doc enter eq exit file getitem hash init iter len main name new next repr setitem slots str version".split(" "));
+
+/** One side of a pair of marks: "**", "*", "__", "~~" or "==". */
+type Delimiter = { token: string; canOpen: boolean; canClose: boolean; inWord: boolean; at: number; stray: boolean };
+type Atom =
+  | { kind: "char"; char: string }
+  /** A backslash that the reader is to see. */
+  | { kind: "slash" }
+  /** A mark that already has its backslash. */
+  | { kind: "escaped"; char: string }
+  /** Mark characters in a row. One that is no mark at all (a single "_") has `plain` set. */
+  | { kind: "run"; char: string; size: number; plain: boolean; delimiters: Delimiter[] };
+
+/**
+ * Splits a paragraph into characters, backslashes and runs of mark characters. The editor reads a backslash before
+ * a mark or before another backslash as "show the next character as it is". "\*" is read the same way here. "\_",
+ * "\~" and "\=" hide a mark only next to a second one, because a single "_" is no mark: alone, as in a shrug
+ * emoticon, the backslash is a character of the text.
+ */
+function markAtoms(text: string): Atom[] {
+  const chars = Array.from(text);
+  const atoms: Atom[] = [];
+  for (let index = 0; index < chars.length; ) {
+    const char = chars[index];
+    if (char === "\\") {
+      let count = 1;
+      while (chars[index + count] === "\\") count += 1;
+      for (let pair = 0; pair < Math.floor(count / 2); pair += 1) atoms.push({ kind: "slash" });
+      index += count;
+      if (count % 2 === 0) continue;
+      const next = chars[index] ?? "";
+      const last = atoms[atoms.length - 1];
+      const twin = (count === 1 && last?.kind === "escaped" && last.char === next) || (chars[index + 1] === "\\" && chars[index + 2] === next);
+      if (next === "*" || (next !== "" && MARK_CHARS.includes(next) && twin)) {
+        atoms.push({ kind: "escaped", char: next });
+        index += 1;
+      } else atoms.push({ kind: "slash" });
+    } else if (MARK_CHARS.includes(char)) {
+      let size = 1;
+      while (chars[index + size] === char) size += 1;
+      atoms.push({ kind: "run", char, size, plain: char !== "*" && size === 1, delimiters: [] });
+      index += size;
+    } else {
+      atoms.push({ kind: "char", char });
+      index += 1;
+    }
+  }
+  return atoms;
+}
+
+function atomClass(atom: Atom | undefined): "space" | "word" | "other" {
+  if (!atom) return "space";
+  if (atom.kind !== "char") return "other";
+  if (/\s/u.test(atom.char)) return "space";
+  return /[\p{L}\p{N}\p{M}]/u.test(atom.char) ? "word" : "other";
+}
+
+const isDigit = (atom: Atom | undefined) => atom?.kind === "char" && /\p{Nd}/u.test(atom.char);
+const isSpace = (atom: Atom) => atom.kind === "char" && /\s/u.test(atom.char);
+
+/** Finds the partner of each mark of one kind, in the order of the text, and sets `stray` on those without one. */
+function pairMarks(atoms: Atom[], sides: Delimiter[]): void {
+  const paired = new Set<Delimiter>();
+  // A mark inside a word pairs only with its neighbour in the same word: "ne**uvěřitelné**".
+  for (let index = 0; index + 1 < sides.length; index += 1) {
+    const [left, right] = [sides[index], sides[index + 1]];
+    const sameWord = !atoms.slice(left.at + 1, right.at).some(isSpace);
+    if ((left.inWord || right.inWord) && sameWord && left.canOpen && right.canClose) {
+      paired.add(left).add(right);
+      index += 1;
+    }
+  }
+  // The other marks pair across words: each closing one with the nearest opening one before it.
+  let open: Delimiter | undefined;
+  for (const side of sides) {
+    if (paired.has(side)) continue;
+    if (side.inWord) side.stray = true;
+    else if (side.canClose && open) open = undefined;
+    else if (side.canOpen) {
+      if (open) open.stray = true;
+      open = side;
+    } else side.stray = true;
+  }
+  if (open) open.stray = true;
+}
+
+/**
+ * Puts a backslash before every mark of the editor (`*`, `**`, `__`, `~~`, `==`) that does not open or close a
+ * proper run, so that the editor draws it as the character it is: a star inside a word ("z*traceně"), between
+ * spaces or digits ("5 * 3"), three or more in a row, one without a partner (a footnote star, ":*"). A mark opens
+ * a run when text follows it directly and closes one when text stands directly before it, as in Markdown. A
+ * backslash of the text is kept by doubling it where the editor would otherwise read it as an escape. For pasted
+ * text only: what the owner typed in the editor already means what it says. Escaping twice changes nothing.
+ */
+export function escapeStrayMarks(paragraph: string): string {
+  if (!/[*_~=\\]/u.test(paragraph)) return paragraph;
+  const atoms = markAtoms(paragraph);
+  const delimiters: Delimiter[] = [];
+  atoms.forEach((atom, at) => {
+    if (atom.kind !== "run" || atom.plain) return;
+    const tokens = atom.char === "*" ? [["*"], ["**"], ["**", "*"]][atom.size - 1] : atom.size === 2 ? [atom.char.repeat(2)] : undefined;
+    // Four stars or three other marks in a row are no formatting.
+    if (!tokens) return;
+    const before = atomClass(atoms[at - 1]);
+    const after = atomClass(atoms[at + 1]);
+    // A star between two digits multiplies.
+    const sign = atom.char === "*" && isDigit(atoms[at - 1]) && isDigit(atoms[at + 1]);
+    const canOpen = !sign && after !== "space" && (after === "word" || before !== "word");
+    const canClose = !sign && before !== "space" && (before === "word" || after !== "word");
+    atom.delimiters = tokens.map((token) => ({ token, canOpen, canClose, inWord: before === "word" && after === "word", at, stray: false }));
+    delimiters.push(...atom.delimiters);
+  });
+  // Marks that are known to format nothing. "__init__" and its kin are names.
+  const dead = new Set<Delimiter>();
+  atoms.forEach((atom, at) => {
+    if (atom.kind !== "run" || atom.char !== "_" || atom.size !== 2 || atomClass(atoms[at - 1]) === "word") return;
+    let end = at + 1;
+    let name = "";
+    for (let next = atoms[end]; next?.kind === "char" && /[a-z]/u.test(next.char); next = atoms[end]) {
+      name += next.char;
+      end += 1;
+    }
+    const close = atoms[end];
+    if (!DUNDERS.has(name) || close?.kind !== "run" || close.char !== "_" || close.size !== 2) return;
+    for (const delimiter of [...atom.delimiters, ...close.delimiters]) dead.add(delimiter);
+  });
+  for (let settled = false; !settled; ) {
+    for (const delimiter of delimiters) delimiter.stray = dead.has(delimiter);
+    for (const token of ["**", "*", "__", "~~", "=="]) pairMarks(atoms, delimiters.filter((delimiter) => delimiter.token === token && !delimiter.stray));
+    settled = true;
+    // Three stars are bold and italic at once or nothing: with one of the two left over, all three are text.
+    for (const atom of atoms) {
+      if (atom.kind !== "run" || atom.delimiters.length !== 2 || atom.delimiters[0].stray === atom.delimiters[1].stray) continue;
+      for (const delimiter of atom.delimiters) dead.add(delimiter);
+      settled = false;
+    }
+  }
+  return atoms
+    .map((atom, at) => {
+      if (atom.kind === "char") return atom.char;
+      if (atom.kind === "escaped") return `\\${atom.char}`;
+      // One backslash is enough before a character that cannot be escaped.
+      if (atom.kind === "slash") return atoms[at + 1]?.kind === "char" ? "\\" : "\\\\";
+      if (atom.plain) return atom.char;
+      if (!atom.delimiters.length) return `\\${atom.char}`.repeat(atom.size);
+      const hidden = atom.delimiters.filter((delimiter) => delimiter.stray).map((delimiter) => `\\${atom.char}`.repeat(delimiter.token.length));
+      return [...hidden, ...atom.delimiters.filter((delimiter) => !delimiter.stray).map((delimiter) => delimiter.token)].join("");
+    })
+    .join("");
 }
 
 /** Straight and English quotation marks become Czech ones: „ opens, “ closes. */
@@ -93,9 +265,14 @@ function tidyWord(word: string): string {
 
 /** One paragraph of pasted text, cleaned up. Inline marks (`**bold**`, `==highlight==`) pass through untouched. */
 export function tidyParagraph(paragraph: string): string {
-  let text = plainSpaces(paragraph);
+  return settled(paragraph, tidyOnce);
+}
+
+function tidyOnce(paragraph: string): string {
+  let text = plainSpaces(paragraph).replace(/ {2,}/gu, " ").trim();
   text = text.replace(/(?:\.\s?){2,}\./gu, "…").replace(/…\.+/gu, "…");
-  text = text.replace(/(?<=\S) (?:-{1,2}|—) (?=\S)/gu, " – ").replace(/(?<=[\p{L}\p{N}])--(?=[\p{L}\p{N}])/gu, " – ");
+  // The space after the dash is only looked at, so that two dashes in a row ("a — - b") both change in one go.
+  text = text.replace(/(?<=\S) (?:-{1,2}|—)(?= \S)/gu, " –").replace(/(?<=[\p{L}\p{N}])--(?=[\p{L}\p{N}])/gu, " – ");
   text = czechQuotes(text);
   // No space before a comma, a semicolon or the mark that ends a sentence.
   text = text.replace(/(?<=[\p{L}\p{N}…“)\]%]) +(?=[,;](?:\s|$))/gu, "").replace(/(?<=[\p{L}\p{N}“)\]%]) +(?=[.!?]+(?:\s|$|[“)\]]))/gu, "");
