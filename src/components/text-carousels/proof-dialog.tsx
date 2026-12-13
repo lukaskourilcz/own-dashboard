@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,15 +31,23 @@ export function ProofDialog({ open, onOpenChange, deck, slideId, onStep, rendere
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
   const height = slideHeight(deck);
+  // Heard on the window: at the first and the last slide the focused arrow button goes disabled and focus falls to
+  // the page, where a handler on the dialog would no longer hear the keys.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.metaKey || event.ctrlKey) return;
+      if (event.key === "ArrowLeft") onStep(-1);
+      else if (event.key === "ArrowRight") onStep(1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onStep]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="w-auto max-w-[96vw] p-3"
         data-testid="carousel-proof-dialog"
-        onKeyDown={(event) => {
-          if (event.key === "ArrowLeft") onStep(-1);
-          else if (event.key === "ArrowRight") onStep(1);
-        }}
       >
         <DialogHeader className="mb-2">
           <DialogTitle className="text-sm">{t.proof.title(index + 1, deck.slides.length)}</DialogTitle>
