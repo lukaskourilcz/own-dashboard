@@ -40,7 +40,9 @@ function memoryStore(carousels: Carousel[] = []) {
       created.push({ title, deck });
       return { id: "0b9d6c1e-52a7-4c1f-9a3e-7d5f2b8c4e10", title, deck, updatedAt: "2026-12-13T10:00:00.000Z" };
     },
-    save: async () => undefined,
+    save: async () => "2026-12-13T10:00:01.000Z",
+    unsaved: () => null,
+    reload: async () => undefined,
     remove: async () => undefined,
     upload: async () => { throw new Error("no uploads in this test"); },
     download: async () => { throw new Error("no downloads in this test"); },

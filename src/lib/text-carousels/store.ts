@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
-import { parseDeck, UPLOAD_PATH, type Carousel, type Deck, type Photo } from "./model";
+import { CHANGED_ELSEWHERE, parseDeck, UPLOAD_PATH, type Carousel, type Deck, type Photo } from "./model";
 import type { PexelsSearch } from "./pexels";
 
 /**
@@ -27,16 +27,30 @@ export async function fetchCarousels(): Promise<{ carousels: Carousel[]; unreada
   return { carousels, unreadable };
 }
 
+/** A deck the read path would drop must never replace a readable row, so it is refused before it is sent. */
+function assertReadable(deck: Deck) {
+  if (!parseDeck(deck)) throw new Error("invalid-deck");
+}
+
 export async function createCarousel(title: string, deck: Deck): Promise<Carousel> {
+  assertReadable(deck);
   const { data, error } = await createClient().from("design_carousels").insert({ title, deck }).select("id,title,deck,updated_at").single();
   if (error) throw error;
   const row = data as Row;
   return { id: row.id, title: row.title, deck, updatedAt: row.updated_at };
 }
 
-export async function saveCarousel(id: string, title: string, deck: Deck): Promise<string> {
-  const { data, error } = await createClient().from("design_carousels").update({ title, deck }).eq("id", id).select("updated_at").single();
+/**
+ * Writes the carousel and returns its new `updated_at`. With `known` the row is written only while it still is
+ * that version: a carousel changed since then in another window or on another device is left alone and the save
+ * fails with `CHANGED_ELSEWHERE`. Without `known` the row is written whatever it holds.
+ */
+export async function saveCarousel(id: string, title: string, deck: Deck, known: string | null): Promise<string> {
+  assertReadable(deck);
+  const update = createClient().from("design_carousels").update({ title, deck }).eq("id", id);
+  const { data, error } = await (known ? update.eq("updated_at", known) : update).select("updated_at").maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error(CHANGED_ELSEWHERE);
   return String((data as { updated_at: string }).updated_at);
 }
 

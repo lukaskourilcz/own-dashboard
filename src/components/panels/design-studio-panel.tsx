@@ -78,6 +78,8 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
   const [pasted, setPasted] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
+  /** Counts the times the owner took the server's version of the open carousel; each one opens the editor anew. */
+  const [reloads, setReloads] = useState(0);
   const open = openId ? store.carousels.find((carousel) => carousel.id === openId) ?? null : null;
 
   const { ensure } = renderer;
@@ -127,7 +129,7 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
       </div>
       {open ? (
         <CarouselEditor
-          key={open.id}
+          key={`${open.id}:${reloads}`}
           carousel={open}
           store={store}
           renderer={renderer}
@@ -136,6 +138,7 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
             show(null);
             setNotice(null);
           }}
+          onReload={() => setReloads((count) => count + 1)}
         />
       ) : store.pending ? (
         <p role="status" className="text-sm text-foreground-muted">{t.loading}</p>
@@ -161,6 +164,7 @@ export function DesignStudioPanel({ isPreview = false }: { isPreview?: boolean }
                       <div className="min-w-0">
                         <button type="button" className="block max-w-full truncate text-left text-sm font-medium text-foreground underline-offset-4 hover:underline focus-ring" aria-label={t.open(name)} onClick={() => show(carousel.id)}>{name}</button>
                         <p className="mt-0.5 text-xs tabular-nums text-foreground-muted">{t.slides(carousel.deck.slides.length)} · {t.edited(format(new Date(carousel.updatedAt), "d. M. yyyy HH:mm", { locale }))}</p>
+                        {store.unsaved(carousel.id) && <p className="mt-0.5 text-xs text-warning">{t.unsavedEdits}</p>}
                         <p className="mt-1 line-clamp-2 text-xs text-foreground-muted">{slideText(carousel.deck.slides[1] ?? carousel.deck.slides[0])}</p>
                       </div>
                       <div>

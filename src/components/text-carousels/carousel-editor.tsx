@@ -62,6 +62,7 @@ import {
 import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
 import { applyLook, bandInScope, resetOwnLooks, styleInScope, type LookScope } from "@/lib/text-carousels/looks";
 import {
+  CHANGED_ELSEWHERE,
   ACCENTS,
   BAND_POSITIONS,
   BODY_SIZE_MAX,
@@ -107,7 +108,7 @@ import { useDeckHistory } from "./use-deck-history";
 import type { CarouselStore } from "./use-carousel-store";
 import type { StudioRenderer } from "./use-studio-renderer";
 
-type SaveState = "saved" | "dirty" | "saving" | "failed";
+type SaveState = "saved" | "dirty" | "saving" | "failed" | "conflict";
 type Tab = "text" | "look" | "photos" | "carousel" | "caption";
 const TABS: Tab[] = ["text", "look", "photos", "carousel", "caption"];
 const SAVE_DELAY_MS = 800;
@@ -229,11 +230,13 @@ function SizeStepper({ legend, value, auto, onAuto, onChange, t }: { legend: str
  * downloads; the tabs beside it edit its text, its look, the photos, the whole carousel and the post caption.
  * Every change can be undone, and changes are saved on their own after a short pause.
  */
-export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
+export function CarouselEditor({ carousel, store, renderer, onBack, onReload, notice }: {
   carousel: Carousel;
   store: CarouselStore;
   renderer: StudioRenderer;
   onBack: () => void;
+  /** Opens the carousel again from the list, after the owner chose the version the server holds. */
+  onReload: () => void;
   notice?: string | null;
 }) {
   const { lang } = useLang();
@@ -241,13 +244,16 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const e = t.editor;
   const confirm = useConfirmation();
   const fieldId = useId();
-  const [title, setTitle] = useState(carousel.title);
-  const history = useDeckHistory(carousel.deck);
+  // Edits of this carousel that an earlier editor did not get saved are picked up again, with the version they were made on.
+  const [draft] = useState(() => store.unsaved(carousel.id));
+  const start = draft ?? carousel;
+  const [title, setTitle] = useState(start.title);
+  const history = useDeckHistory(start.deck);
   const { deck, change, canUndo, canRedo } = history;
-  const [activeId, setActiveId] = useState(carousel.deck.slides[0]?.id ?? "");
+  const [activeId, setActiveId] = useState(start.deck.slides[0]?.id ?? "");
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [tab, setTab] = useState<Tab>("text");
-  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [saveState, setSaveState] = useState<SaveState>(draft ? "dirty" : "saved");
   const [said, setSaid] = useState<Said | null>(null);
   const [formatNotice, setFormatNotice] = useState(false);
   const [gridCrop, setGridCrop] = useState(false);
@@ -280,13 +286,22 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
 
   // Autosave: the latest values, one save at a time, and another pass when edits arrived during a save.
   const latest = useRef<Snapshot>({ title, deck });
-  /** What the last save that worked wrote; until then the carousel as it was opened. */
-  const stored = useRef<Snapshot>({ title: carousel.title, deck: carousel.deck });
+  /** What the last save that worked wrote; until then the carousel as it was opened. Null while edits picked up from an earlier editor wait for their first save. */
+  const stored = useRef<Snapshot | null>(draft ? null : { title: carousel.title, deck: carousel.deck });
+  const isStored = useCallback(() => stored.current !== null && sameSnapshot(latest.current, stored.current), []);
+  /** The server's version of the carousel these edits are made on; every save that works moves it on. */
+  const base = useRef(draft?.base ?? carousel.updatedAt);
+  /** The next save writes over a carousel changed elsewhere: the owner chose to keep his version. */
+  const force = useRef(false);
+  /** How the last save ended, for code that runs between renders. */
+  const outcome = useRef<SaveState>("saved");
+  /** The owner took the server's version: what this editor holds is not saved as it closes. */
+  const abandoned = useRef(false);
   const running = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Every upload this editor has seen: the ones in the carousel as it was opened and the ones added since. */
-  const uploads = useRef(new Set(uploadPaths(carousel.deck)));
+  const uploads = useRef(new Set([...uploadPaths(carousel.deck), ...uploadPaths(start.deck)]));
   const { save, discardUploads } = store;
 
   const flushRef = useRef<() => Promise<boolean>>(async () => true);
@@ -304,22 +319,28 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
       return running.current;
     }
     setSaveState("saving");
+    const settle = (state: SaveState) => {
+      outcome.current = state;
+      setSaveState(state);
+    };
     const run = (async () => {
       try {
         let saved: Snapshot;
         do {
           again.current = false;
           saved = latest.current;
-          await save(carousel.id, saved.title.trim().slice(0, 200), saved.deck);
+          const forced = force.current;
+          force.current = false;
+          base.current = await save(carousel.id, saved.title.trim().slice(0, 200), saved.deck, base.current, forced);
           stored.current = saved;
         } while (again.current && !sameSnapshot(latest.current, saved));
         // An edit made while the save was on its way is not saved yet: the status says so and the timer saves it.
         const done = sameSnapshot(latest.current, saved);
-        setSaveState(done ? "saved" : "dirty");
+        settle(done ? "saved" : "dirty");
         if (!done && !timer.current) arm();
         return done;
-      } catch {
-        setSaveState("failed");
+      } catch (error) {
+        settle(error instanceof Error && error.message === CHANGED_ELSEWHERE ? "conflict" : "failed");
         return false;
       } finally {
         running.current = null;
@@ -333,12 +354,18 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     // Unchanged values (the first render, or an effect run again by Strict Mode) are not an edit.
     if (title === latest.current.title && deck === latest.current.deck) return;
     latest.current = { title, deck };
+    // A carousel changed elsewhere is not saved again on its own: the owner says which version stays.
+    if (outcome.current === "conflict") return;
     setSaveState((state) => (state === "saving" ? state : "dirty"));
     arm();
   }, [title, deck, arm]);
+  // Edits picked up from an earlier editor are saved without waiting for a new one.
+  useEffect(() => {
+    if (draft) arm();
+  }, [draft, arm]);
 
   // Unsaved edits are saved when the editor closes or the page is hidden, and the page warns before it is left with them.
-  const pending = saveState === "dirty" || saveState === "saving" || saveState === "failed";
+  const pending = saveState !== "saved";
   const discardRef = useRef(discardUploads);
   useEffect(() => {
     flushRef.current = flush;
@@ -353,17 +380,18 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     const seen = uploads.current;
     return () => {
       mounted.current = false;
+      if (timer.current) clearTimeout(timer.current);
       // In development React takes a new component down for a moment and puts it back; that is not a close.
       queueMicrotask(() => {
-        if (mounted.current) return;
+        if (mounted.current || abandoned.current) return;
         void (async () => {
-          const saved = running.current || !sameSnapshot(latest.current, stored.current) ? await flushRef.current() : true;
+          const saved = running.current || !isStored() ? await flushRef.current() : true;
           const unused = saved ? unusedUploads(seen, latest.current.deck) : [];
           if (unused.length) void discardRef.current(unused);
         })();
       });
     };
-  }, []);
+  }, [isStored]);
   useEffect(() => {
     if (!pending) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -373,11 +401,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   useEffect(() => {
     // A hidden page may never come back (a tab closed on a phone), so edits are saved as it hides.
     const onHide = () => {
-      if (document.visibilityState === "hidden" && !sameSnapshot(latest.current, stored.current)) void flushRef.current();
+      if (document.visibilityState === "hidden" && !isStored()) void flushRef.current();
     };
     document.addEventListener("visibilitychange", onHide);
     return () => document.removeEventListener("visibilitychange", onHide);
-  }, []);
+  }, [isStored]);
 
   const { ensure, ensureFonts } = renderer;
   // Every slide's photo loads as a small copy for the thumbnails; the full photo loads for the open slide only.
@@ -728,7 +756,30 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     if (row && open) row.scrollLeft += scrollShift(row.getBoundingClientRect(), open.getBoundingClientRect());
   }, [tab, fieldId]);
 
-  const status = saveState === "saving" ? e.saving : saveState === "dirty" ? e.unsaved : saveState === "failed" ? e.saveFailed : e.saved;
+  const status = saveState === "saving" ? e.saving : saveState === "dirty" ? e.unsaved : saveState === "failed" ? e.saveFailed : saveState === "conflict" ? e.saveConflict : e.saved;
+
+  /** Back saves what is left first. When that does not work the owner is asked, because the edits then live in this page only. */
+  const leave = async () => {
+    let saved = running.current === null && isStored();
+    // An edit made while a save was on its way needs one more save.
+    for (let attempt = 0; !saved && attempt < 3; attempt += 1) {
+      saved = await flush();
+      if (!saved && (outcome.current === "failed" || outcome.current === "conflict")) break;
+    }
+    if (saved || (await confirm({ title: e.leaveUnsavedTitle, description: e.leaveUnsavedBody, confirmLabel: e.leaveUnsaved, cancelLabel: e.stay }))) onBack();
+  };
+  const keepMine = () => {
+    force.current = true;
+    void flush();
+  };
+  const loadOther = async () => {
+    const ok = await confirm({ title: e.loadOtherTitle, description: e.loadOtherBody, confirmLabel: e.loadOther, cancelLabel: t.cancel, destructive: true });
+    if (!ok) return;
+    abandoned.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    await store.reload(carousel.id).catch(() => undefined);
+    onReload();
+  };
   const warnings = layout?.warnings ?? [];
   const label = slideLabel(slide, deck, t, positions);
   const look = textSlide ? textStyle(deck, textSlide) : null;
@@ -750,7 +801,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     // window and the thumbnails keep clear of it.
     <div ref={root} className={cn("space-y-4 [--stuck-header:0px] md:[--stuck-header:var(--editor-header)]", selected.length > 0 && "pb-16")} data-testid="carousel-editor" style={{ "--editor-header": `${headerHeight}px` } as CSSProperties}>
       <div ref={header} className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
-        <IconButton label={e.back} onClick={onBack}><ArrowLeft aria-hidden="true" /></IconButton>
+        <IconButton label={e.back} onClick={() => void leave()}><ArrowLeft aria-hidden="true" /></IconButton>
         <Input
           id={`${fieldId}-name`}
           aria-label={e.name}
@@ -760,12 +811,18 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           className="h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-border focus-visible:border-border max-md:text-base sm:max-w-sm md:h-8"
         />
         {/* Autosave runs all the time, so its status is shown but not read out; only a save that failed is announced. */}
-        {saveState === "failed" ? (
+        {saveState === "failed" || saveState === "conflict" ? (
           <span role="alert" className="mr-auto text-xs text-destructive">{status}</span>
         ) : (
           <span role="status" aria-live="off" className="mr-auto text-xs text-foreground-muted">{status}</span>
         )}
         {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => void flush()}>{e.retrySave}</Button>}
+        {saveState === "conflict" && (
+          <>
+            <Button variant="outline" size="sm" onClick={keepMine}>{e.keepMine}</Button>
+            <Button variant="outline" size="sm" onClick={() => void loadOther()}>{e.loadOther}</Button>
+          </>
+        )}
         {issueMarks.size > 0 && (
           <Tooltip content={e.issuesHelp}>
             <Button variant="outline" size="sm" onClick={openNextIssue} data-testid="carousel-issues">

@@ -252,6 +252,9 @@ export function samePhoto(a: Photo | null | undefined, b: Photo | null | undefin
   return a.kind === "upload" ? b.kind === "upload" && a.path === b.path : b.kind === "pexels" && a.src === b.src;
 }
 
+/** The message of a save refused because the stored carousel is no longer the version the editor started from. */
+export const CHANGED_ELSEWHERE = "carousel-changed-elsewhere";
+
 export function parseDeck(value: unknown): Deck | null {
   const parsed = DeckSchema.safeParse(value);
   return parsed.success ? parsed.data : null;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { qk } from "@/lib/queries/keys";
 import type { Carousel, Deck, Photo } from "@/lib/text-carousels/model";
@@ -16,7 +16,15 @@ export type CarouselStore = {
   carousels: Carousel[];
   unreadable: number;
   create: (title: string, deck: Deck) => Promise<Carousel>;
-  save: (id: string, title: string, deck: Deck) => Promise<void>;
+  /**
+   * Saves the carousel when it still is the version `base` on the server and resolves to its new version. A
+   * carousel changed elsewhere since `base` fails with `CHANGED_ELSEWHERE`, unless `force` writes over it.
+   */
+  save: (id: string, title: string, deck: Deck, base: string, force?: boolean) => Promise<string>;
+  /** The edits of a carousel that are not saved: a save on its way, or one that failed. Null when all is saved. */
+  unsaved: (id: string) => Draft | null;
+  /** Drops the unsaved edits of a carousel and reads the list again, for the version the server holds. */
+  reload: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   upload: (carouselId: string, file: Blob) => Promise<Photo>;
   download: (path: string) => Promise<Blob>;
@@ -25,6 +33,46 @@ export type CarouselStore = {
 };
 
 type List = { carousels: Carousel[]; unreadable: number };
+
+/** Edits waiting to be saved, with the server version they were made on. */
+export type Draft = { title: string; deck: Deck; base: string };
+
+/**
+ * What the saves of one page have in common. It hangs on the query client and not on the hook, so it outlives the
+ * panel: an editor closed by a move to another section still finishes its save here, and a save that failed is
+ * found again when the section is opened the next time.
+ */
+type Ledger = {
+  /** How many saves each carousel has started, so an older save that returns late is told apart from the newest. */
+  turns: Map<string, number>;
+  drafts: Map<string, Draft>;
+  /** `<id>:<version>` to the version this page's own save replaced it with. */
+  replaced: Map<string, string>;
+  /** The last save of each carousel; the next one waits for it. */
+  tails: Map<string, Promise<unknown>>;
+};
+
+const LEDGERS = new WeakMap<QueryClient, Ledger>();
+
+function ledgerOf(client: QueryClient): Ledger {
+  let ledger = LEDGERS.get(client);
+  if (!ledger) {
+    ledger = { turns: new Map(), drafts: new Map(), replaced: new Map(), tails: new Map() };
+    LEDGERS.set(client, ledger);
+  }
+  return ledger;
+}
+
+/** The version `base` has become through this page's own saves: an editor that still holds an older one is not behind. */
+function currentVersion(ledger: Ledger, id: string, base: string): string {
+  let version = base;
+  for (let step = 0; step < 10_000; step += 1) {
+    const next = ledger.replaced.get(`${id}:${version}`);
+    if (next === undefined || next === version) break;
+    version = next;
+  }
+  return version;
+}
 
 const PREVIEW_OWNER = "00000000-0000-4000-8000-000000000000";
 
@@ -38,11 +86,12 @@ function sorted(carousels: Carousel[]): Carousel[] {
  */
 export function useCarouselStore(isPreview: boolean): CarouselStore {
   const client = useQueryClient();
-  const query = useQuery({ queryKey: qk.textCarousels, queryFn: fetchCarousels, enabled: !isPreview, staleTime: 60_000 });
+  // The list is read again when the window is used again, so one left open does not show a carousel as it was
+  // before it was edited on another device.
+  const query = useQuery({ queryKey: qk.textCarousels, queryFn: fetchCarousels, enabled: !isPreview, staleTime: 60_000, refetchOnWindowFocus: true });
   const [previewList, setPreviewList] = useState<Carousel[]>(() => [demoCarousel()]);
   const previewFiles = useRef(new Map<string, Blob>());
-  /** How many saves each carousel has started, so an older save that returns late is told apart from the newest. */
-  const saveTurns = useRef(new Map<string, number>());
+  const ledger = ledgerOf(client);
 
   const put = useCallback((change: (list: Carousel[]) => Carousel[]) => {
     if (isPreview) setPreviewList((current) => sorted(change(current)));
@@ -55,22 +104,43 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
     return carousel;
   }, [isPreview, put]);
 
-  const save = useCallback(async (id: string, title: string, deck: Deck) => {
-    const turn = (saveTurns.current.get(id) ?? 0) + 1;
-    saveTurns.current.set(id, turn);
-    const write = (updatedAt?: string) => put((list) => list.map((item) => (item.id === id ? { ...item, title, deck, ...(updatedAt ? { updatedAt } : {}) } : item)));
-    // The list holds the edit before the save returns, so a carousel reopened at once starts from this deck. A
-    // failed save keeps it: the editor says so and saves again.
-    write();
-    const updatedAt = isPreview ? new Date().toISOString() : await saveCarousel(id, title, deck);
-    // A later save of the same carousel has put its own values in the list by now; this one must not undo them.
-    if (saveTurns.current.get(id) === turn) write(updatedAt);
-  }, [isPreview, put]);
+  const save = useCallback((id: string, title: string, deck: Deck, base: string, force = false) => {
+    const turn = (ledger.turns.get(id) ?? 0) + 1;
+    ledger.turns.set(id, turn);
+    // The edits are kept apart from the list until the server has them: the list shows what is saved, and a
+    // carousel opened again before or after a failed save starts from these edits and saves them.
+    ledger.drafts.set(id, { title, deck, base });
+    const run = async () => {
+      const known = currentVersion(ledger, id, base);
+      const updatedAt = isPreview ? new Date().toISOString() : await saveCarousel(id, title, deck, force ? null : known);
+      ledger.replaced.set(`${id}:${known}`, updatedAt);
+      // A later save of the same carousel carries newer values; this one must not put its own in their place.
+      if (ledger.turns.get(id) === turn) {
+        ledger.drafts.delete(id);
+        put((list) => list.map((item) => (item.id === id ? { ...item, title, deck, updatedAt } : item)));
+      }
+      return updatedAt;
+    };
+    // One save of a carousel at a time, also when an editor that is closing and one just opened both save it.
+    const result = (ledger.tails.get(id) ?? Promise.resolve()).then(run, run);
+    ledger.tails.set(id, result.catch(() => undefined));
+    return result;
+  }, [isPreview, put, ledger]);
+
+  const unsaved = useCallback((id: string) => ledger.drafts.get(id) ?? null, [ledger]);
+
+  const { refetch } = query;
+  const reload = useCallback(async (id: string) => {
+    ledger.turns.set(id, (ledger.turns.get(id) ?? 0) + 1);
+    ledger.drafts.delete(id);
+    if (!isPreview) await refetch();
+  }, [isPreview, ledger, refetch]);
 
   const remove = useCallback(async (id: string) => {
     if (!isPreview) await deleteCarousel(id);
+    ledger.drafts.delete(id);
     put((list) => list.filter((item) => item.id !== id));
-  }, [isPreview, put]);
+  }, [isPreview, put, ledger]);
 
   const upload = useCallback(async (carouselId: string, file: Blob): Promise<Photo> => {
     if (!isPreview) return uploadPhoto(carouselId, file);
@@ -96,14 +166,14 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
     return searchPexels(text, page);
   }, [isPreview]);
 
-  const refetch = query.refetch;
   return useMemo(() => ({
     preview: isPreview,
     pending: !isPreview && query.isPending,
-    error: !isPreview && query.isError,
+    // A list already read stays on screen when reading it again fails; the next read replaces it.
+    error: !isPreview && query.isError && query.data === undefined,
     refetch: () => void refetch(),
     carousels: isPreview ? previewList : query.data?.carousels ?? [],
     unreadable: isPreview ? 0 : query.data?.unreadable ?? 0,
-    create, save, remove, upload, download, discardUploads, search,
-  }), [isPreview, query.isPending, query.isError, query.data, previewList, refetch, create, save, remove, upload, download, discardUploads, search]);
+    create, save, unsaved, reload, remove, upload, download, discardUploads, search,
+  }), [isPreview, query.isPending, query.isError, query.data, previewList, refetch, create, save, unsaved, reload, remove, upload, download, discardUploads, search]);
 }
