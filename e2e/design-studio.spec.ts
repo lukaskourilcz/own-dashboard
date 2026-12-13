@@ -270,6 +270,7 @@ for (const lang of ["en", "cs"] as const) {
     await expect(strip).toHaveCount(5);
     await closingLast();
     await expect(created.getByLabel(cs ? "Text pod obálkami" : "Line under the covers", { exact: true })).toHaveValue("");
+    await expect(created.getByLabel(cs ? "Text pod logy" : "Line under the logos", { exact: true })).toHaveValue(cs ? "Dostupná na všech platformách" : "Available on all platforms");
     await expect(created.getByTestId("closing-slots")).toBeVisible();
 
     // The book stands on a white backdrop: the check shows it cut out before it is uploaded.
@@ -292,6 +293,35 @@ for (const lang of ["en", "cs"] as const) {
     await upload(audiobookRow, "audiobook");
     await expect(coverRow(audiobookRow)).toContainText("800 × 800 px");
     await expect(created.getByTestId("closing-slots")).toHaveCount(0);
+
+    // A credit line under the covers, a larger line under the logos and the book moved to the right margin, over
+    // the audiobook: each changes the picture.
+    await created.getByLabel(cs ? "Text pod obálkami" : "Line under the covers", { exact: true }).fill("napsala: Eva Vzorová | čte: Adam Vzor");
+    const preview = created.getByRole("img", { name: /Eva Vzorová/ });
+    await expect(preview).toBeVisible();
+    const drawn = () => preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+    const before = await drawn();
+    const size = created.getByRole("slider", { name: cs ? "Velikost písma: Text pod logy" : "Font size: Line under the logos" });
+    await expect(size).toHaveAttribute("aria-valuetext", "100 %");
+    await size.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(size).toHaveAttribute("aria-valuetext", "110 %");
+    await expect.poll(drawn).not.toBe(before);
+    const sized = await drawn();
+    const shift = coverRow(bookRow).getByRole("slider", { name: cs ? "Posun doleva nebo doprava: Obálka knihy" : "Shift left or right: Book cover" });
+    await expect(shift).toHaveAttribute("aria-valuetext", "0 px");
+    await shift.focus();
+    await page.keyboard.press("End");
+    await expect(shift).toHaveAttribute("aria-valuetext", cs ? /^\d+ px doprava$/ : /^\d+ px right$/);
+    await expect.poll(drawn).not.toBe(sized);
+    // Undo takes the whole move back, and the size stays.
+    await created.getByRole("button", { name: cs ? "Zpět (Cmd/Ctrl + Z)" : "Undo (Cmd/Ctrl + Z)" }).click();
+    await expect(shift).toHaveAttribute("aria-valuetext", "0 px");
+    await expect(size).toHaveAttribute("aria-valuetext", "110 %");
+    await shift.focus();
+    await page.keyboard.press("End");
+    await expect(shift).toHaveAttribute("aria-valuetext", cs ? /^\d+ px doprava$/ : /^\d+ px right$/);
 
     // It cannot be moved, and no slide moves past it.
     await expect(created.getByRole("button", { name: cs ? "Posunout doleva" : "Move left" })).toBeDisabled();
