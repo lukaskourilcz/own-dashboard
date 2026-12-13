@@ -2,6 +2,9 @@ import { averageColor, bestText, isLight, mix, NEAR_BLACK, readableOn, WHITE } f
 import { defaultPalette, generatedBackground, type Box, type GeneratedBackground } from "./closing-background";
 import { BODY_WEIGHTS, cssFamily, HEAVY_WEIGHTS, TITLE_WEIGHTS, type BodyFont, type FontFamily, type HandFont } from "./fonts";
 import { plainText, type InlineStyle } from "./inline";
+import { coverStack } from "./instant-layout";
+import { instantLookOf } from "./instants";
+import type { DeckLogoBox } from "./logo";
 import {
   BODY_SIZE_MIN,
   coverStyle,
@@ -15,6 +18,7 @@ import {
   type Accent,
   type ClosingCover,
   type ClosingSlide,
+  type CoverLogoPlace,
   type CoverSlide,
   type Deck,
   type Format,
@@ -72,7 +76,6 @@ export const SPLIT_HEIGHT = splitHeight(SLIDE_HEIGHT);
 /** A title stays on one line down to `oneLineMin` before it may take a second line. */
 const TITLE = { lineHeight: 0.98, max: 240, min: 96, oneLineMin: 120, step: 4, maxLines: 2, padX: 64, padY: 44 };
 const SUBTITLE = { max: 50, min: 28, padX: 34, padY: 24, maxWidth: SLIDE_WIDTH * 0.82 };
-const COVER_BAND = { top: 0.6, bottomMargin: 64 };
 /** Slide number and handle: small pills in the top corners. */
 /** `alpha`: what a pill keeps when its slide's band is too faint to carry text. */
 const CORNER = { size: 28, margin: 40, padX: 18, height: 52, alpha: 0.82 };
@@ -359,14 +362,39 @@ function cornerOps(deck: Deck, slide: Slide, measureFor: MeasureFor, position?: 
   return ops;
 }
 
-export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFor): SlideLayout {
+/**
+ * The cover: the photo, the title on its band, the subtitle in its box and, above the title, up to three instant
+ * photos. `logo` is the logo's box when the cover shows it; the cover makes room for it and says where it goes in
+ * `logoSlot`, and `layoutSlide` draws it. `coverStack` decides where the band, the frames and the logo go.
+ */
+export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFor, logo?: DeckLogoBox): SlideLayout {
   const height = slideHeight(deck);
   const look = coverStyle(deck, slide);
   const ops: DrawOp[] = [{ kind: "photo", photo: slidePhoto(deck, slide), ground: GROUND_COLOR }];
   const warnings: SlideWarning[] = [];
   const title = look.uppercase ? upper(slide.title.trim()) : slide.title.trim();
   const subtitle = upper(slide.subtitle.trim());
-  if (!title && !subtitle) return { width: SLIDE_WIDTH, height, ops, warnings: [{ kind: "empty" }] };
+  const place = slide.band ?? "bottom";
+  const stackOf = (empty: boolean, block: number) =>
+    coverStack({
+      height,
+      format: deck.format,
+      place,
+      empty,
+      block,
+      swipe: deck.style.swipe,
+      slideId: slide.id,
+      instants: slide.instants ?? [],
+      look: instantLookOf(slide),
+      logo: logo ? { ...logo, place: logo.place as CoverLogoPlace } : null,
+    }, measureFor);
+  if (!title && !subtitle) {
+    // No title and no subtitle: the instant photos alone, or an empty cover with the logo where the band would start.
+    const stack = stackOf(true, 0);
+    const slot = stack.logoSlot ? { logoSlot: stack.logoSlot } : {};
+    if (!stack.ops.length) return { width: SLIDE_WIDTH, height, ops, warnings: [{ kind: "empty" }, ...stack.warnings], ...slot };
+    return { width: SLIDE_WIDTH, height, ops: [...ops, ...stack.ops], warnings: stack.warnings, ...slot };
+  }
 
   const titleFont = { family: look.titleFont, weight: TITLE_WEIGHTS[look.titleFont] };
   let fittedTitle: FittedLines | null = null;
@@ -398,12 +426,10 @@ export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFo
   }
   const subHeight = sub ? sub.size + 2 * SUBTITLE.padY : 0;
   const block = bandHeight + subHeight;
-  const place = slide.band ?? "bottom";
-  const bandTop = place === "top"
-    ? TEXT_BAND.marginY + CORNER.height / 2
-    : place === "center"
-      ? (height - block) / 2
-      : Math.min(COVER_BAND.top * height, height - COVER_BAND.bottomMargin - block);
+  // Without frames and a logo the band stands under the pills, in the middle or above the bottom margin.
+  const stack = stackOf(false, block);
+  warnings.push(...stack.warnings);
+  const bandTop = stack.bandTop;
 
   // The band under the title and the box under the subtitle are one shape in one colour at one opacity, so the
   // two always match. At opacity 0 neither is drawn.
@@ -431,7 +457,9 @@ export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFo
     const shadow = look.bandOpacity < SHADOW_BELOW;
     ops.push({ kind: "text", text: subtitle, x: SLIDE_WIDTH - subWidth / 2, y: baseline(subTop, subHeight, sub.size), font: { ...subtitleFont, size: sub.size }, color: look.textColor, align: "center", ...(shadow ? { shadow } : {}) });
   }
-  return { width: SLIDE_WIDTH, height, ops, warnings };
+  // The frames go over the band and the title; they never overlap them.
+  ops.push(...stack.ops);
+  return { width: SLIDE_WIDTH, height, ops, warnings, ...(stack.logoSlot ? { logoSlot: stack.logoSlot } : {}) };
 }
 
 function fitQuote(slide: TextSlide, style: TextStyle, measureFor: MeasureFor): FittedLines | null {
