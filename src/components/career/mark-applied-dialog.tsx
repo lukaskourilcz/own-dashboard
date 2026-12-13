@@ -181,6 +181,8 @@ export function MarkAppliedDialog({
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-letter`}>{t.applyLetter}</Label>
             <SimpleSelect
+              // Remount when the letters arrive: the closed select does not show a label for an option added later.
+              key={`letters-${libraryLetters.length}`}
               id={`${ids}-letter`}
               value={letter}
               onValueChange={setPicked}
