@@ -4,9 +4,13 @@
  * hyphen repeats it on the next line ("pár-\n-slov", the Czech rule), and blank lines mark page breaks in
  * mid-sentence. Text typed by hand, a poem, a chat or a list has one paragraph per line. Both become one string per
  * paragraph with single spaces.
+ *
+ * Every line is read first: a rule or a slide label parts two slides, a heading starts a slide, a list item stays a
+ * paragraph of its own. Each paragraph is then cleaned up to Czech typography. Reading the result a second time
+ * changes nothing.
  */
 
-import { cleanLines } from "./tidy";
+import { boldLineHeading, classifyLine, cleanLines, isThread, markdownInline, threadPart, tidyParagraph } from "./tidy";
 
 /** A line of three or more dashes forces a new slide when a story is split. */
 export const SLIDE_BREAK = "---";
@@ -24,6 +28,9 @@ const SENTENCE_END = /[.!?…]["'“”»)\]*_~=]*$/u;
 /** An emoji closes a line of a caption the way a full stop does. */
 const EMOJI_END = /\p{Extended_Pictographic}\ufe0f?$/u;
 const BREAK_LINE = /^-{3,}$/;
+const QUOTE_MARKS = /^(?:>\s?)+/u;
+const FENCE = /^(?:```|~~~)/u;
+const STAR_BULLET = /^\*\s/u;
 const WORD_HYPHEN_END = /\p{L}-$/u;
 const LOWER_START = /^\p{Ll}/u;
 /** A line that goes on in mid-sentence: a lower-case letter or a digit, after a quote, a bracket or a repeated hyphen. */
@@ -95,11 +102,13 @@ function firstWord(line: string): string {
  * Reads the wrap column off the lines: the longest length that at least three lines (a quarter of them) come close
  * to. A break was made by the column when the next word would have run past it. Only breaks in mid-sentence count
  * as evidence: the line before is unfinished and the line after starts in lower case. Runs of lines are given with
- * `null` between them wherever a blank line, a rule or another line that is no running text stands.
+ * `null` between them wherever a blank line, a rule or another line that is no running text stands. The lines of
+ * list items come in `others`: a column cut them too, so their lengths help to find it, but where they end says
+ * nothing about a wrap.
  */
-function wrapOf(lines: ReadonlyArray<string | null>): Wrap {
+function wrapOf(lines: ReadonlyArray<string | null>, others: readonly string[] = []): Wrap {
   const filled = lines.filter((line): line is string => line !== null);
-  const lengths = filled.map((line) => line.length).sort((a, b) => b - a);
+  const lengths = [...filled, ...others].map((line) => line.length).sort((a, b) => b - a);
   const need = Math.max(3, Math.ceil(lengths.length / 4));
   let column = 0;
   for (let index = 0, last = 0; index < lengths.length && !column; index += 1) {
@@ -152,61 +161,191 @@ export function joinWrapped(before: string, next: string, options: { keepHyphen?
   return `${before} ${next}`;
 }
 
+/** One line of a paste, read. */
+type Line =
+  | { kind: "blank" }
+  | { kind: "break" }
+  | { kind: "heading"; text: string }
+  /** `line` is the line as pasted, `star` says that a star was its bullet. */
+  | { kind: "item"; text: string; line: string; star: boolean }
+  /** `alone` marks a line of a code block: it never joins another line. */
+  | { kind: "text"; text: string; alone: boolean };
+
+/** A short line in capitals with no full stop at its end. */
+function inCapitals(text: string): boolean {
+  if (text.length > 60 || /[.!…,;]$/u.test(text) || /\p{Ll}/u.test(text)) return false;
+  return (text.match(/\p{Lu}/gu) ?? []).length >= 4;
+}
+
+/** The text of a line that is bold from end to end and is no sentence. "**Title**:" keeps its colon. */
+function boldHeading(text: string): string | null {
+  const inner = boldLineHeading(text);
+  if (inner === null || /[.…,;]$/u.test(inner)) return null;
+  return text.endsWith(":") ? `${inner}:` : inner;
+}
+
+/**
+ * Reads every line by itself: blank lines, rules and slide labels, headings, list items, text. The counters of a
+ * numbered thread ("1/", "2/7") go and each part starts a slide. The marks around a code block go and its lines
+ * stay, each a paragraph.
+ */
+function readLines(lines: string[]): Line[] {
+  // A backslash at the end of a line is Markdown for a line break.
+  const stripped = lines.map((line) => line.replace(QUOTE_MARKS, "").replace(/(?<!\\)\\$/u, "").trim());
+  const thread = isThread(stripped.filter(Boolean));
+  const out: Line[] = [];
+  let fenced = false;
+  for (const line of stripped) {
+    const part = thread ? threadPart(line) : null;
+    const read = part ? ({ kind: "break", text: part.text } as const) : classifyLine(line);
+    if (read.kind === "skip") {
+      if (FENCE.test(line)) fenced = !fenced;
+      out.push({ kind: "blank" });
+    } else if (read.kind === "break") {
+      out.push({ kind: "break" });
+      if (read.text) out.push({ kind: "text", text: read.text, alone: fenced });
+    } else if (read.kind === "heading") {
+      out.push({ kind: "heading", text: read.text });
+    } else if (read.kind === "item") {
+      out.push({ kind: "item", text: read.text, line, star: STAR_BULLET.test(line) });
+    } else {
+      out.push(read.text ? { kind: "text", text: read.text, alone: fenced } : { kind: "blank" });
+    }
+  }
+  return out;
+}
+
+/**
+ * Settles what a line is from the lines around it. A line in bold or in capitals is a heading when text follows
+ * it; the one in capitals must also stand between blank lines. A single line after a star is a footnote and no
+ * list: a list has a second star next to it.
+ */
+function settleLines(lines: Line[]): Line[] {
+  // The nearest line with text after and before each line.
+  const after: Array<Line | undefined> = [];
+  const before: Array<Line | undefined> = [];
+  for (let index = lines.length - 1, seen: Line | undefined; index >= 0; index -= 1) {
+    after[index] = seen;
+    if (lines[index].kind !== "blank") seen = lines[index];
+  }
+  for (let index = 0, seen: Line | undefined; index < lines.length; index += 1) {
+    before[index] = seen;
+    if (lines[index].kind !== "blank") seen = lines[index];
+  }
+  const starred = (line: Line | undefined) => line?.kind === "item" && line.star;
+  return lines.map((line, index) => {
+    const next = after[index];
+    if (line.kind === "item" && line.star && !starred(next) && !starred(before[index])) return { kind: "text", text: line.line, alone: false };
+    if (line.kind !== "text" || line.alone || !next || next.kind === "break") return line;
+    const bold = boldHeading(line.text);
+    if (bold !== null) return { kind: "heading", text: bold };
+    const above = lines[index - 1];
+    const setApart = (!above || above.kind === "blank" || above.kind === "break") && lines[index + 1]?.kind === "blank";
+    if (setApart && inCapitals(line.text) && next.kind === "text" && !inCapitals(next.text)) return { kind: "heading", text: line.text };
+    return line;
+  });
+}
+
+type Paragraph = { kind: "text" | "item" | "heading"; text: string };
+
+/** One paragraph, cleaned up: Markdown the slides cannot show goes, Czech typography comes. */
+function cleanParagraph(text: string): string {
+  return tidyParagraph(markdownInline(text));
+}
+
 /**
  * The paragraphs of a paste and what was detected about it, for the dialog that offers the owner the other two
- * readings of the line breaks. `paragraphs` holds `SLIDE_BREAK` where the text asks for a new slide.
+ * readings of the line breaks. `paragraphs` holds `SLIDE_BREAK` where the text asks for a new slide. A heading is
+ * a paragraph of its own, written in bold, with a slide break before it unless the text starts with it.
  */
 export function storyShape(raw: string, options: StoryOptions = {}): StoryShape {
   const mode = options.lineBreaks ?? "auto";
-  const lines = cleanLines(raw);
-  const running = lines.map((line) => (line && !BREAK_LINE.test(line) ? line : null));
-  const wrap = wrapOf(running);
-  const wrapped = mode === "auto" ? wrap.wrapped : mode === "join";
+  const lines = settleLines(readLines(cleanLines(raw)));
+  // Only running text shows a wrap column. A list item is a line its writer ended.
+  const running = lines.map((line) => (line.kind === "text" && !line.alone ? line.text : null));
+  const wrap = wrapOf(
+    running,
+    lines.flatMap((line) => (line.kind === "item" ? [line.line] : [])),
+  );
+  const joining = mode === "join" || (mode === "auto" && wrap.wrapped);
   // A page repeats the hyphen of a broken compound; an e-mail never does.
   const keepHyphen = wrap.fixed && !running.some((line, index) => line?.startsWith("-") && WORD_HYPHEN_END.test(running[index - 1] ?? ""));
-  const paragraphs: string[] = [];
-  let current = "";
+  const parts: Array<Paragraph | null> = [];
+  let current: Paragraph | null = null;
   let previous = "";
   let blank = false;
   const flush = () => {
-    if (current) paragraphs.push(current);
-    current = "";
+    if (current) parts.push(current);
+    current = null;
   };
-  for (const line of lines) {
-    if (!line) {
+  lines.forEach((line, index) => {
+    if (line.kind === "blank") {
       blank = true;
-      continue;
+      return;
     }
-    if (BREAK_LINE.test(line)) {
+    if (line.kind === "break" || line.kind === "heading") {
       flush();
-      if (paragraphs.length && paragraphs[paragraphs.length - 1] !== SLIDE_BREAK) paragraphs.push(SLIDE_BREAK);
-    } else if (!current) {
-      current = line;
-    } else if (joins(mode, wrap, current, previous, line, blank)) {
-      current = joinWrapped(current, line, { keepHyphen });
+      parts.push(line.kind === "break" ? null : { kind: "heading", text: line.text });
+      previous = "";
+    } else if (line.kind === "item" && (!joining || !current || listed(wrap, current, previous, line.line, blank, lines[index - 1], lines[index + 1]))) {
+      flush();
+      current = { kind: "item", text: line.text };
+      previous = line.line;
     } else {
-      flush();
-      current = line;
+      // Running text, or a line of a wrapped paragraph that only starts like a list item.
+      const text = line.kind === "item" ? line.line : line.text;
+      const alone = line.kind === "text" && line.alone;
+      if (current && !alone && joins(mode, wrap, current, previous, text, blank)) current.text = joinWrapped(current.text, text, { keepHyphen });
+      else {
+        flush();
+        current = { kind: "text", text };
+      }
+      if (alone) flush();
+      previous = alone ? "" : text;
     }
-    previous = line;
     blank = false;
-  }
+  });
   flush();
+  const paragraphs: string[] = [];
+  let afterHeading = false;
+  for (const part of parts) {
+    const last = paragraphs[paragraphs.length - 1];
+    const text = part ? cleanParagraph(part.text) : "";
+    if (!part || (part.kind === "heading" && text && !afterHeading)) {
+      if (paragraphs.length && last !== SLIDE_BREAK) paragraphs.push(SLIDE_BREAK);
+    }
+    if (!part || !text) continue;
+    // Bold inside a bold heading would only end it early.
+    paragraphs.push(part.kind === "heading" ? `**${text.replaceAll("**", "")}**` : text);
+    afterHeading = part.kind === "heading";
+  }
   if (paragraphs[paragraphs.length - 1] === SLIDE_BREAK) paragraphs.pop();
-  return { paragraphs: paragraphs.map((paragraph) => paragraph.replace(/ {2,}/g, " ")), wrapped, lines: running.filter((line) => line !== null).length };
+  return { paragraphs, wrapped: mode === "auto" ? wrap.wrapped : mode === "join", lines: lines.filter((line) => line.kind !== "blank" && line.kind !== "break").length };
+}
+
+/**
+ * Whether a line that starts like a list item is one, in a paste whose line breaks are joined. It is when it
+ * follows a blank line, a colon or another item, when the next line is an item too, or when the line before it
+ * stopped short of the wrap column. Otherwise a wrapped sentence just happens to go on with "- " or "2. ".
+ */
+function listed(wrap: Wrap, current: Paragraph, previous: string, line: string, blank: boolean, above: Line | undefined, below: Line | undefined): boolean {
+  if (blank || current.kind === "item" || previous.endsWith(":")) return true;
+  if (above?.kind === "item" || below?.kind === "item") return true;
+  return wrap.wrapped && !wrap.full(previous, line);
 }
 
 /**
  * Whether a line continues the paragraph before it. In a wrapped paste it does when the line before it was full,
  * ended in a hyphenated word or in a preposition, or stopped in mid-sentence before a lower-case start and was not
  * short. A blank line is then a page break, and the text runs on over it only when the sentence before it is
- * unfinished.
+ * unfinished. A list item goes on only when its line was full, and never over a blank line.
  */
-function joins(mode: LineBreaks, wrap: Wrap, current: string, previous: string, line: string, blank: boolean): boolean {
+function joins(mode: LineBreaks, wrap: Wrap, current: Paragraph, previous: string, line: string, blank: boolean): boolean {
   if (mode === "keep") return false;
   if (mode === "join") return !blank;
   if (!wrap.wrapped) return false;
-  const closed = ended(current);
+  if (current.kind === "item") return !blank && (wrap.full(previous, line) || WORD_HYPHEN_END.test(previous));
+  const closed = ended(current.text);
   const unfinished = !closed && (FUNCTION_WORD_END.test(previous) || (LOWER_START.test(line) && !wrap.short(previous)));
   const runsOn = wrap.full(previous, line) || WORD_HYPHEN_END.test(previous) || unfinished;
   return blank ? !closed && runsOn : runsOn;

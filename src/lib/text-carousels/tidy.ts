@@ -173,10 +173,15 @@ export function threadPart(line: string): { part: number; text: string } | null 
   return match ? { part: Number(match[1]), text: (match[2] ?? "").trim() } : null;
 }
 
-/** Thread numbering counts only when the parts run 1, 2, 3 … in order; "1/2 kg mouky" alone is a fraction. */
+/**
+ * Thread numbering counts only when the parts run 1, 2, 3 … in order; "1/2 kg mouky" alone is a fraction. Where
+ * the parts name their total ("2/8") it is the same everywhere, which "1/2 kg" and "2/3 hrnku" are not.
+ */
 export function isThread(lines: string[]): boolean {
-  const parts = lines.map(threadPart).filter((part): part is { part: number; text: string } => part !== null).map((part) => part.part);
-  return parts.length >= 2 && parts.every((part, index) => part === index + 1);
+  const numbered = lines.filter((line) => threadPart(line) !== null);
+  const totals = new Set(numbered.map((line) => /^\d{1,2}\/(\d{1,2})/u.exec(line.trim())?.[1]).filter(Boolean));
+  if (totals.size > 1 || [...totals].some((total) => Number(total) < numbered.length)) return false;
+  return numbered.length >= 2 && numbered.every((line, index) => threadPart(line)?.part === index + 1);
 }
 
 const TITLE_MAX = 60;

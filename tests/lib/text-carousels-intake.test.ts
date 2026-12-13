@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { bodyParagraphs, joinWrapped, normalizeStoryText, storyShape } from "@/lib/text-carousels/normalize";
+import { SLIDE_BREAK, bodyParagraphs, joinWrapped, normalizeStoryText, storyShape } from "@/lib/text-carousels/normalize";
 import { cleanLines, plainSpaces } from "@/lib/text-carousels/tidy";
 
 // Neutral synthetic Czech texts in the shapes a paste arrives in: typed, copied from a page, an e-mail, a chat,
@@ -308,5 +308,191 @@ describe("the owner's choice of what a line break means", () => {
     expect(storyShape(wrapped).paragraphs).toHaveLength(7);
     expect(storyShape(read("hike-story.txt"))).toMatchObject({ wrapped: false, lines: 7 });
     expect(storyShape("")).toEqual({ paragraphs: [], wrapped: false, lines: 0 });
+  });
+});
+
+// Pastes whose lines say what they are: headings, rules, slide labels, lists, the parts of a thread.
+const MARKED = {
+  thread: "1/ Dnes vám povím, jak jsme hledali cestu na hřeben.\n\n2/ Mapa ukazovala dvě pěšiny a obě vypadaly stejně.\nVybrali jsme tu levou.\n\n3/ Po hodině jsme stáli na vrcholu a dívali se do údolí.",
+  threadWithTotal: "1/3\nPrvní část o cestě vlakem do hor.\n\n2/3\nDruhá část o výstupu na hřeben.\n\n3/3\nTřetí část o návratu domů.",
+  fractions: "1/2 kg hladké mouky\n2/3 hrnku mléka\n3/4 lžičky soli",
+  slideLabels: "Slide 1: Proč chodit do hor\nProtože je tam ticho.\n\nSlide 2\nA vzduch voní po jehličí.\n\nSnímek č. 3 – Co si vzít\nPevné boty a mapu.",
+  rules: "První část.\n\n* * *\n\nDruhá část.\n• • •\nTřetí část.\n—\nČtvrtá část.\n\n3/7\n\nPátá část.\n===\n---\nŠestá část.\n---",
+  capitals: "JAK TO ZAČALO\n\nBylo ráno a nad městem ležela mlha, která se pomalu zvedala nad střechy.\n\nCO BYLO POTOM\n\nMuž nastoupil do tramvaje a sedl si k oknu.\n\nKONEC",
+  shouting: "POZOR NA MEDVĚDY\n\nV LESE JE JICH HODNĚ\n\nNECHOĎTE TAM SAMI",
+  boldLines: "**Proč na tom záleží**\n\nProtože hory nepočkají a počasí se mění každou hodinu.\n\n**Co s sebou**:\n- mapu\n- čelovku\n\n**To je všechno.**\n\n**Petr**",
+  headingChain: "# Jak upéct chleba\n## Co budete **potřebovat**\nMouku, vodu a sůl.\n# Postup\nSmíchat a péct.",
+  code: "Spusťte tento příkaz:\n\n```bash\nnpm install\nnpm run dev\n```\n\nA je hotovo.",
+  quote: "> Dobrý chléb potřebuje hlavně čas\n> a trpělivost.\n>\n> - první bod\n> - druhý bod",
+  footnote: "Akce platí do neděle a sleva se nesčítá s jinými slevami.\n\n* Platí do vyprodání zásob.",
+  starList: "* první odrážka\n* druhá odrážka\n\nText pod seznamem.",
+  speech: "– Ahoj, řekl Petr.\n– Ahoj, odpověděla Jana.\n– Kam jdeš?\n– Domů.",
+  table: "| Surovina | Množství |\n| --- | --- |\n| mouka | 500 g |\n| voda | 350 ml |",
+  numbered: "Postup:\n1) Smíchejte mouku se solí.\n2) Přidejte vodu.\n3) Pečte 40 minut.",
+  links: "Více najdete v [našem návodu](https://example.com/navod) nebo na https://example.com/chleba. Kůrka má být `křupavá` a _vláčná_.\\\nDalší řádek.",
+  // An e-mail wrapped at 70 columns with a list in it. The first item runs over two lines.
+  wrappedList:
+    "Na cestu si vezměte tyto věci, bez kterých se v horách neobejdete a\nkteré se vám budou hodit i v údolí:\n- pevné boty a teplé ponožky, které jste už někdy měli na sobě a\n  které vás neodřou\n- nepromokavou bundu\n- láhev s vodou\nVšechno ostatní najdete na chatě, kde je i malý obchod s potravinami a\ns mapami okolí. Otevřeno je každý den od osmi do šesti a v neděli\njen dopoledne.",
+  // A wrapped paragraph whose lines happen to start with a date, a list number and a hyphen.
+  wrappedDates:
+    "Na hory jsme odjeli s celou rodinou a s oběma psy až v sobotu\n13. prosince ráno, protože v pátek ještě sněžilo a silnice byly\n- jak říkal soused - plné ledu. Domů jsme se vrátili za týden\n2. ledna a byli jsme rádi, že jsme vůbec dojeli, protože cestou\nzpátky znovu začalo sněžit.",
+};
+
+describe("reading what a line is", () => {
+  it("turns a Markdown text into headings, list items and plain paragraphs", () => {
+    expect(normalizeStoryText(read("paste-markdown.txt"))).toEqual([
+      "**Jak upéct chleba doma**",
+      "**Co budete potřebovat**",
+      "• 500 g hladké mouky",
+      "• 10 g soli",
+      "• 350 ml vlažné vody",
+      "• lžíci kvásku",
+      SLIDE_BREAK,
+      "**Postup**",
+      "1. Smíchejte mouku se solí a přidejte vodu s kváskem.",
+      "2. Těsto nechte **dvanáct hodin** kynout pod utěrkou.",
+      "3. Troubu rozpalte na 240 °C a pečte *čtyřicet minut*.",
+      "Dobrý chléb potřebuje hlavně čas a trpělivost.",
+      "Více najdete v našem návodu nebo na https://example.com/chleba. Kůrka má být křupavá a střída vláčná.",
+      SLIDE_BREAK,
+      "Poznámka: mouku můžete nahradit *celozrnnou*, ale přidejte trochu vody navíc.",
+      "• první odrážka s hvězdičkou",
+      "• druhá odrážka s hvězdičkou",
+      "• koupit mouku",
+      "• nakrmit kvásek",
+      "Surovina – Množství",
+      "mouka – 500 g",
+      "Text s ~~přeškrtnutím~~, se ==zvýrazněním== a s <b>HTML značkou</b> a entitou&nbsp;mezery.",
+    ]);
+  });
+
+  it("starts a slide at a rule, a page counter and a slide label, and drops the label", () => {
+    const parts = ["První část.", "Druhá část.", "Třetí část.", "Čtvrtá část.", "Pátá část.", "Šestá část."];
+    expect(normalizeStoryText(MARKED.rules)).toEqual(parts.flatMap((part, index) => (index ? [SLIDE_BREAK, part] : [part])));
+    expect(normalizeStoryText(MARKED.slideLabels)).toEqual(["Proč chodit do hor", "Protože je tam ticho.", SLIDE_BREAK, "A vzduch voní po jehličí.", SLIDE_BREAK, "Co si vzít", "Pevné boty a mapu."]);
+    expect(normalizeStoryText(shape("hr-stars-typed"))).toHaveLength(3);
+    expect(normalizeStoryText(shape("i-dash3-in-wrapped"))).toEqual([
+      "První část vypráví o cestě tam a je dost dlouhá na to, aby se počítala jako zalomený text, který někdo zkopíroval z e-mailu nebo z dokumentu a který má krátké řádky.",
+      SLIDE_BREAK,
+      "Druhá část vypráví o pobytu a je také dost dlouhá na to, aby se počítala jako zalomený text z e-mailu.",
+    ]);
+    // A sentence that only starts like a label keeps its words.
+    expect(normalizeStoryText("Snímek 5 byl rozmazaný a šestý taky.\nSlide 10 ukazuje graf prodejů.")).toEqual(["Snímek 5 byl rozmazaný a šestý taky.", "Slide 10 ukazuje graf prodejů."]);
+  });
+
+  it("starts a slide at each part of a numbered thread and drops the counters", () => {
+    expect(normalizeStoryText(MARKED.thread)).toEqual([
+      "Dnes vám povím, jak jsme hledali cestu na hřeben.",
+      SLIDE_BREAK,
+      "Mapa ukazovala dvě pěšiny a obě vypadaly stejně.",
+      "Vybrali jsme tu levou.",
+      SLIDE_BREAK,
+      "Po hodině jsme stáli na vrcholu a dívali se do údolí.",
+    ]);
+    expect(normalizeStoryText(MARKED.threadWithTotal)).toEqual(["První část o cestě vlakem do hor.", SLIDE_BREAK, "Druhá část o výstupu na hřeben.", SLIDE_BREAK, "Třetí část o návratu domů."]);
+    // Fractions that happen to count 1, 2, 3 are no thread: their totals differ.
+    expect(normalizeStoryText(MARKED.fractions)).toEqual(MARKED.fractions.split("\n"));
+  });
+
+  it("writes a heading in bold on a slide of its own start", () => {
+    expect(normalizeStoryText(MARKED.capitals)).toEqual([
+      "**JAK TO ZAČALO**",
+      "Bylo ráno a nad městem ležela mlha, která se pomalu zvedala nad střechy.",
+      SLIDE_BREAK,
+      "**CO BYLO POTOM**",
+      "Muž nastoupil do tramvaje a sedl si k oknu.",
+      // Nothing follows the last line in capitals, so it is no heading.
+      "KONEC",
+    ]);
+    // A text written in capitals throughout has no headings.
+    expect(normalizeStoryText(MARKED.shouting)).toEqual(["POZOR NA MEDVĚDY", "V LESE JE JICH HODNĚ", "NECHOĎTE TAM SAMI"]);
+    expect(normalizeStoryText(MARKED.boldLines)).toEqual([
+      "**Proč na tom záleží**",
+      "Protože hory nepočkají a počasí se mění každou hodinu.",
+      SLIDE_BREAK,
+      "**Co s sebou:**",
+      "• mapu",
+      "• čelovku",
+      // A bold sentence and a bold last line stay what they are.
+      "**To je všechno.**",
+      "**Petr**",
+    ]);
+    // Two headings in a row share a slide, and bold inside a heading goes.
+    expect(normalizeStoryText(MARKED.headingChain)).toEqual(["**Jak upéct chleba**", "**Co budete potřebovat**", "Mouku, vodu a sůl.", SLIDE_BREAK, "**Postup**", "Smíchat a péct."]);
+  });
+
+  it("keeps list items apart and tells them from speech, a footnote and a date", () => {
+    expect(normalizeStoryText(MARKED.starList)).toEqual(["• první odrážka", "• druhá odrážka", "Text pod seznamem."]);
+    expect(normalizeStoryText(MARKED.numbered)).toEqual(["Postup:", "1. Smíchejte mouku se solí.", "2. Přidejte vodu.", "3. Pečte 40 minut."]);
+    expect(normalizeStoryText(MARKED.speech)).toEqual(MARKED.speech.split("\n"));
+    expect(normalizeStoryText(MARKED.footnote)[0]).toBe("Akce platí do neděle a sleva se nesčítá s jinými slevami.");
+    expect(normalizeStoryText(MARKED.footnote)[1]).toMatch(/^\\?\* Platí do vyprodání zásob\.$/u);
+    expect(normalizeStoryText("- 5 °C bylo ráno na horách.\n13. 12. 2026 jsme odjeli.\n5. května jsme se vrátili.")).toEqual(["- 5 °C bylo ráno na horách.", "13. 12. 2026 jsme odjeli.", "5. května jsme se vrátili."]);
+  });
+
+  it("drops the marks of a quotation, a table and a code block and keeps their lines", () => {
+    expect(normalizeStoryText(MARKED.quote)).toEqual(["Dobrý chléb potřebuje hlavně čas", "a trpělivost.", "• první bod", "• druhý bod"]);
+    expect(normalizeStoryText(MARKED.table)).toEqual(["Surovina – Množství", "mouka – 500 g", "voda – 350 ml"]);
+    expect(normalizeStoryText(MARKED.code)).toEqual(["Spusťte tento příkaz:", "npm install", "npm run dev", "A je hotovo."]);
+    // The lines of a code block stay apart even when every line break is joined.
+    expect(normalizeStoryText(MARKED.code, { lineBreaks: "join" })).toEqual(["Spusťte tento příkaz:", "npm install", "npm run dev", "A je hotovo."]);
+    expect(normalizeStoryText(MARKED.links)).toEqual(["Více najdete v našem návodu nebo na https://example.com/chleba. Kůrka má být křupavá a *vláčná*.", "Další řádek."]);
+  });
+
+  it("finds the list inside a wrapped paste", () => {
+    expect(storyShape(MARKED.wrappedList)).toEqual({
+      paragraphs: [
+        "Na cestu si vezměte tyto věci, bez kterých se v horách neobejdete a které se vám budou hodit i v údolí:",
+        "• pevné boty a teplé ponožky, které jste už někdy měli na sobě a které vás neodřou",
+        "• nepromokavou bundu",
+        "• láhev s vodou",
+        "Všechno ostatní najdete na chatě, kde je i malý obchod s potravinami a s mapami okolí. Otevřeno je každý den od osmi do šesti a v neděli jen dopoledne.",
+      ],
+      wrapped: true,
+      lines: 9,
+    });
+    expect(normalizeStoryText(shape("wrapped-colon-list"))).toEqual([
+      "Na cestu si vezměte tyto věci, bez kterých se v horách neobejdete a které se vám budou hodit i v údolí:",
+      "• pevné boty a teplé ponožky – nepromokavou bundu – láhev s vodou",
+      "Všechno ostatní najdete na chatě, kde je i malý obchod s potravinami a s mapami okolí.",
+    ]);
+  });
+
+  it("leaves a wrapped line in its sentence when it only starts like a list item", () => {
+    const [paragraph, ...rest] = normalizeStoryText(MARKED.wrappedDates);
+    expect(rest).toEqual([]);
+    expect(paragraph).toBe(
+      "Na hory jsme odjeli s celou rodinou a s oběma psy až v sobotu 13. prosince ráno, protože v pátek ještě sněžilo a silnice byly – jak říkal soused – plné ledu. Domů jsme se vrátili za týden 2. ledna a byli jsme rádi, že jsme vůbec dojeli, protože cestou zpátky znovu začalo sněžit.",
+    );
+    // Wrapped at every width, the story never gains a list item or a heading.
+    const story = read("hike-story.txt");
+    const marked = WIDTHS.filter((column) => normalizeStoryText(wrapAt(story, column)).some((line) => /^(?:•|\d+\. |\*\*)/u.test(line)));
+    expect(marked).toEqual([]);
+  });
+});
+
+describe("reading a result a second time", () => {
+  // "Split the text again" runs the text of the slides through the same code. Nothing may change then.
+  const samples: Record<string, string> = { ...SHAPES, ...MARKED };
+  for (const name of ["hike-story", "trip-numbers", "paste-bakery", "paste-cabin", "paste-poem", "paste-chat", "paste-chat-punctuated", "paste-list", "paste-markdown"]) {
+    samples[name] = read(`${name}.txt`);
+    for (const column of [40, 72, 100]) {
+      samples[`${name} at ${column}`] = wrapAt(samples[name], column);
+      samples[`${name} at ${column}, dense`] = wrapAt(samples[name], column).replace(/\n\n/g, "\n");
+    }
+  }
+  for (const [name, lines] of Object.entries(TYPED_LINES)) samples[name] = lines.join("\n");
+
+  it.each(["auto", "join", "keep"] as const)("changes nothing, whatever the first reading was (%s)", (lineBreaks) => {
+    const changed: string[] = [];
+    for (const [name, text] of Object.entries(samples)) {
+      const first = normalizeStoryText(text, { lineBreaks });
+      // The paragraphs of the slides come back one per line, or with blank lines between them.
+      const kept = normalizeStoryText(first.join("\n"), { lineBreaks: "keep" });
+      const parted = normalizeStoryText(first.join("\n\n"));
+      if (JSON.stringify(kept) !== JSON.stringify(first) || JSON.stringify(parted) !== JSON.stringify(first)) changed.push(name);
+    }
+    expect(Object.keys(samples).length).toBeGreaterThan(110);
+    expect(changed).toEqual([]);
   });
 });
