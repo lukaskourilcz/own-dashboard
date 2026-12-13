@@ -7,7 +7,7 @@ import { layoutSlide, setBody, TEXT_WIDTH, bodyFont } from "@/lib/text-carousels
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { coverStyle, DEFAULT_TEXT_STYLE, type Align, type CoverSlide, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText } from "@/lib/text-carousels/normalize";
-import { tieWords, type SetLine } from "@/lib/text-carousels/typeset";
+import { balanceLines, tieWords, type SetLine } from "@/lib/text-carousels/typeset";
 
 // Two synthetic texts: a hiking story with speech, and a trip notice full of dates, sums, units and titles.
 const read = (name: string) => fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels", name), "utf8").trim();
@@ -217,6 +217,29 @@ describe("titles and pull quotes set in capitals", () => {
     expect(year.warnings).toEqual([]);
   });
 
+  it("keeps a preposition or a conjunction with its word when the lines are evened out", () => {
+    // Each pair fits the line. Evening the lines out used to build the pairs again at every narrower trial width.
+    expect(pullQuote("Vyšli jsme mezi kapradinami").lines).toEqual(["VYŠLI JSME", "MEZI KAPRADINAMI"]);
+    expect(pullQuote("Zůstaň stát před rozhodnutím").lines).toEqual(["ZŮSTAŇ STÁT", "PŘED ROZHODNUTÍM"]);
+    expect(pullQuote("Mlčel jsem, ale poslouchal").lines).toEqual(["MLČEL JSEM,", "ALE POSLOUCHAL"]);
+    expect(coverTitle("Výlet do neznáma", { titleSize: 120, style: { uppercase: false } }).lines).toEqual(["Výlet", "do neznáma"]);
+    const measure = metricsMeasureFor({ family: "figtree", weight: 900, size: 64 });
+    expect(balanceLines("VYŠLI JSME MEZI KAPRADINAMI", measure, TEXT_WIDTH).map((line) => line.replace(/\u00a0/g, " "))).toEqual(["VYŠLI JSME", "MEZI KAPRADINAMI"]);
+  });
+
+  it("lets a preposition go when the pair fits the line only without the unit tied to the number", () => {
+    const face = metricsMeasureFor({ family: "figtree", weight: 900, size: 120 });
+    const measure = (text: string) => face(upper(text));
+    const whole = measure("Přes 100 km");
+    // One pixel short of the three words: held as "PŘES 100", the tie to "KM" would make a group wider than the line.
+    expect(tieWords("Přes 100 km pěšky", measure, whole - 1)).toEqual(["Přes", "100\u00a0km", "pěšky"]);
+    expect(tieWords("Přes 100 km pěšky", measure, whole)).toEqual(["Přes\u00a0100\u00a0km", "pěšky"]);
+    // A cover keeps its size this way. Held to the wide group, this one would be set 40 px smaller.
+    const cover = coverTitle("Kapitola 8 km cesta");
+    expect(cover.lines).toEqual(["KAPITOLA", "8 KM CESTA"]);
+    expect(cover.size).toBe(156);
+  });
+
   it("holds the bonds over 600 seeded titles, set as a cover and as a pull quote", () => {
     const stats = { coverLost: 0, coverTies: 0, coverPairs: 0, coverWarnings: 0, coverWide: 0, quoteLost: 0, quoteTies: 0, quotePairs: 0, quoteWarnings: 0, quoteWide: 0 };
     for (const title of sampleTitles(600, 20261213)) {
@@ -239,9 +262,9 @@ describe("titles and pull quotes set in capitals", () => {
     expect([stats.coverLost, stats.quoteLost]).toEqual([0, 0]);
     expect([stats.coverTies, stats.quoteTies]).toEqual([0, 0]);
     expect([stats.coverWide, stats.quoteWide]).toEqual([0, 0]);
-    // Pairs that fit a line and still part: 73 covers and 22 quotes before.
-    expect(stats.coverPairs).toBeLessThanOrEqual(19);
-    expect(stats.quotePairs).toBeLessThanOrEqual(1);
+    // No pair that fits a line parts: 73 covers and 22 quotes before, 19 and 1 while evening the lines out still
+    // built the pairs again at each trial width.
+    expect([stats.coverPairs, stats.quotePairs]).toEqual([0, 0]);
     // Covers that need a third line or a smaller size than the smallest: 81 before, so the bonds cost none.
     expect(stats.coverWarnings).toBeLessThanOrEqual(81);
     expect(stats.quoteWarnings).toBe(0);

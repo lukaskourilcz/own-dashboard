@@ -325,11 +325,18 @@ export function typeset(paragraphs: string[], measure: Measure, width: number, o
  */
 export function tieWords(paragraph: string, measure?: Measure, width = Number.POSITIVE_INFINITY): string[] {
   const words = paragraph.split(" ").filter(Boolean);
+  const bonds = words.map((word, index) => (index > 0 ? bondAfter(words[index - 1], word, { previous: words[index - 2], display: measure !== undefined }) : "free"));
   const groups: string[] = [];
   words.forEach((word, index) => {
-    const bond = index > 0 ? bondAfter(words[index - 1], word, { previous: words[index - 2], display: measure !== undefined }) : "free";
-    const joined = `${groups[groups.length - 1]}${NBSP}${word}`;
-    if (bond === "tie" || (bond === "strong" && measure && measure(joined) <= width)) groups[groups.length - 1] = joined;
+    const last = groups.length - 1;
+    let join = bonds[index] === "tie";
+    if (bonds[index] === "strong" && measure) {
+      // The pair holds when it fits the line together with the words tied to it: "za 100 Kč", not only "za 100".
+      let pair = `${groups[last]}${NBSP}${word}`;
+      for (let next = index + 1; next < words.length && bonds[next] === "tie"; next += 1) pair += `${NBSP}${words[next]}`;
+      join = measure(pair) <= width;
+    }
+    if (join) groups[last] = `${groups[last]}${NBSP}${word}`;
     else groups.push(word);
   });
   return groups;
@@ -340,7 +347,11 @@ export function tieWords(paragraph: string, measure?: Measure, width = Number.PO
  * break by sense: no preposition or conjunction is left at a line end when it fits with the next word.
  */
 export function wrapLines(text: string, measure: Measure, width: number): string[] {
-  const words = tieWords(text.replace(/\s+/g, " ").trim(), measure, width);
+  return wrapGroups(tieWords(text.replace(/\s+/g, " ").trim(), measure, width), measure, width);
+}
+
+/** The fewest lines of at most `width` that hold the groups in order. A group is never cut. */
+function wrapGroups(words: string[], measure: Measure, width: number): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of words) {
@@ -359,14 +370,16 @@ export function wrapLines(text: string, measure: Measure, width: number): string
  * "ONE TWO / THREE FOUR" than "ONE TWO THREE / FOUR".
  */
 export function balanceLines(text: string, measure: Measure, width: number): string[] {
-  const greedy = wrapLines(text, measure, width);
+  // The groups are made once, at the real width: a pair that fits the line stays whole at every narrower trial.
+  const groups = tieWords(text.replace(/\s+/g, " ").trim(), measure, width);
+  const greedy = wrapGroups(groups, measure, width);
   if (greedy.length < 2) return greedy;
   let low = 0;
   let high = width;
   let best = greedy;
   for (let step = 0; step < 12; step += 1) {
     const middle = (low + high) / 2;
-    const attempt = wrapLines(text, measure, middle);
+    const attempt = wrapGroups(groups, measure, middle);
     if (attempt.length <= greedy.length && attempt.every((line) => measure(line) <= middle || !line.includes(" "))) {
       best = attempt;
       high = middle;
