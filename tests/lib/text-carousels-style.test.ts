@@ -118,7 +118,7 @@ describe("formatted text", () => {
       measureStyle: (style) => figtreeMeasureFor({ weight: style.bold ? 800 : 600, size: 36 }),
     });
     const words = set.paragraphs.flat().flatMap((line) => line.words.map((word) => word.runs.map((run) => run.text).join("")));
-    expect(words.join(" ").replace(/ /g, " ")).toBe(plainText(body));
+    expect(words.join(" ").replace(/\u00a0/g, " ")).toBe(plainText(body));
   });
 });
 

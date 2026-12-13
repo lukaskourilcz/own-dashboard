@@ -38,7 +38,7 @@ export type TypesetOptions = {
   measureStyle?: StyleMeasure;
 };
 
-const NBSP = " ";
+const NBSP = "\u00a0";
 /** Spaces may shrink to this share of their width before a line counts as too full (the lower limit Czech typesetting names for a word space). */
 const MIN_SPACE = 0.75;
 /** A line that cannot be justified (one word) is worse than any amount of stretch. */
