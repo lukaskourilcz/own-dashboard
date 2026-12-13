@@ -18,6 +18,7 @@ import { Choice } from "./style-controls";
 import { warningText } from "./slide-issues";
 import { slidePositions } from "./slide-strip";
 import type { StudioRenderer } from "./use-studio-renderer";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 type Strings = (typeof textCarousels)["en"];
 export type ExportScope = SlideScope;
@@ -142,6 +143,11 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   onJump: (slideId: string) => void;
   t: Strings;
 }) {
+  // Focus goes back to what opened the dialog, unless a jump to a slide has taken it in the meantime.
+  const returnFocus = useReturnFocus(open);
+  const returnFocusIfLost = (event: Event) => {
+    if (!document.activeElement || document.activeElement === document.body) returnFocus(event);
+  };
   const e = t.exporter;
   // The three buttons fill `picked`; ticking a thumbnail by hand leaves no button pressed.
   const [scope, setScope] = useState<ExportScope | "custom">(initialScope);
@@ -316,7 +322,7 @@ export function ExportDialog({ open, onOpenChange, deck, name, activeId, selecte
   const scopes: ExportScope[] = ["all", "selected", "current"];
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <DialogContent className="max-w-lg" data-testid="carousel-export-dialog">
+      <DialogContent className="max-w-lg" data-testid="carousel-export-dialog" onCloseAutoFocus={returnFocusIfLost}>
         <DialogHeader>
           <DialogTitle>{e.title}</DialogTitle>
           <DialogDescription className="sr-only">{e.which}</DialogDescription>

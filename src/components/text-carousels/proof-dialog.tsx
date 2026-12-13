@@ -9,6 +9,7 @@ import { slideHeight, SLIDE_WIDTH, type Deck } from "@/lib/text-carousels/model"
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
 import { slideLabel, slidePositions } from "./slide-strip";
 import type { StudioRenderer } from "./use-studio-renderer";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 type Strings = (typeof textCarousels)["en"];
 
@@ -31,6 +32,7 @@ export function ProofDialog({ open, onOpenChange, deck, slideId, onStep, rendere
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
   const height = slideHeight(deck);
+  const returnFocus = useReturnFocus(open);
   // Heard on the window: at the first and the last slide the focused arrow button goes disabled and focus falls to
   // the page, where a handler on the dialog would no longer hear the keys.
   useEffect(() => {
@@ -48,6 +50,7 @@ export function ProofDialog({ open, onOpenChange, deck, slideId, onStep, rendere
       <DialogContent
         className="w-auto max-w-[96vw] p-3"
         data-testid="carousel-proof-dialog"
+        onCloseAutoFocus={returnFocus}
       >
         <DialogHeader className="mb-2">
           <DialogTitle className="text-sm">{t.proof.title(index + 1, deck.slides.length)}</DialogTitle>

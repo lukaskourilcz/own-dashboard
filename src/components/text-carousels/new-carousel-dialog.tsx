@@ -18,6 +18,7 @@ import type { CarouselStore } from "./use-carousel-store";
 import { previewBodies, SplitPreview, type SplitState } from "./split-preview";
 import { Choice, Legend } from "./style-controls";
 import type { StudioRenderer } from "./use-studio-renderer";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 /**
  * Resolves once the browser has painted the current state, so a busy label shows before heavy work starts. A tab
@@ -128,6 +129,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const strings = textCarousels[lang];
   const t = strings.create;
   const id = useId();
+  const returnFocus = useReturnFocus(open);
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
@@ -257,6 +259,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       <DialogContent
         className="max-w-2xl lg:max-w-5xl"
         data-testid="new-carousel-dialog"
+        onCloseAutoFocus={returnFocus}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           story.current?.focus();

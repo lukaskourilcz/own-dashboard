@@ -2,6 +2,7 @@
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { useReturnFocus } from "@/lib/use-return-focus";
 
 type Strings = (typeof textCarousels)["en"];
 type ShortcutKey = keyof Strings["shortcuts"]["actions"];
@@ -47,9 +48,10 @@ const GROUPS: Array<{ group: keyof Strings["shortcuts"]["groups"]; keys: Shortcu
 /** The editor's keyboard shortcuts in three groups. */
 export function ShortcutsDialog({ open, onOpenChange, t }: { open: boolean; onOpenChange: (open: boolean) => void; t: Strings }) {
   const s = t.shortcuts;
+  const returnFocus = useReturnFocus(open);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl" data-testid="carousel-shortcuts-dialog">
+      <DialogContent className="max-w-3xl" data-testid="carousel-shortcuts-dialog" onCloseAutoFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle>{s.title}</DialogTitle>
           <DialogDescription>{s.help}</DialogDescription>
