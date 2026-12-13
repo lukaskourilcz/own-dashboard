@@ -322,6 +322,70 @@ describe("even slides", () => {
   });
 });
 
+describe("a heading and the text under it", () => {
+  // One sentence of 317 characters: at 40 px on a square slide it fits under a heading, with nothing to spare for
+  // the paragraph after it.
+  const LONG = "Vlak stál na nádraží a nikdo nevystupoval, jen průvodčí chodil po peronu a díval se na hodiny, které ukazovaly půl čtvrté ráno, a z komína staré výtopny stoupal tenký proužek kouře, který se ztrácel v mlze nad kolejemi, zatímco v čekárně dřímal muž s kufrem na klíně a čekal na spoj, který měl přijet už před hodinou.";
+  const HEADING = "**Druhá kapitola**";
+  const TAIL = "Potom se rozednilo. Vlak konečně přijel.";
+  const bodiesOf = (sentence: string, format: Format, size: number, tail: string) => {
+    const text = `Úvodní odstavec příběhu o noční cestě.\n\n## Druhá kapitola\n\n${sentence}${tail ? `\n\n${tail}` : ""}`;
+    const { deck } = createDeck({ text, title: "Noční vlak", subtitle: "", size, format }, measureFor);
+    return { bodies: textSlides(deck).map((slide) => slide.body), size: deck.bodySize };
+  };
+
+  it("keeps a heading on the slide of the sentence that fits under it", () => {
+    // Heading and sentence on one slide and sentence and last paragraph on one slide are equally even, and the
+    // heading was the one left alone.
+    expect(bodiesOf(LONG, "1:1", 40, TAIL).bodies).toEqual(["Úvodní odstavec příběhu o noční cestě.", `${HEADING}\n${LONG}`, TAIL]);
+  });
+
+  it("cuts a sentence that fits a slide but not the room under its heading", () => {
+    // The sentence under the heading grows a word at a time, with and without a paragraph after it. Before, the
+    // heading stood alone on 406 of these 2,916 decks. The price: on 198 of them a sentence that fits a slide by
+    // itself is cut in two so that its start stays with the heading. The decks have 7,717 slides, 130 fewer.
+    const words = `${LONG} ${LONG} ${LONG}`.replace(/\./g, ",").split(" ");
+    const stats = { decks: 0, alone: 0, tooTall: 0, changed: 0, shrunk: 0, slides: 0, cutThoughItFits: 0 };
+    for (const format of FORMATS) {
+      const limit = splitHeight(FORMAT_HEIGHTS[format]);
+      for (const size of [36, 40, 44]) {
+        for (const tail of [TAIL, ""]) {
+          for (let count = 10; count <= words.length; count += 1) {
+            const sentence = `${words.slice(0, count).join(" ").replace(/,$/, "")}.`;
+            const made = bodiesOf(sentence, format, size, tail);
+            stats.decks += 1;
+            stats.slides += made.bodies.length;
+            if (made.size !== size) stats.shrunk += 1;
+            if (made.bodies.includes(HEADING)) stats.alone += 1;
+            if (made.bodies.some((body) => heightOfBody(body, made.size) > limit)) stats.tooTall += 1;
+            if (made.bodies.join(" ").replace(/\s+/g, " ") !== `Úvodní odstavec příběhu o noční cestě. ${HEADING} ${sentence}${tail ? ` ${tail}` : ""}`) stats.changed += 1;
+            if (!made.bodies.some((body) => body.includes(sentence)) && heightOfBody(sentence, made.size) <= limit) stats.cutThoughItFits += 1;
+          }
+        }
+      }
+    }
+    expect(stats).toEqual({ decks: 2_916, alone: 0, tooTall: 0, changed: 0, shrunk: 0, slides: 7_717, cutThoughItFits: 198 });
+  });
+
+  it("gives the heading no slide of its own when more slides are asked for than the text has sentences", () => {
+    const paragraphs = [HEADING, "První věta o vlaku. Druhá věta o lese. Třetí věta o sněhu."];
+    const held = (slides: number) => paginateStory(paragraphs, { size: 36, measureFor, slides });
+    expect(held(3)).toMatchObject({ bodies: [`${HEADING}\nPrvní věta o vlaku.`, "Druhá věta o lese.", "Třetí věta o sněhu."], count: { asked: 3, outcome: "met" } });
+    expect(held(4)).toMatchObject({ bodies: held(3).bodies, count: { asked: 4, outcome: "fewer" } });
+  });
+
+  it("leaves a heading that fills more than half of a slide, and a bold paragraph of two sentences, as they were", () => {
+    // Half a slide is too little room to cut the next sentence into: such a heading may stand alone.
+    const tall = `**${BAKERY_SENTENCES.slice(0, 3).join(" ").replace(/\./g, ",")}**`;
+    const height = splitHeight(FORMAT_HEIGHTS["1:1"]);
+    expect(heightOfBody(tall, 44)).toBeGreaterThan(height / 2);
+    const split = paginateStory([tall, LONG, TAIL], { size: 44, measureFor, height });
+    expect(split.bodies).toEqual([tall, `${LONG}\n${TAIL}`]);
+    const bold = "**První věta o vlaku. Druhá věta o lese.**";
+    expect(paginateStory([bold, "Třetí věta o sněhu."], { size: 36, measureFor, slides: 3 }).bodies).toEqual(["**První věta o vlaku.**", "**Druhá věta o lese.**", "Třetí věta o sněhu."]);
+  });
+});
+
 describe("slides that continue a paragraph", () => {
   it("says which bodies start inside a paragraph", () => {
     const paragraphs = normalizeStoryText(`${STORY}\n\n${BAKERY}`);

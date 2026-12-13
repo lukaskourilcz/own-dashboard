@@ -213,6 +213,10 @@ const PARAGRAPH_BREAK_COST = 4;
 const QUOTE_BREAK_COST = 8;
 /** One line of a cut paragraph alone at the bottom or the top of a slide. */
 const LONE_LINE_COST = 6;
+/** A heading on a slide with none of the text under it: dearer than any other choice of breaks. */
+const LONE_HEADING_COST = 1_000;
+/** A heading as a pasted story holds it: a paragraph that is bold from its first character to its last. */
+const HEADING = /^\*\*(?:[^*]|\*(?!\*))+\*\*$/u;
 
 type Options = {
   size: number;
@@ -488,13 +492,24 @@ function paginateAt(paragraphs: string[], setting: Setting): Plan {
 /**
  * A group of paragraphs ready to be split at one setting: its units, a sentence taller than a slide already cut
  * into pieces. `measured` measures a candidate slide (units start to end) once. `reach[start]` is where a slide
- * that starts at `start` must end at the latest for its body to stay within 2,000 characters.
+ * that starts at `start` must end at the latest for its body to stay within 2,000 characters. `lead` is 1 when the
+ * group opens with a heading that text follows: that unit should not get a slide to itself.
  */
-type Prepared = { units: Unit[]; measured: (start: number, end: number) => Measured; reach: number[] };
+type Prepared = { units: Unit[]; measured: (start: number, end: number) => Measured; reach: number[]; lead: number };
 
 function prepareGroup(paragraphs: string[], setting: Setting): Prepared {
   const room: Room = { heightOf: (list, next) => measure(list, next, setting).height, limit: setting.height };
-  const units = unitsOf(paragraphs).flatMap((unit, index, all) => (fitsIn(room, [unit], all[index + 1]) ? [unit] : splitTallUnit(unit, all[index + 1], room)));
+  const all = unitsOf(paragraphs);
+  // A heading counts when text follows it and it leaves at least half of the slide for that text.
+  const headed = paragraphs.length > 1 && HEADING.test(paragraphs[0]) && all[1].startsParagraph && room.heightOf([all[0]]) * 2 <= room.limit;
+  const lead = headed ? 1 : 0;
+  // The sentence after a heading has the room the heading leaves. One that fits a slide but not that room is cut,
+  // so that its start stays under the heading; only its first piece is measured there.
+  const under: Room = { heightOf: (list, next) => room.heightOf(list[0].startsParagraph ? [all[0], ...list] : list, next), limit: room.limit };
+  const units = all.flatMap((unit, index) => {
+    const space = headed && index === 1 ? under : room;
+    return fitsIn(space, [unit], all[index + 1]) ? [unit] : splitTallUnit(unit, all[index + 1], space);
+  });
   const n = units.length;
   const cut = setting.startCount ? cutLines(units, setting.startCount) : null;
   // Each candidate slide (units start to end) is measured once.
@@ -510,7 +525,7 @@ function prepareGroup(paragraphs: string[], setting: Setting): Prepared {
     }
     reach.push(end);
   }
-  return { units, measured, reach };
+  return { units, measured, reach, lead };
 }
 
 /** The bodies of a group whose slides end at `ends`. */
@@ -524,7 +539,7 @@ function slidesOf(units: Unit[], ends: number[]): Pick<Plan, "bodies" | "continu
 
 function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodies" | "continues"> {
   const { height } = setting;
-  const { units, measured, reach } = prepareGroup(paragraphs, setting);
+  const { units, measured, reach, lead } = prepareGroup(paragraphs, setting);
   const n = units.length;
   if (!n) return { bodies: [], continues: [] };
   const best = new Array<number>(n + 1).fill(Number.POSITIVE_INFINITY);
@@ -540,6 +555,7 @@ function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodi
       let cost = 10;
       if (!last) cost += 100 * (1 - fill) ** 2 + (units[end].startsParagraph ? 0 : PARAGRAPH_BREAK_COST) + (units[end].quoted ? QUOTE_BREAK_COST : 0);
       else if (fill < 0.3 && start > 0) cost += 40;
+      if (lead && start === 0 && end === lead) cost += LONE_HEADING_COST;
       if (best[start] + cost < best[end]) {
         best[end] = best[start] + cost;
         from[end] = start;
@@ -548,7 +564,7 @@ function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodi
   }
   const ends: number[] = [];
   for (let end = n; end > 0; end = from[end]) ends.unshift(end);
-  const even = ends.length > 1 ? evenEnds(units, ends.length, measured, height, reach) : null;
+  const even = ends.length > 1 ? evenEnds(units, ends.length, measured, height, reach, lead) : null;
   return slidesOf(units, even ?? ends);
 }
 
@@ -557,9 +573,10 @@ function paginateGroup(paragraphs: string[], setting: Setting): Pick<Plan, "bodi
  * height is from an even share of the text. The first pass fills every slide as far as it goes and leaves the
  * remainder on the last one; this pass spreads the same text over the same number of slides. Breaks inside a
  * paragraph and inside speech cost what they cost in the first pass, and a cut paragraph should not leave one line
- * alone at the bottom of a slide or carry one line alone to the top of the next. Returns where each slide ends.
+ * alone at the bottom of a slide or carry one line alone to the top of the next. A heading (`lead`) should not be
+ * left on a slide with none of the text under it. Returns where each slide ends.
  */
-function evenEnds(units: Unit[], count: number, measured: (start: number, end: number) => Measured, height: number, reach: number[]): number[] | null {
+function evenEnds(units: Unit[], count: number, measured: (start: number, end: number) => Measured, height: number, reach: number[], lead: number): number[] | null {
   const n = units.length;
   const share = measured(0, n).height / count;
   // Where the paragraph of each unit starts and ends.
@@ -586,6 +603,7 @@ function evenEnds(units: Unit[], count: number, measured: (start: number, end: n
           if (!units[end].startsParagraph && paragraphStart[end - 1] >= start && bottom === 1) cost += LONE_LINE_COST;
         }
         if (start > 0 && !units[start].startsParagraph && paragraphEnd[start] <= end && top === 1) cost += LONE_LINE_COST;
+        if (lead && start === 0 && end === lead) cost += LONE_HEADING_COST;
         if (costs[start] + cost < next[end]) {
           next[end] = costs[start] + cost;
           from[end] = start;
@@ -626,7 +644,7 @@ type Fit = { count: number; ends: number[] };
 function evenSplit(group: Prepared, count: number, height: number): Fit {
   const n = group.units.length;
   for (let slides = Math.max(1, count); slides < n; slides += 1) {
-    const ends = evenEnds(group.units, slides, group.measured, height, group.reach);
+    const ends = evenEnds(group.units, slides, group.measured, height, group.reach, group.lead);
     if (ends) return { count: slides, ends };
   }
   return { count: n, ends: group.units.map((_, index) => index + 1) };
@@ -742,8 +760,8 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
    *
    * The story fits a candidate when its parts (the text between forced breaks), each on the fewest slides it can
    * have there, take no more than `wanted` slides together. The slides left over go, one at a time, to the part
-   * whose slides are then the fullest; a part never gets more slides than it has sentences. Every part is then
-   * spread evenly over its slides.
+   * whose slides are then the fullest; a part never gets more slides than it has sentences, its heading not
+   * counted. Every part is then spread evenly over its slides.
    *
    * A story that fits no candidate gets the fewest slides it can have at the last one, at the first candidate that
    * still gives that number. Null when even that is more than a carousel holds: the automatic split cuts it.
@@ -772,7 +790,7 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
       for (let left = wanted - needed; left > 0; left -= 1) {
         let fullest = -1;
         parts.forEach((part, at) => {
-          if (counts[at] < part.units.length && (fullest < 0 || heights[at] / counts[at] > heights[fullest] / counts[fullest])) fullest = at;
+          if (counts[at] < part.units.length - part.lead && (fullest < 0 || heights[at] / counts[at] > heights[fullest] / counts[fullest])) fullest = at;
         });
         // Every part has a slide for each of its sentences: the story has fewer places to break than slides asked.
         if (fullest < 0) break;
