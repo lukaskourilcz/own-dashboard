@@ -53,10 +53,10 @@ import {
   removeSlides,
   resplitDeck,
   splitSlideAt,
-  styleSlides,
   updateSlide,
 } from "@/lib/text-carousels/deck";
 import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
+import { applyLook, resetOwnLooks, styleInScope, type LookScope } from "@/lib/text-carousels/looks";
 import {
   ACCENTS,
   BAND_POSITIONS,
@@ -84,11 +84,14 @@ import {
   type TextStyle,
 } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
+import { CaptionPreview } from "./caption-preview";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
 import { scrollShift, slideAfterHistoryStep, unusedUploads } from "./editor-helpers";
 import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
+import { LookPresets, LookScopeSwitch } from "./look-presets";
+import { OutlineEditor } from "./outline-editor";
 import { PhotoLibrary } from "./photo-library";
 import { ProofDialog } from "./proof-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -245,6 +248,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const [proofing, setProofing] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [view, setView] = useState<StripView>("strip");
+  const [lookScope, setLookScope] = useState<LookScope>("slide");
+  // The Text tab shows one slide's field or every slide's text in one column.
+  const [outline, setOutline] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope | null>(null);
   const [finding, setFinding] = useState(false);
   const [fontError, setFontError] = useState(false);
@@ -392,7 +398,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const next = deck.slides[index + 1];
 
   const changeSlide = (next: Partial<Slide>, key?: string) => change((current) => updateSlide(current, slide.id, next), key ? `${slide.id}:${key}` : undefined);
-  const changeStyle = (next: Partial<TextStyle>, key: string) => change((current) => styleSlides(current, [slide.id], next), `style:${slide.id}:${key}`);
+  // With nothing ticked, "selected" has no slides of its own and falls back to the slide being edited.
+  const scope: LookScope = lookScope === "selected" && !selected.length ? "slide" : lookScope;
+  const changeStyle = (next: Partial<TextStyle>, key: string) => change((current) => styleInScope(current, scope, slide.id, selected, next), `style:${scope}:${slide.id}:${key}`);
   const changeDeckStyle = (next: Partial<DeckStyle>, key: string) => change((current) => ({ ...current, style: { ...current.style, ...next } }), `deck:${key}`);
   const changeCover = (next: Partial<CoverStyle>, key: string) => change((current) => {
     const cover = current.slides.find((item) => item.id === slide.id);
@@ -800,6 +808,32 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
 
             <div role="tabpanel" id={`${fieldId}-panel`} aria-labelledby={`${fieldId}-tab-${tab}`} className="space-y-4">
               {tab === "text" && (
+                <Choice legend={t.outline.view} options={["slide", "outline"] as const} value={outline ? "outline" : "slide"} labels={t.outline.views} onChange={(next) => setOutline(next === "outline")} />
+              )}
+              {tab === "text" && outline && (
+                <OutlineEditor
+                  deck={deck}
+                  activeId={slide.id}
+                  issues={issueMarks}
+                  onActivate={setActiveId}
+                  onChangeBody={(id, text) => change((current) => updateSlide(current, id, { body: text }), `${id}:body`)}
+                  onSplit={(id, caret) => withNew(splitSlideAt(deck, id, caret))}
+                  onMergeUp={(id) => {
+                    const above = deck.slides[deck.slides.findIndex((item) => item.id === id) - 1];
+                    if (above?.kind !== "text") return;
+                    change((current) => mergeWithNext(current, above.id));
+                    setActiveId(above.id);
+                  }}
+                  onRemove={(id) => {
+                    const at = deck.slides.findIndex((item) => item.id === id);
+                    const neighbour = deck.slides[at + 1] ?? deck.slides[at - 1];
+                    change((current) => removeSlide(current, id));
+                    if (id === slide.id && neighbour) setActiveId(neighbour.id);
+                  }}
+                  t={t}
+                />
+              )}
+              {tab === "text" && !outline && (
                 <>
                   {warnings.length > 0 && (
                     <ul className="space-y-1 text-sm" aria-live="polite">
@@ -847,8 +881,12 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                 </>
               )}
 
+              {tab === "look" && (
+                <LookPresets deck={deck} onApply={(preset) => change((current) => applyLook(current, preset))} onResetOwn={() => change(resetOwnLooks)} t={t} />
+              )}
               {tab === "look" && textSlide && look && (
-                <div className="space-y-4">
+                <div className="space-y-4 border-t border-border pt-4">
+                  <LookScopeSwitch value={scope} onChange={setLookScope} selected={selected.length} t={t} />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-foreground">{t.style.slideLook}</h3>
                     {ownLook && <p className="text-xs text-foreground-muted">{t.style.own}</p>}
@@ -870,7 +908,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               )}
 
               {tab === "look" && coverSlide && (
-                <div className="space-y-4">
+                <div className="space-y-4 border-t border-border pt-4">
                   <h3 className="text-sm font-semibold text-foreground">{t.style.coverLook}</h3>
                   <CoverStyleControls slide={coverSlide} look={coverStyle(deck, coverSlide)} onSlide={(next, key) => changeSlide(next, key)} onStyle={changeCover} t={t} />
                   <AccentPicker value={deck.accent} onChange={(accent) => change((current) => ({ ...current, accent }))} t={t} />
@@ -929,6 +967,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                     <Button variant="outline" size="sm" disabled={!deck.caption} onClick={() => void copyCaption()}><ClipboardCopy aria-hidden="true" />{e.copyCaption}</Button>
                     {captionCopied && <span role="status" className={cn("text-xs", captionCopied === "ok" ? "text-success" : "text-destructive")}>{captionCopied === "ok" ? e.copied : e.copyFailed}</span>}
                   </div>
+                  <CaptionPreview deck={deck} renderer={renderer} t={t} />
                 </div>
               )}
             </div>
