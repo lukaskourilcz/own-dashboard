@@ -653,9 +653,10 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   };
 
   return (
-    // `--picture-top` is where the picture sticks on a narrow window: at the top of the window on a phone, where
-    // the header scrolls away, and under the header from md up, where the header sticks.
-    <div ref={root} className="space-y-4 [--picture-top:0px] md:[--picture-top:var(--editor-header)]" data-testid="carousel-editor" style={{ "--editor-header": `${headerHeight}px` } as CSSProperties}>
+    // `--stuck-header` is how much of the window's top the header covers while the page scrolls: nothing on a
+    // phone, where the header scrolls away, and its height from md up, where it sticks. The picture on a narrow
+    // window and the thumbnails keep clear of it.
+    <div ref={root} className="space-y-4 [--stuck-header:0px] md:[--stuck-header:var(--editor-header)]" data-testid="carousel-editor" style={{ "--editor-header": `${headerHeight}px` } as CSSProperties}>
       <div ref={header} className="-mx-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border bg-background/95 px-4 py-1.5 backdrop-blur md:sticky md:top-0 md:z-20 md:-mx-6 md:px-6">
         <IconButton label={e.back} onClick={onBack}><ArrowLeft aria-hidden="true" /></IconButton>
         <Input
@@ -736,9 +737,9 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={() => removeOne(slide.id)}><Trash2 aria-hidden="true" /></IconButton>
             </div>
           </div>
-          {/* On a narrow window the picture sticks at `--picture-top`, on a ground as wide as the page that hides
+          {/* On a narrow window the picture sticks under `--stuck-header`, on a ground as wide as the page that hides
               what scrolls beneath it. Its own padding replaces the column's gaps there. */}
-          <div className="max-lg:sticky max-lg:top-[var(--picture-top)] max-lg:z-10 max-lg:-mt-2 max-lg:mb-0 max-lg:bg-background max-lg:py-2 max-md:-mx-4 max-md:px-4 md:max-lg:-mx-6 md:max-lg:px-6">
+          <div className="max-lg:sticky max-lg:top-[var(--stuck-header)] max-lg:z-10 max-lg:-mt-2 max-lg:mb-0 max-lg:bg-background max-lg:py-2 max-md:-mx-4 max-md:px-4 md:max-lg:-mx-6 md:max-lg:px-6">
             {/* As wide as the column, but never taller than the window on a wide one, so the whole slide stays in
                 view; on a narrow one at most 38 % of the window's height, so the fields keep the rest. A click on
                 the picture puts the caret into its text; the keyboard reaches the field with Tab. */}
@@ -775,7 +776,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
 
         {/* On a narrow window the picture sticks over these fields, so a control that Tab scrolls to stops below
             the picture (its height and padding, and where it sticks), not behind it. */}
-        <Card className="max-lg:mt-4 max-lg:[&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[calc(38dvh+1.5rem+var(--picture-top))]">
+        <Card className="max-lg:mt-4 max-lg:[&_:is(a,button,input,select,textarea,[tabindex])]:scroll-mt-[calc(38dvh+1.5rem+var(--stuck-header))]">
           <CardContent className="space-y-4 pt-3">
             {/* One row that scrolls sideways on a narrow window; the padding keeps the focus ring, which a
                 scrolling box cuts off at its edge, in view. On a wide window the tabs wrap. */}

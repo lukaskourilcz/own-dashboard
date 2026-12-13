@@ -70,7 +70,8 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
         onKeyDown={onKey}
         // A button is pressed when Space is let go; here Space ticks the slide and has done so on the way down.
         onKeyUp={(event) => { if (event.key === " ") event.preventDefault(); }}
-        className={cn("block rounded-md border-2 p-0.5 focus-ring", active ? "border-primary" : "border-transparent hover:border-border-strong", slide.hidden && "opacity-50")}
+        // A thumbnail that focus scrolls to stops below the editor's header where that sticks, not behind it.
+        className={cn("block scroll-mt-[calc(var(--stuck-header,0px)+0.5rem)] rounded-md border-2 p-0.5 focus-ring", active ? "border-primary" : "border-transparent hover:border-border-strong", slide.hidden && "opacity-50")}
       >
         <CarouselCanvas layout={layout} renderer={renderer} label="" width={width} format={deck.format} decorative />
       </button>
