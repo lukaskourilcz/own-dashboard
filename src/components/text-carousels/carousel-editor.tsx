@@ -84,6 +84,7 @@ import {
 } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
+import { unusedUploads } from "./editor-helpers";
 import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
@@ -237,8 +238,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const running = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const savedUploads = useRef(uploadPaths(carousel.deck));
-  const sessionUploads = useRef(new Set<string>());
+  /** Every upload this editor has seen: the ones in the carousel as it was opened and the ones added since. */
+  const uploads = useRef(new Set(uploadPaths(carousel.deck)));
   const { save, discardUploads } = store;
 
   const flushRef = useRef<() => Promise<boolean>>(async () => true);
@@ -264,12 +265,6 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
           saved = latest.current;
           await save(carousel.id, saved.title.trim().slice(0, 200), saved.deck);
           stored.current = saved;
-          // Uploads no longer on any slide or in the library are removed from storage once the deck without them is saved.
-          const used = uploadPaths(saved.deck);
-          const orphaned = [...new Set([...savedUploads.current, ...sessionUploads.current])].filter((path) => !used.has(path));
-          savedUploads.current = used;
-          for (const path of orphaned) sessionUploads.current.delete(path);
-          void discardUploads(orphaned);
         } while (again.current && !sameSnapshot(latest.current, saved));
         // An edit made while the save was on its way is not saved yet: the status says so and the timer saves it.
         const done = sameSnapshot(latest.current, saved);
@@ -285,7 +280,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     })();
     running.current = run;
     return run;
-  }, [carousel.id, save, discardUploads, arm]);
+  }, [carousel.id, save, arm]);
 
   useEffect(() => {
     // Unchanged values (the first render, or an effect run again by Strict Mode) are not an edit.
@@ -297,12 +292,31 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
 
   // Unsaved edits are saved when the editor closes or the page is hidden, and the page warns before it is left with them.
   const pending = saveState === "dirty" || saveState === "saving" || saveState === "failed";
-  const pendingRef = useRef(pending);
+  const discardRef = useRef(discardUploads);
   useEffect(() => {
     flushRef.current = flush;
-    pendingRef.current = pending;
+    discardRef.current = discardUploads;
   });
-  useEffect(() => () => { if (pendingRef.current) void flushRef.current(); }, []);
+  // Closing the editor saves what is left and only then removes the uploads the carousel no longer uses. Until
+  // then they stay in storage, because Undo can bring a removed photo back.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    // One set for the editor's whole life; photos added later are in it by the time the editor closes.
+    const seen = uploads.current;
+    return () => {
+      mounted.current = false;
+      // In development React takes a new component down for a moment and puts it back; that is not a close.
+      queueMicrotask(() => {
+        if (mounted.current) return;
+        void (async () => {
+          const saved = running.current || !sameSnapshot(latest.current, stored.current) ? await flushRef.current() : true;
+          const unused = saved ? unusedUploads(seen, latest.current.deck) : [];
+          if (unused.length) void discardRef.current(unused);
+        })();
+      });
+    };
+  }, []);
   useEffect(() => {
     if (!pending) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -363,7 +377,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     setActiveId(result.id);
   };
   const recordUploads = (photos: Photo[]) => {
-    for (const photo of photos) if (photo.kind === "upload") sessionUploads.current.add(photo.path);
+    for (const photo of photos) if (photo.kind === "upload") uploads.current.add(photo.path);
   };
   const go = (step: number) => {
     const next = deck.slides[Math.min(deck.slides.length - 1, Math.max(0, index + step))];
