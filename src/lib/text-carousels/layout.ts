@@ -30,7 +30,8 @@ export const TEXT_WIDTH = SLIDE_WIDTH - 2 * TEXT_BAND.padX;
 /** The tallest text a band can hold. */
 export const CONTENT_MAX = SLIDE_HEIGHT - 2 * TEXT_BAND.marginY - 2 * TEXT_BAND.padY;
 
-const TITLE = { weight: 900 as const, lineHeight: 0.98, max: 240, min: 96, step: 4, maxLines: 2, padX: 64, padY: 44 };
+/** A title stays on one line down to `oneLineMin` before it may take a second line. */
+const TITLE = { weight: 900 as const, lineHeight: 0.98, max: 240, min: 96, oneLineMin: 120, step: 4, maxLines: 2, padX: 64, padY: 44 };
 const SUBTITLE = { weight: 800 as const, max: 50, min: 28, padX: 34, padY: 24, maxWidth: SLIDE_WIDTH * 0.82 };
 const COVER_BAND = { top: 0.6 * SLIDE_HEIGHT, bottomMargin: 64, alpha: 0.72 };
 
@@ -54,6 +55,29 @@ export type SlideWarning =
   | { kind: "too-wide"; words: string[] };
 
 export type SlideLayout = { ops: DrawOp[]; warnings: SlideWarning[] };
+
+/** Remembers widths per font and text, so splitting a long story measures each word once per size. */
+export function memoMeasureFor(measureFor: MeasureFor): MeasureFor {
+  const fonts = new Map<string, Measure>();
+  return (font) => {
+    const key = `${font.weight}/${font.size}`;
+    let measure = fonts.get(key);
+    if (!measure) {
+      const raw = measureFor(font);
+      const widths = new Map<string, number>();
+      measure = (text) => {
+        let width = widths.get(text);
+        if (width === undefined) {
+          width = raw(text);
+          widths.set(text, width);
+        }
+        return width;
+      };
+      fonts.set(key, measure);
+    }
+    return measure;
+  };
+}
 
 export function bodyFont(size: number): FontSpec {
   return { weight: BODY.weight, size };
@@ -109,7 +133,9 @@ export function layoutCover(slide: CoverSlide, deck: Deck, measureFor: MeasureFo
   let bandHeight = 0;
   if (title) {
     // The shadow reaches three offsets to the right, so the title keeps that much room.
-    fittedTitle = fitLines(title, TITLE.weight, TITLE.max, TITLE.min, TITLE.step, TITLE.maxLines, SLIDE_WIDTH - 2 * TITLE.padX - 0.09 * TITLE.max, measureFor);
+    const width = SLIDE_WIDTH - 2 * TITLE.padX - 0.09 * TITLE.max;
+    const oneLine = fitLines(title, TITLE.weight, TITLE.max, TITLE.oneLineMin, TITLE.step, 1, width, measureFor);
+    fittedTitle = oneLine.fits ? oneLine : fitLines(title, TITLE.weight, TITLE.max, TITLE.min, TITLE.step, TITLE.maxLines, width, measureFor);
     if (!fittedTitle.fits) warnings.push({ kind: "overflow" });
     bandHeight = fittedTitle.lines.length * fittedTitle.size * TITLE.lineHeight + 2 * TITLE.padY;
   }

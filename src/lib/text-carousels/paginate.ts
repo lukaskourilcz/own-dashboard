@@ -1,5 +1,5 @@
 import { BODY_SIZE_MIN, MAX_SLIDES } from "./model";
-import { bodyHeight, CONTENT_MAX, setBody, type MeasureFor } from "./layout";
+import { bodyHeight, CONTENT_MAX, memoMeasureFor, setBody, type MeasureFor } from "./layout";
 
 /**
  * Splits a story into slide bodies. Breaks fall between sentences and, where possible, at a paragraph end; a
@@ -93,11 +93,12 @@ function paginateAt(paragraphs: string[], size: number, measureFor: MeasureFor, 
 export function paginateStory(paragraphs: string[], options: Options): Pagination {
   const maxSlides = options.maxSlides ?? MAX_SLIDES - 1;
   const height = options.height ?? CONTENT_MAX;
+  const measureFor = memoMeasureFor(options.measureFor);
   for (let size = options.size; size >= BODY_SIZE_MIN; size -= 2) {
-    const bodies = paginateAt(paragraphs, size, options.measureFor, height);
+    const bodies = paginateAt(paragraphs, size, measureFor, height);
     if (bodies.length <= maxSlides) return { bodies, size, truncated: false };
   }
-  const bodies = paginateAt(paragraphs, BODY_SIZE_MIN, options.measureFor, height);
+  const bodies = paginateAt(paragraphs, BODY_SIZE_MIN, measureFor, height);
   return { bodies: bodies.slice(0, maxSlides), size: BODY_SIZE_MIN, truncated: true };
 }
 
@@ -105,7 +106,8 @@ export function paginateStory(paragraphs: string[], options: Options): Paginatio
  * Splits one slide's body where it stops fitting: the head is the longest run of whole sentences (or words, when a
  * single sentence is too tall) that fits `height`; the tail is what should move to the next slide.
  */
-export function splitOverflow(body: string, size: number, measureFor: MeasureFor, height: number): { head: string; tail: string } {
+export function splitOverflow(body: string, size: number, rawMeasureFor: MeasureFor, height: number): { head: string; tail: string } {
+  const measureFor = memoMeasureFor(rawMeasureFor);
   const paragraphs = body.split("\n").map((line) => line.trim()).filter(Boolean);
   const units = unitsOf(paragraphs);
   const heightOf = (list: Unit[]) => bodyHeight(setBody(bodyOf(list), size, measureFor), size);
