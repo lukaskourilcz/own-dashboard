@@ -441,7 +441,10 @@ describe("the boxes for missing covers", () => {
 
   it("marks the boxes for a light background so they are drawn dark", () => {
     const light = { ...demoDeck(), style: { ...demoDeck().style, bandColor: "#f5efe6" } };
+    // A plain background is the band colour alone, so the boxes follow the band. What a generated background
+    // with no palette draws under them is the engine's choice, so it is not fixed here.
     const closing = blank();
+    closing.background = { ...closing.background, kind: "plain" };
     expect(layoutSlide(closing, withClosing(closing, light), measureFor).slots?.every((slot) => slot.light)).toBe(true);
     expect(layoutSlide(closing, withClosing(closing), measureFor).slots?.every((slot) => !slot.light)).toBe(true);
     const pale = finished({ book: null, audiobook: null, background: { kind: "generated", style: "glow", palette: ["#fafafa", "#e0e0e0"], variant: 0 } });
