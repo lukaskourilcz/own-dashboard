@@ -287,7 +287,7 @@ export function JobsPanel({
             onDemand(
               <>
                 <CareerDocuments applications={applications} savedPositions={offers} cs={lang === "cs"} />
-                <h3 className="mb-3 text-base font-semibold">{t.draftTitle}</h3>
+                <h2 className="mb-3 text-base font-semibold">{t.draftTitle}</h2>
                 <CareerLetterReview />
                 <LetterWorkspace templates={templates} setTemplates={setTemplates} userId={userId} applications={applications} />
               </>,
