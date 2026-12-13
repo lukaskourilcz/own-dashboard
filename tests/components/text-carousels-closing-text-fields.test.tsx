@@ -13,7 +13,7 @@ import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { newClosingSlide } from "@/lib/text-carousels/closing";
 import { layoutClosing } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import type { Carousel, ClosingSlide, Deck, Picture } from "@/lib/text-carousels/model";
+import { COVER_SHIFT_MAX, type Carousel, type ClosingSlide, type Deck, type Picture } from "@/lib/text-carousels/model";
 
 /**
  * The closing slide's line under the logos, a font size for each text and a shift for each cover, in the fields
@@ -45,7 +45,7 @@ let host: HTMLDivElement;
 let slide: ClosingSlide;
 let changes: Array<{ next: Partial<ClosingSlide>; key?: string }>;
 
-function Harness({ initial }: { initial: ClosingSlide }) {
+function Harness({ initial, with: using = renderer }: { initial: ClosingSlide; with?: StudioRenderer }) {
   const [value, setValue] = useState(initial);
   return (
     <TooltipProvider>
@@ -55,7 +55,7 @@ function Harness({ initial }: { initial: ClosingSlide }) {
         fieldId="closing"
         store={{ upload: async () => { throw new Error("not used"); } }}
         carouselId={CAROUSEL}
-        renderer={renderer}
+        renderer={using}
         onChange={(next, key) => {
           changes.push({ next, key });
           setValue((current) => {
@@ -70,9 +70,9 @@ function Harness({ initial }: { initial: ClosingSlide }) {
   );
 }
 
-async function open(initial: ClosingSlide) {
+async function open(initial: ClosingSlide, using: StudioRenderer = renderer) {
   slide = initial;
-  await act(async () => { root.render(<Harness initial={initial} />); });
+  await act(async () => { root.render(<Harness initial={initial} with={using} />); });
 }
 
 /** Sets a field's value as typing or a drag does, so React sees it. */
@@ -193,6 +193,21 @@ describe("moving a cover left or right", () => {
     const max = layoutClosing(initial, { ...deck, slides: [...deck.slides, initial] }, metricsMeasureFor).shifts!.book!.max;
     expect(slider(c.shiftOf(c.book)).value).toBe(String(max));
     expect(slider(c.shiftOf(c.book)).getAttribute("aria-valuetext")).toBe(c.shiftValue(max));
+  });
+
+  it("measures nothing before the carousel's faces are in, so no width from a stand-in face is kept", async () => {
+    const measureFor = vi.fn(metricsMeasureFor);
+    const initial = withCovers();
+    await open(initial, { ...renderer, measureFor, fontsReady: () => false });
+    expect(measureFor).not.toHaveBeenCalled();
+    // Until then each slider offers the stored limit, which the layout clamps anyway.
+    const range = slider(c.shiftOf(c.book));
+    expect([Number(range.min), Number(range.max)]).toEqual([-COVER_SHIFT_MAX, COVER_SHIFT_MAX]);
+
+    await open(initial, { ...renderer, measureFor, fontsReady: () => true });
+    expect(measureFor).toHaveBeenCalled();
+    const max = layoutClosing(initial, { ...deck, slides: [...deck.slides, initial] }, metricsMeasureFor).shifts!.book!.max;
+    expect(Number(slider(c.shiftOf(c.book)).max)).toBe(max);
   });
 
   it("turns the slider off while its cover is missing, and keeps the shift", async () => {

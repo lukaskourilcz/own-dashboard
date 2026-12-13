@@ -360,8 +360,9 @@ export function ClosingFields({ slide, deck, fieldId, store, carouselId, rendere
 
   const hasCover = Boolean(slide.book || slide.audiobook);
   const background = slide.background;
-  // How far each cover can move: the layout knows where it stands and how wide it is drawn.
-  const measureFor = renderer.measureFor;
+  // How far each cover can move: the layout knows where it stands and how wide it is drawn. Text is measured only
+  // once the carousel's faces are in, as everywhere else: the measurer keeps every width it returns.
+  const measureFor = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
   const shifts = useMemo(() => (measureFor ? layoutClosing(slide, deck, measureFor).shifts : undefined), [slide, deck, measureFor]);
 
   return (
