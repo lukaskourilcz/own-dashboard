@@ -553,13 +553,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     const caret = body.current?.caret();
     if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret));
   };
-  /** Joins a text slide into the one before it and says so when the two are too long for one slide. Returns the slide that holds both. */
+  /** Joins a text slide into the one before it and says why when the two cannot be joined. Returns the slide that holds both. */
   const joinUp = (id: string): { id: string; offset: number } | null => {
     const at = deck.slides.findIndex((item) => item.id === id);
     if (deck.slides[at]?.kind !== "text" || deck.slides[at - 1]?.kind !== "text") return null;
     const result = mergeUp(deck, id);
     if (!result.id) {
-      setSaid({ text: e.mergeTooLong, slides: deck.slides.length });
+      setSaid({ text: result.reason === "quotes" ? e.mergeBothQuotes : e.mergeTooLong, slides: deck.slides.length });
       return null;
     }
     change(() => result.deck);
@@ -579,14 +579,22 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     return true;
   };
   /**
-   * A long paste, or one with line breaks, is cleaned the way a new story is and flows on to new slides when this
-   * one cannot hold it. A short paste on one line is left to the browser.
+   * A paste into the text of slide `id`. A long paste, or one with line breaks, is cleaned the way a new story is
+   * and flows on to new slides when the slide cannot hold it. False: the paste is left to the browser, as a short
+   * one on one line is. True: it was taken and nothing changed. Otherwise the place right after the pasted text.
    */
-  const pasteText = (text: string, start: number, end: number): boolean => {
-    if (!textSlide || !canMeasure) return false;
-    const fitsField = textSlide.body.length - Math.abs(end - start) + text.length <= MAX_BODY_CHARS;
+  const pasteInto = (id: string, text: string, start: number, end: number): boolean | { slideId: string; offset: number } => {
+    const target = deck.slides.find((item) => item.id === id);
+    if (target?.kind !== "text") return false;
+    const fitsField = target.body.length - Math.abs(end - start) + text.length <= MAX_BODY_CHARS;
+    if (!canMeasure) {
+      // Nothing can be split before the font is there. The browser would cut a text longer than the field at the
+      // field's limit and say nothing, so that paste is not made and a line says why.
+      if (!fitsField) setSaid({ text: e.pasteNoFont, slides: deck.slides.length });
+      return !fitsField;
+    }
     if (fitsField && text.length < PASTE_FLOW_CHARS && !LINE_BREAK.test(text.trim())) return false;
-    const result = pasteIntoSlide(deck, slide.id, start, end, text, canMeasure);
+    const result = pasteIntoSlide(deck, id, start, end, text, canMeasure);
     if (result.deck === deck) {
       // Nothing of it fits because the carousel is full; a paste of white space only is the browser's.
       if (result.truncated) setSaid({ text: e.pasteNoRoom, slides: deck.slides.length });
@@ -594,10 +602,15 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     }
     change(() => result.deck);
     setActiveId(result.caret.slideId);
-    setFocusRequest({ where: "text", caret: result.caret.offset });
     if (result.truncated) say(e.pasteCut, result.deck);
     else if (result.added) say(e.pasteAdded(result.added), result.deck);
-    return true;
+    return result.caret;
+  };
+  /** A paste into the open slide's text field; the caret goes right after the pasted text. True when the paste was taken. */
+  const pasteText = (text: string, start: number, end: number): boolean => {
+    const taken = pasteInto(slide.id, text, start, end);
+    if (typeof taken === "object") setFocusRequest({ where: "text", caret: taken.offset });
+    return taken !== false;
   };
   const moveSentence = (direction: "push" | "pull") => {
     const result = shiftSentence(deck, slide.id, direction);
@@ -1015,6 +1028,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                   onChangeBody={(id, text) => change((current) => updateSlide(current, id, { body: text }), `${id}:body`)}
                   onSplit={(id, caret) => withNew(splitSlideAt(deck, id, caret))}
                   onMergeUp={(id) => void joinUp(id)}
+                  onPasteText={pasteInto}
                   onRemove={(id) => void removeOne(id)}
                   t={t}
                 />
