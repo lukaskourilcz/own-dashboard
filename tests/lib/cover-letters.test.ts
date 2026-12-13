@@ -145,6 +145,23 @@ describe("otherCompanyMentions", () => {
     expect(["Northwindův tým", "s Northwindovou knihovnou", "Northwindové produkty", "z Northwindových nástrojů", "Northwindovým klientům"].map(hits))
       .toEqual([1, 1, 1, 1, 1]);
   });
+
+  it("matches the declined forms of a name that ends in a vowel, without the bare stem", () => {
+    const companies = ["Alza", "Notino", "Keboola", "Twisto", "MONETA Money Bank", "Packeta (Zásilkovna)", "Economia", "Lipka"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio").map((hit) => hit.name);
+    expect(hits("Pracoval jsem v Alze.")).toEqual(["Alza"]);
+    expect(hits("Nastoupil jsem do Alzy.")).toEqual(["Alza"]);
+    expect(hits("V Notinu jsem vedl frontend.")).toEqual(["Notino"]);
+    expect(hits("Data jsem zpracovával s Keboolou.")).toEqual(["Keboola"]);
+    expect(hits("V Twistu jsem psal platby.")).toEqual(["Twisto"]);
+    expect(hits("V Monetě jsem dělal internetové bankovnictví.")).toEqual(["MONETA Money Bank"]);
+    expect(hits("Aplikace Zásilkovny mě bavila.")).toEqual(["Packeta (Zásilkovna)"]);
+    expect(hits("Články v Economii.")).toEqual(["Economia"]);
+    expect(hits("Práce v Lipce.")).toEqual(["Lipka"]);
+    // The names as written still count; the stems alone are ordinary words.
+    expect(hits("Alza, Notino, Twisto")).toEqual(["Alza", "Notino", "Twisto"]);
+    expect(hits("A twist in a growing economy, painted by Monet.")).toEqual([]);
+  });
 });
 
 describe("search and words", () => {

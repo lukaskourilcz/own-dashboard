@@ -279,11 +279,32 @@ export function distinctiveWord(company: string): string | null {
  * possessive and adjective forms (Northwindův, Northwindovou, Northwindové, Northwindových).
  */
 const CZECH_NAME_ENDINGS = "(?:a|u|e|i|y|em|ou|ovi|ech|um|ami|uv|ova|ovo|ovu|ovou|ove|ovy|ovych|ovym|ovymi|ovem)?";
+/** After the stem of a name ending in -a (Alza): Alza, Alzy, Alze, Alzu, Alzou. After -ia (Economia): Economie, Economii. */
+const FEMININE_ENDINGS = "a|y|e|u|ou|o";
+const SOFT_FEMININE_ENDINGS = "a|e|i|u|o";
+/** After the stem of a name ending in -o or -e (Notino, Oracle): Notinu, Notina, Notinem, Oraclu, Notinův, Notinova. */
+const NEUTER_ENDINGS = "o|e|a|u|i|em|ovi|uv|ova|ovo|ovu|ovou|ove|ovy|ovych|ovym|ovymi|ovem";
+
+/**
+ * A folded word of a company name with the Czech endings a letter gives it. A name ending in -a, -o or -e drops that
+ * vowel and needs an ending, so Alza matches "Alze" and "Alzy" and Twisto matches "Twistu", while "twist" alone does
+ * not. A stem ending in k, g or h also takes -ce or -ze, as "banka" becomes "bance".
+ */
+function wordPattern(word: string): string {
+  const stem = word.slice(0, -1);
+  const last = word.at(-1);
+  if (word.length >= 4 && last === "a") {
+    const softened = /[kg]$|[^c]h$/.test(stem) ? `|${stem.slice(0, -1)}${stem.endsWith("k") ? "c" : "z"}e` : "";
+    return `(?:${stem}(?:${stem.endsWith("i") ? SOFT_FEMININE_ENDINGS : FEMININE_ENDINGS})${softened})`;
+  }
+  if (word.length >= 4 && (last === "o" || last === "e")) return `${stem}(?:${NEUTER_ENDINGS})`;
+  return `${word}${CZECH_NAME_ENDINGS}`;
+}
 
 /**
  * Other companies a composed letter still names: the distinctive word of every known company as a whole word, also
- * with a Czech case ending (so "Northwindu" counts for Northwind Labs), except the target company. One entry per
- * company, with the first paragraph (1-based) that names it.
+ * with a Czech ending (so "Northwindu" counts for Northwind Labs and "Alze" for Alza), except the target company. One
+ * entry per company, with the first paragraph (1-based) that names it.
  */
 export function otherCompanyMentions(paragraphs: readonly string[], companies: readonly string[], target: string): { name: string; paragraph: number }[] {
   const targetFolded = foldName(target);
@@ -297,7 +318,7 @@ export function otherCompanyMentions(paragraphs: readonly string[], companies: r
     const word = distinctiveWord(name);
     if (!name || !word || seen.has(key) || (targetFolded && (key === targetFolded || targetWords.has(word)))) continue;
     seen.add(key);
-    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${word}${CZECH_NAME_ENDINGS}(?![\\p{L}\\p{N}])`, "u");
+    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${wordPattern(word)}(?![\\p{L}\\p{N}])`, "u");
     const index = folded.findIndex((paragraph) => pattern.test(paragraph));
     if (index >= 0) hits.push({ name, paragraph: index + 1 });
   }
