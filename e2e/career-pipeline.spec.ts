@@ -99,7 +99,7 @@ test("Dev jobs marks the best offer as applied with its Drive letter, then updat
 
   const sent = main.getByTestId("dev-jobs-sent");
   const row = sent.filter({ hasText: "Senior Frontend Engineer" });
-  // Found by name, not position: from midnight to 1 a.m. in Prague it is dated yesterday, below a fixture sent today.
+  // Found by name, not position: from midnight to 1 a.m. (2 a.m. in summer) in Prague it is dated yesterday, below a fixture sent today.
   await expect(row).toHaveCount(1);
   await row.getByRole("button", { name: "Update Senior Frontend Engineer", exact: true }).click();
   const progress = page.getByRole("dialog", { name: "Update application" });

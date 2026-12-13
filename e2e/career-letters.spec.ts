@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { savedJobPositions } from "../src/lib/demo/fixtures";
+import { jobApplications, savedJobPositions } from "../src/lib/demo/fixtures";
 import { gotoPreview } from "./helpers";
 
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]["page"];
@@ -170,7 +170,7 @@ test("Mark as applied offers the offer's letter first and marks it sent after sa
   const state = { rows: savedJobPositions.map((row) => ({ ...row })) };
   await page.route("**/rest/v1/saved_job_positions**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(state.rows) }));
   let recorded: Record<string, unknown> | null = null;
-  await page.route("**/rest/v1/job_applications**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(recorded ? [recorded] : []) }));
+  await page.route("**/rest/v1/job_applications**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([...(recorded ? [recorded] : []), ...jobApplications]) }));
   let payload: Record<string, unknown> | undefined;
   await page.route("**/rest/v1/rpc/record_job_application", async (route) => {
     payload = route.request().postDataJSON();
