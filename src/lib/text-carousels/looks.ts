@@ -1,10 +1,11 @@
+import { styleSlides } from "./deck";
 import { ACCENT_LAYERS } from "./layout";
-import { coverStyle, DEFAULT_DECK_STYLE, DEFAULT_TEXT_STYLE, type Accent, type CoverSlide, type Deck, type DeckStyle, type TextStyle } from "./model";
+import { coverStyle, DEFAULT_DECK_STYLE, DEFAULT_TEXT_STYLE, type Accent, type CoverSlide, type Deck, type DeckStyle, type TextSlide, type TextStyle } from "./model";
 
 /**
- * Ready-made looks of a text carousel. A look is what the owner otherwise sets with about ten controls: the faces,
- * the alignment and line spacing, the text, band and highlight colours, the highlight style and the title shadow.
- * Pure functions, shared by the editor and the tests.
+ * Ready-made looks of a text carousel, and how far a change of look reaches. A look is what the owner otherwise
+ * sets with about ten controls: the faces, the alignment and line spacing, the text, band and highlight colours,
+ * the highlight style and the title shadow. Pure functions, shared by the editor and the tests.
  */
 
 export const LOOK_IDS = ["classic", "editorial", "paper", "contrast", "clean", "night", "forest"] as const;
@@ -104,4 +105,58 @@ export function applyLook(deck: Deck, preset: LookPreset): Deck {
   const touched = slides.some((slide, index) => slide !== deck.slides[index]);
   if (!touched && lookMatches(deck, preset)) return deck;
   return touched ? { ...next, slides } : next;
+}
+
+/** Where a change of look applies: the slide being edited, that slide and the ticked ones, or the whole carousel. */
+export type LookScope = "slide" | "selected" | "all";
+
+function withoutKeys(slide: TextSlide, keys: ReadonlyArray<keyof TextStyle>): TextSlide {
+  const own = slide.style;
+  if (!own || !keys.some((key) => key in own)) return slide;
+  const style = { ...own };
+  for (const key of keys) delete style[key];
+  const next: TextSlide = { ...slide };
+  if (Object.keys(style).length) next.style = style;
+  else delete next.style;
+  return next;
+}
+
+/**
+ * Changes the look of the whole carousel: the change becomes the carousel's own and every text slide drops its
+ * own value of the same fields, so all of them follow. Other fields a slide set for itself stay. `undefined` in
+ * the change only drops the slides' own values. The cover has its own look and is not touched.
+ */
+export function styleAll(deck: Deck, change: Partial<TextStyle>): Deck {
+  const keys = Object.keys(change) as Array<keyof TextStyle>;
+  if (!keys.length) return deck;
+  return {
+    ...deck,
+    style: { ...deck.style, ...defined(change) },
+    slides: deck.slides.map((slide) => (slide.kind === "text" ? withoutKeys(slide, keys) : slide)),
+  };
+}
+
+/** Changes the look where the scope says. "selected" is the slide being edited together with the ticked ones. */
+export function styleInScope(deck: Deck, scope: LookScope, slideId: string, selected: ReadonlyArray<string>, change: Partial<TextStyle>): Deck {
+  if (scope === "all") return styleAll(deck, change);
+  return styleSlides(deck, scope === "selected" ? [...new Set([slideId, ...selected])] : [slideId], change);
+}
+
+/** How many text slides have a look of their own, which a carousel look does not reach. */
+export function ownLookCount(deck: Deck): number {
+  return deck.slides.filter((slide) => slide.kind === "text" && slide.style && Object.keys(slide.style).length > 0).length;
+}
+
+/** Lets every text slide follow the carousel's look again. Their own size and band place stay. */
+export function resetOwnLooks(deck: Deck): Deck {
+  if (!deck.slides.some((slide) => slide.kind === "text" && slide.style !== undefined)) return deck;
+  return {
+    ...deck,
+    slides: deck.slides.map((slide) => {
+      if (slide.kind !== "text" || slide.style === undefined) return slide;
+      const next: TextSlide = { ...slide };
+      delete next.style;
+      return next;
+    }),
+  };
 }

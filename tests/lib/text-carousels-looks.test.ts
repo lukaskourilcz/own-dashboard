@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createDeck } from "@/lib/text-carousels/deck";
 import { layoutSlide, type DrawOp } from "@/lib/text-carousels/layout";
-import { applyLook, contrast, lookMarkColor, lookMatches, LOOK_IDS, LOOK_PRESETS, type LookId } from "@/lib/text-carousels/looks";
+import { applyLook, contrast, lookMarkColor, lookMatches, LOOK_IDS, LOOK_PRESETS, ownLookCount, resetOwnLooks, styleAll, styleInScope, type LookId } from "@/lib/text-carousels/looks";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { ACCENTS, coverStyle, DEFAULT_DECK_STYLE, DeckSchema, DeckStyleSchema, type CoverSlide, type Deck, type TextSlide } from "@/lib/text-carousels/model";
+import { ACCENTS, coverStyle, DEFAULT_DECK_STYLE, DeckSchema, DeckStyleSchema, textStyle, type CoverSlide, type Deck, type TextSlide } from "@/lib/text-carousels/model";
 
 const measureFor = metricsMeasureFor;
 type TextOp = Extract<DrawOp, { kind: "text" }>;
@@ -132,5 +132,81 @@ describe("applying a look", () => {
     expect(cover(applyLook(amber, preset("clean"))).style).toEqual({ uppercase: false, textColor: "#111111" });
     const ownBand = withSlide(story(), 0, { style: { bandColor: "#000000" } });
     expect(cover(applyLook(ownBand, preset("paper")))).toBe(cover(ownBand));
+  });
+});
+
+describe("how far a change of look reaches", () => {
+  /** The second text slide has its own font and colour, the third its own alignment. */
+  function mixed(): Deck {
+    return withSlide(withSlide(story(), 2, { style: { bodyFont: "literata", textColor: "#ffe14d" } }), 3, { style: { align: "center" } });
+  }
+
+  it("changes the whole carousel and lets every slide follow", () => {
+    const deck = mixed();
+    const next = styleAll(deck, { textColor: "#f5efe6", bandOpacity: 0.8 });
+    expect(next.style).toMatchObject({ textColor: "#f5efe6", bandOpacity: 0.8, bodyFont: "figtree" });
+    expect(texts(next).map((slide) => textStyle(next, slide).textColor)).toEqual(["#f5efe6", "#f5efe6", "#f5efe6", "#f5efe6"]);
+    expect(DeckSchema.parse(next)).toEqual(next);
+  });
+
+  it("keeps the fields a slide set for itself that the change does not name", () => {
+    const deck = mixed();
+    const next = styleAll(deck, { textColor: "#f5efe6" });
+    expect(texts(next)[1].style).toEqual({ bodyFont: "literata" });
+    expect(texts(next)[2].style).toEqual({ align: "center" });
+    // Slides the change does not reach are the same objects, so they are not laid out again.
+    expect(next.slides[3]).toBe(deck.slides[3]);
+    expect(next.slides[1]).toBe(deck.slides[1]);
+    expect(next.slides[0]).toBe(deck.slides[0]);
+  });
+
+  it("leaves no empty look on a slide whose only own field was changed", () => {
+    const next = styleAll(mixed(), { align: "left" });
+    expect(texts(next)[2]).not.toHaveProperty("style");
+    expect(ownLookCount(next)).toBe(1);
+  });
+
+  it("drops the slides' own value without changing the carousel when the change is undefined", () => {
+    const deck = mixed();
+    const next = styleAll(deck, { textColor: undefined });
+    expect(next.style).toEqual(deck.style);
+    expect(texts(next)[1].style).toEqual({ bodyFont: "literata" });
+    expect(styleAll(deck, {})).toBe(deck);
+  });
+
+  it("does not touch the cover's own look", () => {
+    const deck = withSlide(mixed(), 0, { style: { textColor: "#f2c48d", bandOpacity: 0.5 } });
+    expect(cover(styleAll(deck, { textColor: "#111111", bandOpacity: 1 }))).toBe(cover(deck));
+  });
+
+  it("routes a change to this slide, to this slide and the ticked ones, or to the whole carousel", () => {
+    const deck = story();
+    const [, first, second, third, fourth] = deck.slides.map((slide) => slide.id);
+    const own = (next: Deck) => texts(next).map((slide) => slide.style?.align ?? null);
+
+    const one = styleInScope(deck, "slide", second, [third, fourth], { align: "right" });
+    expect(own(one)).toEqual([null, "right", null, null]);
+    expect(one.style.align).toBe("justify");
+
+    const some = styleInScope(deck, "selected", second, [fourth, deck.slides[0].id], { align: "right" });
+    expect(own(some)).toEqual([null, "right", null, "right"]);
+    // With nothing ticked, "selected" is just the slide being edited.
+    expect(own(styleInScope(deck, "selected", first, [], { align: "right" }))).toEqual(["right", null, null, null]);
+
+    const all = styleInScope(one, "all", second, [third], { align: "left" });
+    expect(own(all)).toEqual([null, null, null, null]);
+    expect(all.style.align).toBe("left");
+  });
+
+  it("counts the slides with their own look and lets them follow the carousel again", () => {
+    const deck = withSlide(mixed(), 4, { size: 30, band: "top", style: {} });
+    expect(ownLookCount(deck)).toBe(2);
+    const reset = resetOwnLooks(deck);
+    expect(ownLookCount(reset)).toBe(0);
+    expect(texts(reset).every((slide) => !("style" in slide))).toBe(true);
+    expect(texts(reset)[3]).toMatchObject({ size: 30, band: "top" });
+    expect(reset.slides[1]).toBe(deck.slides[1]);
+    expect(resetOwnLooks(reset)).toBe(reset);
+    expect(DeckSchema.parse(reset)).toEqual(reset);
   });
 });
