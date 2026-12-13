@@ -363,7 +363,7 @@ describe("components", () => {
     const draw = () => root.render(createElement(TooltipProvider, null, createElement("div", { onKeyDown: (event: { key: string }) => rootKeys.push(event.key) }, createElement(OutlineEditor, {
       deck,
       activeId,
-      issues: new Map<string, SlideIssue>(deck.slides[flawed] ? [[deck.slides[flawed].id, { slideId: deck.slides[flawed].id, level: "error", text: t.editor.warnings.overflow }]] : []),
+      issues: new Map<string, SlideIssue>(deck.slides[flawed] ? [[deck.slides[flawed].id, { slideId: deck.slides[flawed].id, level: "error", kind: "overflow", text: t.editor.warnings.overflow }]] : []),
       onActivate: (id) => { calls.push(`activate ${at(id)}`); activeId = id; draw(); },
       onChangeBody: (id, body) => { calls.push(`type ${at(id)}`); deck = updateSlide(deck, id, { body }); draw(); },
       onSplit: (id, caret) => {

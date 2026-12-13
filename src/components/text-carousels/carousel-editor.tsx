@@ -2,7 +2,9 @@
 
 import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import {
+  ArrowDownToLine,
   ArrowLeft,
+  ArrowUpToLine,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -45,13 +47,15 @@ import {
   duplicateSlide,
   insertTextSlide,
   makeDefaultStyle,
-  mergeWithNext,
-  moveOverflow,
+  mergeUp,
+  moveOverflowOnward,
   moveSlide,
   moveSlideTo,
   removeSlide,
   removeSlides,
+  pasteIntoSlide,
   resplitDeck,
+  shiftSentence,
   splitSlideAt,
   updateSlide,
 } from "@/lib/text-carousels/deck";
@@ -123,6 +127,9 @@ function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
  */
 type Said = { text: string } & ({ deck: Deck } | { slides: number });
 const SAID_MS = 6_000;
+/** A paste this long, or one with a line break, is placed by the editor so it can flow on to more slides. */
+const PASTE_FLOW_CHARS = 280;
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
 
 /**
  * Where focus goes once the editor has drawn the change that asked for it: into the open slide's text (with the
@@ -397,11 +404,15 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     [checkedDeck, renderer, t],
   );
   const issueMarks = useMemo(() => issuesBySlide(issues), [issues]);
+  /** How many slides hold more text than fits at their size. */
+  const crowded = useMemo(() => new Set(issues.filter((issue) => issue.kind === "overflow" || issue.kind === "shrunk").map((issue) => issue.slideId)).size, [issues]);
   const selected = deck.slides.filter((item) => checked.has(item.id)).map((item) => item.id);
   const selectedSet = new Set(selected);
   const textSlide = slide.kind === "text" ? (slide as TextSlide) : null;
   const coverSlide = slide.kind === "cover" ? (slide as CoverSlide) : null;
   const next = deck.slides[index + 1];
+  const canPush = textSlide !== null && shiftSentence(deck, slide.id, "push").moved;
+  const canPull = textSlide !== null && shiftSentence(deck, slide.id, "pull").moved;
 
   const changeSlide = (next: Partial<Slide>, key?: string) => change((current) => updateSlide(current, slide.id, next), key ? `${slide.id}:${key}` : undefined);
   // With nothing ticked, "selected" has no slides of its own and falls back to the slide being edited.
@@ -414,10 +425,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   }, `cover:${slide.id}:${key}`);
 
   /** Applies an edit that makes a new slide and shows that slide; the edit is computed once, so its new id is known. */
-  const withNew = (result: { deck: Deck; id: string | null }) => {
+  const withNew = (result: { deck: Deck; id: string | null; reason?: "full" | "edge" }) => {
     if (!result.id) {
-      // No new slide: the carousel is full, or there was nothing to split off.
-      if (deck.slides.length >= MAX_SLIDES) setSaid({ text: e.full, slides: deck.slides.length });
+      // No new slide: the carousel is full, or the caret is at an end of the text, where there is nothing to split off.
+      if (result.reason === "edge") setSaid({ text: e.splitEdge, slides: deck.slides.length });
+      else if (deck.slides.length >= MAX_SLIDES) setSaid({ text: e.full, slides: deck.slides.length });
       return;
     }
     change(() => result.deck);
@@ -486,6 +498,67 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     const caret = body.current?.caret();
     if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret));
   };
+  /** Joins a text slide into the one before it and says so when the two are too long for one slide. Returns the slide that holds both. */
+  const joinUp = (id: string): { id: string; offset: number } | null => {
+    const at = deck.slides.findIndex((item) => item.id === id);
+    if (deck.slides[at]?.kind !== "text" || deck.slides[at - 1]?.kind !== "text") return null;
+    const result = mergeUp(deck, id);
+    if (!result.id) {
+      setSaid({ text: e.mergeTooLong, slides: deck.slides.length });
+      return null;
+    }
+    change(() => result.deck);
+    setActiveId(result.id);
+    return { id: result.id, offset: result.offset };
+  };
+  const joinNext = () => {
+    if (textSlide && next?.kind === "text") joinUp(next.id);
+  };
+  /** Backspace at the start of the text joins the slide into the one before; Delete at the end takes in the next one. The caret stays at the join. */
+  const joinAtEdge = (edge: "start" | "end"): boolean => {
+    const lower = edge === "start" ? slide : next;
+    const upper = edge === "start" ? deck.slides[index - 1] : slide;
+    if (!textSlide || lower?.kind !== "text" || upper?.kind !== "text") return false;
+    const joined = joinUp(lower.id);
+    if (joined) setFocusRequest({ where: "text", caret: edge === "start" ? joined.offset : Math.max(0, Math.min(textSlide.body.length, joined.offset - 1)) });
+    return true;
+  };
+  /**
+   * A long paste, or one with line breaks, is cleaned the way a new story is and flows on to new slides when this
+   * one cannot hold it. A short paste on one line is left to the browser.
+   */
+  const pasteText = (text: string, start: number, end: number): boolean => {
+    if (!textSlide || !canMeasure) return false;
+    const fitsField = textSlide.body.length - Math.abs(end - start) + text.length <= MAX_BODY_CHARS;
+    if (fitsField && text.length < PASTE_FLOW_CHARS && !LINE_BREAK.test(text.trim())) return false;
+    const result = pasteIntoSlide(deck, slide.id, start, end, text, canMeasure);
+    if (result.deck === deck) {
+      // Nothing of it fits because the carousel is full; a paste of white space only is the browser's.
+      if (result.truncated) setSaid({ text: e.pasteNoRoom, slides: deck.slides.length });
+      return result.truncated;
+    }
+    change(() => result.deck);
+    setActiveId(result.caret.slideId);
+    setFocusRequest({ where: "text", caret: result.caret.offset });
+    if (result.truncated) say(e.pasteCut, result.deck);
+    else if (result.added) say(e.pasteAdded(result.added), result.deck);
+    return true;
+  };
+  const moveSentence = (direction: "push" | "pull") => {
+    const result = shiftSentence(deck, slide.id, direction);
+    if (result.moved) change(() => result.deck);
+  };
+  /** Text a slide cannot hold moves on through the slides after it; without an id, through the whole carousel. */
+  const passOverflowOn = (fromId?: string) => {
+    if (!canMeasure) return;
+    const result = moveOverflowOnward(deck, canMeasure, fromId);
+    if (result.deck === deck) {
+      if (result.truncated) setSaid({ text: e.movedOnFull, slides: deck.slides.length });
+      return;
+    }
+    change(() => result.deck);
+    say(result.truncated ? e.movedOnFull : e.movedOn(result.moved), result.deck);
+  };
   /** Deletes one slide without asking: the line that says so offers Undo. The last slide always stays. */
   const removeOne = (id: string): string | null => {
     const at = deck.slides.findIndex((item) => item.id === id);
@@ -522,12 +595,14 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     if (!canMeasure) return;
     const ok = await confirm({ title: e.resplitTitle, description: e.resplitBody, confirmLabel: e.resplitConfirm, cancelLabel: t.cancel });
     if (!ok) return;
-    const { deck: next } = resplitDeck(deck, canMeasure);
+    const { deck: next, truncated, rest } = resplitDeck(deck, canMeasure);
     change(() => next);
     setActiveId(next.slides[0]?.id ?? "");
     setChecked(new Set());
     setFormatNotice(false);
-    say(e.resplitDone(next.slides.filter((item) => item.kind === "text").length), next);
+    const count = next.slides.filter((item) => item.kind === "text").length;
+    // Text that no longer fits the slide limit is out of the deck after the split; Undo is the way back to it.
+    say(truncated && rest.length ? e.resplitCut(count, rest.join("\n\n").length) : e.resplitDone(count), next);
   };
   /** Replace all in the Find dialog; the line about it is still there, with Undo, when the dialog closes. */
   const replaceAll = (update: (deck: Deck) => Deck, count: number) => {
@@ -606,7 +681,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
       if (target.id === `${fieldId}-name` && letter !== "s") return;
       if (letter === "z" && !event.shiftKey) run(undo);
       else if ((letter === "z" && event.shiftKey) || letter === "y") run(redo);
-      else if (key === "Enter" && event.shiftKey) run(() => { if (textSlide && next?.kind === "text") change((current) => mergeWithNext(current, slide.id)); });
+      else if (key === "Enter" && event.shiftKey) run(joinNext);
       else if (key === "Enter") run(splitAtCaret);
       else if (letter === "d" && !event.shiftKey) run(() => withNew(duplicateSlide(deck, slide.id)));
       else if (letter === "a" && !event.shiftKey && !target.closest(TYPING)) run(selectAll);
@@ -745,7 +820,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
               <IconButton label={e.addSlide} onClick={() => withNew(insertTextSlide(deck, slide.id))}><Plus aria-hidden="true" /></IconButton>
               <IconButton label={e.duplicate} onClick={() => withNew(duplicateSlide(deck, slide.id))}><Copy aria-hidden="true" /></IconButton>
               {textSlide && <IconButton label={e.splitHere} onClick={splitAtCaret}><Scissors aria-hidden="true" /></IconButton>}
-              {textSlide && next?.kind === "text" && <IconButton label={e.mergeNext} onClick={() => change((current) => mergeWithNext(current, slide.id))}><Merge aria-hidden="true" /></IconButton>}
+              {textSlide && next?.kind === "text" && <IconButton label={e.mergeNext} onClick={joinNext}><Merge aria-hidden="true" /></IconButton>}
               <IconButton label={slide.hidden ? e.show : e.hide} pressed={Boolean(slide.hidden)} onClick={() => setHidden([slide.id], !slide.hidden)}>{slide.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</IconButton>
               <IconButton label={e.downloadSlide} disabled={!renderer.measureFor} onClick={() => openExport("current")}><Download aria-hidden="true" /></IconButton>
               <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={() => removeOne(slide.id)}><Trash2 aria-hidden="true" /></IconButton>
@@ -824,12 +899,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                   onActivate={setActiveId}
                   onChangeBody={(id, text) => change((current) => updateSlide(current, id, { body: text }), `${id}:body`)}
                   onSplit={(id, caret) => withNew(splitSlideAt(deck, id, caret))}
-                  onMergeUp={(id) => {
-                    const above = deck.slides[deck.slides.findIndex((item) => item.id === id) - 1];
-                    if (above?.kind !== "text") return;
-                    change((current) => mergeWithNext(current, above.id));
-                    setActiveId(above.id);
-                  }}
+                  onMergeUp={(id) => void joinUp(id)}
                   onRemove={(id) => {
                     const at = deck.slides.findIndex((item) => item.id === id);
                     const neighbour = deck.slides[at + 1] ?? deck.slides[at - 1];
@@ -847,7 +917,11 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                     </ul>
                   )}
                   {textSlide && canMeasure && warnings.some((warning) => warning.kind === "overflow" || warning.kind === "shrunk") && (
-                    <Button variant="outline" size="sm" onClick={() => { const result = moveOverflow(deck, slide.id, canMeasure); change(() => result); }}><Scissors aria-hidden="true" />{e.moveOverflow}</Button>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button variant="outline" size="sm" onClick={() => passOverflowOn(slide.id)}><Scissors aria-hidden="true" />{e.moveOverflow}</Button>
+                      {/* Offered when other slides are crowded too, such as after a change of size or font. */}
+                      {crowded > 1 && <Button variant="outline" size="sm" onClick={() => passOverflowOn()}>{e.moveOverflowAll}</Button>}
+                    </div>
                   )}
                   {coverSlide ? (
                     <>
@@ -873,9 +947,15 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
                           rows={12}
                           describedBy={`${fieldId}-body-help`}
                           onChange={(value, kind) => changeSlide({ body: value }, kind === "format" ? undefined : "body")}
+                          onPasteText={pasteText}
+                          onEdge={joinAtEdge}
                           footer={<span className="px-1 text-[11px] tabular-nums text-foreground-muted">{textSlide.body.length} / {MAX_BODY_CHARS}</span>}
                         />
                         <p id={`${fieldId}-body-help`} className="text-xs text-foreground-muted">{e.bodyHelp} {t.format.marksHelp}</p>
+                        <div role="group" aria-label={e.sentenceMoves} className="flex flex-wrap gap-1.5 pt-1">
+                          <Button variant="outline" size="sm" disabled={!canPush} onClick={() => moveSentence("push")}><ArrowDownToLine aria-hidden="true" />{e.pushSentence}</Button>
+                          <Button variant="outline" size="sm" disabled={!canPull} onClick={() => moveSentence("pull")}><ArrowUpToLine aria-hidden="true" />{e.pullSentence}</Button>
+                        </div>
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`${fieldId}-quote`}>{e.quoteLabel}</Label>

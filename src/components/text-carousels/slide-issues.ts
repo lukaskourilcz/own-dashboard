@@ -6,7 +6,7 @@ import { slidePositions } from "./slide-strip";
 type Strings = (typeof textCarousels)["en"];
 
 /** `error` stops a slide from being posted as it is (no text, or text that runs off it); `info` is worth a look. */
-export type SlideIssue = { slideId: string; level: "error" | "info"; text: string };
+export type SlideIssue = { slideId: string; level: "error" | "info"; kind: SlideWarning["kind"]; text: string };
 
 export function warningText(warning: SlideWarning, t: Strings["editor"]): string {
   if (warning.kind === "empty") return t.warnings.empty;
@@ -22,7 +22,7 @@ export function slideIssues(deck: Deck, measureFor: MeasureFor, t: Strings): Sli
   for (const slide of deck.slides) {
     if (slide.hidden) continue;
     for (const warning of layoutSlide(slide, deck, measureFor, positions.get(slide.id)).warnings) {
-      issues.push({ slideId: slide.id, level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: warningText(warning, t.editor) });
+      issues.push({ slideId: slide.id, level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", kind: warning.kind, text: warningText(warning, t.editor) });
     }
   }
   return issues;

@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Bold, Highlighter, Italic, RemoveFormatting, Strikethrough, Underline, type LucideIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -40,7 +40,11 @@ export const FormattedField = forwardRef<FormattedFieldHandle, {
   describedBy?: string;
   className?: string;
   footer?: ReactNode;
-}>(function FormattedField({ id, value, onChange, maxLength, multiline = false, rows, describedBy, className, footer }, ref) {
+  /** A paste the owner of the field may place itself, such as a long text that flows on to more slides. True when it took the paste. */
+  onPasteText?: (text: string, start: number, end: number) => boolean;
+  /** Backspace at the very start of the text or Delete at its very end, with nothing selected. True when it was acted on. */
+  onEdge?: (edge: "start" | "end") => boolean;
+}>(function FormattedField({ id, value, onChange, maxLength, multiline = false, rows, describedBy, className, footer, onPasteText, onEdge }, ref) {
   const { lang } = useLang();
   const t = textCarousels[lang].format;
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
@@ -78,6 +82,13 @@ export const FormattedField = forwardRef<FormattedFieldHandle, {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+    // A key held down stops at the edge: only a fresh press there is passed on, so holding Backspace never eats into the slide before.
+    if (onEdge && (event.key === "Backspace" || event.key === "Delete") && !event.repeat && !event.nativeEvent.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      const { selectionStart, selectionEnd } = event.currentTarget;
+      const atEdge = selectionStart === selectionEnd && (event.key === "Backspace" ? selectionStart === 0 : selectionStart === value.length);
+      if (atEdge && onEdge(event.key === "Backspace" ? "start" : "end")) event.preventDefault();
+      return;
+    }
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
     const tool = TOOLS.find((item) => item.key === event.key.toLowerCase() && item.shift === event.shiftKey);
     if (!tool) return;
@@ -92,6 +103,12 @@ export const FormattedField = forwardRef<FormattedFieldHandle, {
     maxLength,
     "aria-describedby": describedBy,
     onKeyDown,
+    onPaste: (event: ClipboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+      if (!onPasteText) return;
+      const text = event.clipboardData.getData("text/plain");
+      const { selectionStart, selectionEnd } = event.currentTarget;
+      if (text && onPasteText(text, selectionStart ?? value.length, selectionEnd ?? value.length)) event.preventDefault();
+    },
     onChange: (event: { target: { value: string } }) => onChange(event.target.value, "type"),
   };
 
