@@ -34,7 +34,7 @@ export const metricsMeasureFor: MeasureFor = (font: FontSpec) => {
   const fallback = advances.get("fallback") ?? 0.5;
   return (text: string) => {
     let total = 0;
-    for (const character of text.normalize("NFC")) total += advances.get(character === " " ? " " : character) ?? fallback;
+    for (const character of text.normalize("NFC")) total += advances.get(character === "\u00a0" ? " " : character) ?? fallback;
     return total * font.size;
   };
 };
