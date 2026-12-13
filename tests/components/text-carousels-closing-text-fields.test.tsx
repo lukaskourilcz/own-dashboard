@@ -188,7 +188,7 @@ describe("moving a cover left or right", () => {
   });
 
   it("shows a stored shift that no longer fits where the cover stops", async () => {
-    const initial = { ...withCovers(), bookShift: 540 };
+    const initial = { ...withCovers(), bookShift: 1080 };
     await open(initial);
     const max = layoutClosing(initial, { ...deck, slides: [...deck.slides, initial] }, metricsMeasureFor).shifts!.book!.max;
     expect(slider(c.shiftOf(c.book)).value).toBe(String(max));

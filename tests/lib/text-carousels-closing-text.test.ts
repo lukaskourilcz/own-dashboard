@@ -5,7 +5,7 @@ import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { CLOSING, layoutClosing, type DrawOp, type SlideLayout } from "@/lib/text-carousels/layout";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import { DeckSchema, type ClosingCover, type ClosingPart, type ClosingSlide, type Deck, type Format, type Logo, type Picture, slideText } from "@/lib/text-carousels/model";
+import { CLOSING_COVERS, DeckSchema, type ClosingCover, type ClosingPart, type ClosingSlide, type Deck, type Format, type Logo, type Picture, slideText } from "@/lib/text-carousels/model";
 
 /**
  * The closing slide's three texts (owner request, 13 December 2026): a credit line under the covers, a line under
@@ -73,7 +73,7 @@ describe("the closing slide's new fields in the stored deck", () => {
   });
 
   it("stores the line under the logos, the font sizes and the shifts", () => {
-    const slide = closing({ headingScale: 0.6, captionScale: 1.6, footerScale: 1.05, bookShift: -540, audiobookShift: 540 });
+    const slide = closing({ headingScale: 0.6, captionScale: 1.6, footerScale: 1.05, bookShift: -1080, audiobookShift: 1080 });
     expect(DeckSchema.parse(stored(slide))).toEqual(stored(slide));
   });
 
@@ -83,7 +83,8 @@ describe("the closing slide's new fields in the stored deck", () => {
       ["a font size under 60 %", { headingScale: 0.55 }],
       ["a font size over 160 %", { footerScale: 1.65 }],
       ["a shift that is not whole", { bookShift: 10.5 }],
-      ["a shift past half the slide", { audiobookShift: 541 }],
+      ["a shift past the slide's width", { audiobookShift: 1081 }],
+      ["a shift past the slide's width to the left", { bookShift: -1081 }],
     ];
     for (const [name, change] of broken) expect(DeckSchema.safeParse(stored(closing(change))).success, name).toBe(false);
   });
@@ -223,6 +224,8 @@ describe("a font size for each text", () => {
 });
 
 describe("moving a cover left or right", () => {
+  const stored = (slide: ClosingSlide) => JSON.parse(JSON.stringify(deckWith(slide, "4:5")));
+
   it("moves each cover by its shift and says how far it can go", () => {
     for (const format of FORMATS) {
       const base = lay(closing(), format);
@@ -262,6 +265,31 @@ describe("moving a cover left or right", () => {
     const audiobook = cover(layout, "audiobook");
     expect(book.x + book.w).toBeGreaterThan(audiobook.x);
     expect(layout.ops.indexOf(book)).toBeLessThan(layout.ops.indexOf(audiobook));
+  });
+
+  it("stores every shift the slider offers, whatever the covers' shapes", () => {
+    const picture = (id: string, width: number, height: number): Picture => ({ path: `${OWNER}/${CAROUSEL}/${id}.png`, width, height });
+    const narrow = picture("66666666-6666-4666-8666-666666666666", 366, 666);
+    const tall = picture("77777777-7777-4777-8777-777777777777", 600, 900);
+    const landscape = picture("88888888-8888-4888-8888-888888888888", 1200, 1000);
+    const square = picture("99999999-9999-4999-8999-999999999999", 800, 800);
+    const wide = picture("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 1600, 900);
+    const fourThree = picture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 1200, 900);
+    const pairs: Array<[Picture | null, Picture | null]> = [[narrow, square], [tall, wide], [tall, fourThree], [landscape, square], [narrow, wide], [narrow, null], [null, wide]];
+    for (const format of FORMATS) {
+      for (const [book, audiobook] of pairs) {
+        const slide = closing({ book, audiobook, footerScale: 1.1 });
+        const shifts = lay(slide, format).shifts!;
+        for (const part of CLOSING_COVERS) {
+          const range = shifts[part];
+          if (!range) continue;
+          for (const end of [range.min, range.max]) {
+            const label = `${format} ${book?.width}x${book?.height} ${audiobook?.width}x${audiobook?.height} ${part} ${end}`;
+            expect(DeckSchema.safeParse(stored(closing({ book, audiobook, [`${part}Shift`]: end }))).success, label).toBe(true);
+          }
+        }
+      }
+    }
   });
 
   it("keeps the shift of a missing cover without using it", () => {

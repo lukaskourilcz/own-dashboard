@@ -168,8 +168,11 @@ export type ClosingPart = (typeof CLOSING_TEXTS)[number];
 /** A closing text's font size is 0.6 to 1.6 times the size the layout gives it. */
 export const CLOSING_SCALE_MIN = 0.6;
 export const CLOSING_SCALE_MAX = 1.6;
-/** A cover moves at most this far from its place; the layout stops it at the slide's side margins. */
-export const COVER_SHIFT_MAX = SLIDE_WIDTH / 2;
+/**
+ * A stored shift is at most the slide's width either way. The layout stops a cover at the side margins, and a
+ * narrow cover beside a wide one can travel further than half the slide, so the limit only refuses nonsense.
+ */
+export const COVER_SHIFT_MAX = SLIDE_WIDTH;
 export const LOGO_NAME_MAX = 40;
 /**
  * Characters that take no room on a slide: soft hyphen, zero-width space, joiners, direction marks, word joiner and
