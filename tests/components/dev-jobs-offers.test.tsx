@@ -395,6 +395,16 @@ describe("Mark as applied", () => {
     expect(dialog()!.querySelector("select")!.value).toBe("drive");
   });
 
+  it("carries the offer's notes and score into the application", async () => {
+    open(LUMEN);
+    // The saved row is deleted with the save, so its notes start the application's note.
+    expect(field("Note (optional)").value).toBe("74% match. Lead with the design system work.");
+    act(() => setValue(dialog()!.querySelector("select")!, "none"));
+    await submit(dialog()!.querySelector("form")!);
+    const payload = (calls[0].payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.notes).toBe("74% match. Lead with the design system work.");
+  });
+
   it("sends an empty letter and no link for No letter", async () => {
     open(QUIET);
     act(() => setValue(dialog()!.querySelector("select")!, "none"));

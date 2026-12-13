@@ -68,7 +68,8 @@ export function MarkAppliedDialog({
   const letter = picked ?? (libraryLetters[0] ? `letter:${libraryLetters[0].id}` : "drive");
   const chosenLetter = letter.startsWith("letter:") ? libraryLetters.find((item) => `letter:${item.id}` === letter) : undefined;
   const [link, setLink] = useState(offer.cover_letter_url ?? "");
-  const [note, setNote] = useState("");
+  // The save deletes the saved row, so its notes (the agents' score and advice) start the application's note.
+  const [note, setNote] = useState(offer.notes ?? "");
   const [attempted, setAttempted] = useState(false);
   // A ref, not state: the dialog unmounts in the same render that would show a saved state.
   const saved = useRef(false);
