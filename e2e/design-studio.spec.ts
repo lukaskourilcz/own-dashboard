@@ -15,6 +15,9 @@ const STORY = [
   "Cestou zpátky jsme potkali starého rybáře, který nám ukázal, kde se v létě dá koupat.",
 ].join("\n\n");
 
+/** A revised story pasted into the carousel again: short enough for one slide. */
+const NEW_STORY = "Na jaře jsme se k jezeru vrátili. Led byl pryč a na břehu kvetly blatouchy.";
+
 /** A small JPEG drawn in the page, standing in for the owner's own photo. */
 async function photoFile(page: import("@playwright/test").Page) {
   const bytes = await page.evaluate(async () => {
@@ -207,6 +210,22 @@ for (const lang of ["en", "cs"] as const) {
     await expect(resplit).toBeHidden();
     await expect(created.getByRole("list", { name: cs ? "Slidy" : "Slides" }).getByRole("listitem")).toHaveCount(4);
     await expect(created.getByTestId("carousel-notice").getByRole("button", { name: cs ? "Zpět" : "Undo" })).toBeVisible();
+    // A whole new text replaces the slides' text. Its first line repeats the cover title and is not put on a slide again.
+    await created.getByRole("button", { name: cs ? "Nahrát text znovu" : "Load the text again" }).first().click();
+    const replace = page.getByTestId("carousel-replace-dialog");
+    await expect(replace).toBeVisible();
+    await expect(replace.getByLabel(cs ? "Titulek na úvodním slidu" : "Cover title")).toHaveValue("Jezero");
+    await replace.getByLabel(cs ? "Příběh" : "Story").fill(`Jezero\n\n${NEW_STORY}`);
+    await expect(replace.getByTestId("new-carousel-split-status")).toContainText(/^1 .*36 px/);
+    await replace.getByRole("button", { name: cs ? "Nahradit text" : "Replace the text" }).click();
+    await expect(replace).toBeHidden();
+    const strip = created.getByRole("list", { name: cs ? "Slidy" : "Slides" }).getByRole("listitem");
+    await expect(strip).toHaveCount(2);
+    // The status line is the one the first carousel used: the panel shows one editor at a time.
+    await expect(notice).toContainText(cs ? "Text je nahrazený: 1 slide." : "Text replaced: 1 slide.");
+    // Undo brings the slides from before the replacement back.
+    await notice.getByRole("button", { name: cs ? "Zpět" : "Undo" }).click();
+    await expect(strip).toHaveCount(4);
     expect(errors).toEqual([]);
   });
 }

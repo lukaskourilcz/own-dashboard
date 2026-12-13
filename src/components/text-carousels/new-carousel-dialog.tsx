@@ -17,7 +17,9 @@ import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-c
 import type { CarouselStore } from "./use-carousel-store";
 import { SlideCountField } from "./slide-count-field";
 import { previewBodies, SplitPreview, type SplitState } from "./split-preview";
+import { LINE_BREAKS, PREVIEW_DELAY_MS, SINGLE_BREAK, useSettled } from "./story-input";
 import { Choice, Legend } from "./style-controls";
+import { TextFileButton } from "./text-file-button";
 import type { StudioRenderer } from "./use-studio-renderer";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -88,28 +90,8 @@ function SizeStepper({ value, onChange, t }: { value: number; onChange: (size: n
   );
 }
 
-const LINE_BREAKS = ["auto", "join", "keep"] as const satisfies readonly LineBreaks[];
-/** A line break with text right before and right after it: the story has lines that may be wraps. */
-const SINGLE_BREAK = /[^\n\r]\r?\n[^\n\r]/;
-
 /** What the automatic number of slides depends on: every field the split reads but the chosen number. */
 const AUTO_FIELDS = ["text", "title", "subtitle", "sourceDeck", "format", "size", "lineBreaks"] as const;
-
-/** How long the story has to rest before it is split for the preview. */
-const PREVIEW_DELAY_MS = 200;
-
-/**
- * The value once it has stopped changing for a moment. Splitting 20,000 characters can take over a second on a
- * slow device, so the preview is not computed for every key pressed.
- */
-function useSettled<T>(value: T, delay: number): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return settled;
-}
 
 /** The look a story is split at: another carousel's, or the format and size picked in the dialog. */
 function lookOf(sourceDeck: Deck | null, format: Format, size: number) {
@@ -310,7 +292,10 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
           <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
             <SlideCountField className="lg:col-start-1 lg:row-start-1" value={slides} onChange={setSlides} auto={autoSlides} waiting={countWaiting} max={MAX_SLIDES - 1} t={strings.count} />
             <div className="space-y-1 lg:col-start-1 lg:row-start-2">
-              <Label htmlFor={`${id}-text`}>{t.text}</Label>
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <Label htmlFor={`${id}-text`}>{t.text}</Label>
+                <TextFileButton max={MAX_SOURCE_CHARS} onLoad={(loaded) => { setText(loaded); story.current?.focus(); }} t={strings.replaceText.file} />
+              </div>
               <Textarea ref={story} id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-text-help ${id}-count`} className="min-h-[16rem] resize-y max-md:text-base" onChange={(event) => setText(event.target.value)} />
               <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
                 {/* The help wraps inside its own space, so the count stays on the first line. The shortcut is for keyboards. */}
