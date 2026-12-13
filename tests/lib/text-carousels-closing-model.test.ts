@@ -454,14 +454,22 @@ describe("the boxes for missing covers", () => {
 
 type Call = { name: string; args: unknown[]; alpha: unknown; fill: unknown };
 
-/** A 2D context that draws nothing and writes down every call, with gradients that remember their colours. */
+/**
+ * A 2D context that draws nothing and writes down every call, with gradients that remember their colours. Like a
+ * browser, a gradient throws on a colour it cannot read or an offset outside 0 to 1.
+ */
 function recordingContext(): { context: CanvasRenderingContext2D; calls: Call[] } {
   const calls: Call[] = [];
   const state: Record<string, unknown> = {};
   const gradient = (name: string) => (...args: unknown[]) => {
     calls.push({ name, args, alpha: state.globalAlpha, fill: state.fillStyle });
     const stops: unknown[] = [];
-    return { kind: name, args, stops, addColorStop: (offset: number, color: string) => stops.push([offset, color]) };
+    const addColorStop = (offset: number, color: string) => {
+      if (!(offset >= 0 && offset <= 1)) throw new RangeError(`offset ${offset}`);
+      if (!/^rgba\(\d{1,3}, \d{1,3}, \d{1,3}, \d+(\.\d+)?\)$/.test(color)) throw new SyntaxError(`colour ${color}`);
+      stops.push([offset, color]);
+    };
+    return { kind: name, args, stops, addColorStop };
   };
   state.createLinearGradient = gradient("createLinearGradient");
   state.createRadialGradient = gradient("createRadialGradient");
@@ -501,6 +509,30 @@ describe("drawing the closing slide's ops", () => {
       { kind: "createRadialGradient", args: [540, 600, 0, 540, 600, 700], stops: [[0, "rgba(159, 208, 75, 0.6)"], [1, "rgba(159, 208, 75, 0)"]], addColorStop: expect.any(Function) },
     ]);
     expect(calls.some((call) => call.name === "fillText")).toBe(false);
+  });
+
+  it("skips a gradient colour it cannot read and still draws the rest of the slide", () => {
+    const { context, calls } = recordingContext();
+    const bad = [
+      { offset: 0, color: "#fff", alpha: 1 },
+      { offset: 0, color: "rgba(1, 2, 3, 1)", alpha: 1 },
+      { offset: 0, color: "#ffffff", alpha: Number.NaN },
+      { offset: Number.NaN, color: "#ffffff", alpha: 1 },
+    ];
+    const text: DrawOp = { kind: "text", text: "Noční vlak", x: 540, y: 600, font: { family: "inter", weight: 700, size: 40 }, color: "#ffffff", align: "center" };
+    const draw = () => drawSlide(context, layoutOf(
+      { kind: "gradient", x: 0, y: 0, w: 1080, h: 1350, geometry: { kind: "linear", x0: 0, y0: 0, x1: 0, y1: 1350 }, stops: [...bad, { offset: 1, color: "#2A1F4D", alpha: 1.5 }] },
+      text,
+    ), new Map());
+    expect(draw).not.toThrow();
+    const fill = calls.filter((call) => call.name === "fillRect")[1]?.fill as { stops: unknown[] };
+    expect(fill.stops).toEqual([[1, "rgba(42, 31, 77, 1)"]]);
+    expect(calls.some((call) => call.name === "fillText")).toBe(true);
+    // With no colour left the gradient is not made and its box is not filled; only the ground is.
+    const empty = recordingContext();
+    drawSlide(empty.context, layoutOf({ kind: "gradient", x: 0, y: 0, w: 1080, h: 1350, geometry: { kind: "linear", x0: 0, y0: 0, x1: 0, y1: 1350 }, stops: bad }), new Map());
+    expect(empty.calls.filter((call) => call.name === "fillRect")).toHaveLength(1);
+    expect(empty.calls.some((call) => call.name === "createLinearGradient")).toBe(false);
   });
 
   it("never draws grain as text", () => {

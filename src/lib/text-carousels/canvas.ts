@@ -196,14 +196,21 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${channel(0)}, ${channel(1)}, ${channel(2)}, ${alpha})`;
 }
 
-/** Fills the op's box with its gradient. A context that cannot make gradients draws nothing. */
+/**
+ * Fills the op's box with its gradient. A context that cannot make gradients draws nothing. A stop whose colour is
+ * not #rrggbb, or whose offset or opacity is not a number, is skipped: the canvas would throw on it and the rest of
+ * the slide would not be drawn. With no stop left the box stays as it is, which is what a browser draws.
+ */
 function drawGradient(context: CanvasRenderingContext2D, op: GradientOp) {
+  const stops = op.stops.filter((stop) => /^#[0-9a-f]{6}$/i.test(stop.color) && Number.isFinite(stop.offset) && Number.isFinite(stop.alpha));
+  if (!stops.length) return;
   const shape = op.geometry;
   const gradient = shape.kind === "linear"
     ? context.createLinearGradient(shape.x0, shape.y0, shape.x1, shape.y1)
     : context.createRadialGradient(shape.x0, shape.y0, shape.r0, shape.x1, shape.y1, shape.r1);
   if (!gradient) return;
-  for (const stop of op.stops) gradient.addColorStop(Math.min(1, Math.max(0, stop.offset)), rgba(stop.color, stop.alpha));
+  const clamp = (value: number) => Math.min(1, Math.max(0, value));
+  for (const stop of stops) gradient.addColorStop(clamp(stop.offset), rgba(stop.color, clamp(stop.alpha)));
   context.fillStyle = gradient;
   context.fillRect(op.x, op.y, op.w, op.h);
 }

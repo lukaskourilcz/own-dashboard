@@ -84,7 +84,10 @@ export type TextAlign = "left" | "center" | "right";
 
 /** A shadow in slide pixels. The canvas scales blur and offset itself, since shadows ignore the transform. */
 export type DrawShadow = { color: string; blur: number; offsetY: number };
-/** One colour of a gradient: where it sits from 0 to 1, a #rrggbb colour and its opacity. */
+/**
+ * One colour of a gradient: where it sits from 0 to 1, a #rrggbb colour and its opacity from 0 to 1. The canvas
+ * skips a stop with any other colour form, such as #rgb or rgba(), and clamps offset and opacity to 0 to 1.
+ */
 export type GradientStop = { offset: number; color: string; alpha: number };
 /** A linear gradient from one point to another, or a radial one between two circles, in slide pixels. */
 export type GradientGeometry =
