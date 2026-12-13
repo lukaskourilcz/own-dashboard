@@ -11,6 +11,9 @@ const calls: Call[] = [];
 let failNext = false;
 // Rows a read of `cover_letters` returns (synthetic).
 let letterRows: Record<string, unknown>[] = [];
+let failLetterUpdate = false;
+const toastApi = vi.hoisted(() => ({ ok: vi.fn(), err: vi.fn(), info: vi.fn() }));
+vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
 
 function builder(call: Call, result: () => { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {};
@@ -39,6 +42,7 @@ vi.mock("@/lib/supabase/client", () => ({
       update: (payload: Record<string, unknown>) => {
         const call: Call = { table, payload, filters: [] };
         calls.push(call);
+        if (table === "cover_letters" && failLetterUpdate) return builder(call, () => ({ data: null, error: { message: "failed" } }));
         return builder(call, outcome(null));
       },
       upsert: (payload: Record<string, unknown>) => {
@@ -162,6 +166,9 @@ beforeEach(() => {
   calls.length = 0;
   failNext = false;
   letterRows = [];
+  failLetterUpdate = false;
+  toastApi.ok.mockClear();
+  toastApi.err.mockClear();
   document.documentElement.lang = "en";
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   container = document.createElement("div");
@@ -335,6 +342,57 @@ describe("Mark as applied", () => {
     expect(field("Google Drive link").value).toBe(EXAMPLE.cover_letter_url);
     const options = [...dialog()!.querySelectorAll("option")].map((option) => option.textContent);
     expect(options).toEqual(["Letter in Google Drive", "Letter saved with the offer", "No letter"]);
+  });
+
+  const LIBRARY_LETTER = {
+    id: "lib-1", title: "Lumen Labs · AI Product Engineer", company: "Lumen Labs", role: "AI Product Engineer", language: "en",
+    body: "Dear Lumen Labs team,\n\nA synthetic letter.", saved_position_id: "b", sent_on: null, tags: [],
+    created_at: "2026-12-05T10:00:00Z", updated_at: "2026-12-05T10:00:00Z",
+  };
+
+  it("offers the offer's letters from Cover letters first, sends the chosen one and marks it as sent", async () => {
+    letterRows = [LIBRARY_LETTER];
+    const handlers = open(LUMEN);
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    const select = dialog()!.querySelector("select")!;
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      `Lumen Labs · AI Product Engineer, EN, ${formatOfferDate(LIBRARY_LETTER.updated_at, "en")}`, "Letter in Google Drive", "No letter",
+    ]);
+    // The newest letter for the offer is the default, so no Drive link is asked for.
+    expect(select.value).toBe("letter:lib-1");
+    expect(dialog()?.textContent).not.toContain("Google Drive link");
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    const rpc = calls.find((call) => call.rpc)!;
+    const payload = (rpc.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.cover_letter).toBe(LIBRARY_LETTER.body);
+    expect("cover_letter_url" in payload).toBe(false);
+    // Only after the application is saved, the letter gets the same day as sent.
+    const sent = calls.find((call) => call.table === "cover_letters")!;
+    expect(calls.indexOf(sent)).toBeGreaterThan(calls.indexOf(rpc));
+    expect(sent.payload).toEqual({ sent_on: pragueToday() });
+    expect(sent.filters).toEqual([["id", "lib-1"]]);
+    expect(toastApi.ok).toHaveBeenCalledWith("Moved to Sent applications.");
+  });
+
+  it("keeps the application and says so when the letter cannot be marked as sent", async () => {
+    letterRows = [LIBRARY_LETTER];
+    failLetterUpdate = true;
+    const handlers = open(LUMEN);
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    expect(handlers.setApplications).toHaveBeenCalledOnce();
+    expect(toastApi.err).toHaveBeenCalledWith("The application is saved, but the letter could not be marked as sent.");
+    expect(toastApi.ok).not.toHaveBeenCalled();
+  });
+
+  it("keeps a typed Drive link when the letters arrive later", async () => {
+    letterRows = [LIBRARY_LETTER];
+    open(LUMEN);
+    act(() => setValue(field("Google Drive link"), "https://docs.google.com/document/d/preview-letter-222222222/edit"));
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    expect(dialog()!.querySelector("select")!.value).toBe("drive");
   });
 
   it("sends an empty letter and no link for No letter", async () => {

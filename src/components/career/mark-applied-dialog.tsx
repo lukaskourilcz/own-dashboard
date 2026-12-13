@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -10,19 +10,24 @@ import { SimpleSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { useLang } from "@/lib/i18n";
+import { coverLetters as letterStrings } from "@/lib/i18n/sections/cover-letters";
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
-import { pragueToday } from "@/lib/jobs/offers";
+import { fetchLettersForOffer, lettersForOffer, markLetterSent, type CoverLetter } from "@/lib/cover-letters";
+import { previewCoverLetters } from "@/lib/demo/career-letters-demo";
+import { formatOfferDate, pragueToday } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
 import { qk } from "@/lib/queries/keys";
 import { createClient } from "@/lib/supabase/client";
 import type { JobApplication, SavedJobPosition, Updater } from "@/lib/types";
 
-type LetterChoice = "drive" | "stored" | "none";
+/** "drive", "stored", "none", or `letter:<id>` for a letter from Cover letters. */
+type LetterChoice = string;
 
 /**
  * Mark a saved offer as applied. One call to `record_job_application` writes the application and its first history
  * event and deletes the saved row in the same transaction; the offer's id is the request id, so a second click or a
- * retry after a lost answer cannot record it twice.
+ * retry after a lost answer cannot record it twice. A letter from Cover letters is offered first; once the
+ * application is saved, that letter is marked as sent on the same day.
  */
 export function MarkAppliedDialog({
   offer,
@@ -30,6 +35,7 @@ export function MarkAppliedDialog({
   onSaved,
   setApplications,
   setSavedPositions,
+  isPreview = false,
 }: {
   offer: SavedJobPosition;
   onClose: () => void;
@@ -37,6 +43,7 @@ export function MarkAppliedDialog({
   onSaved: () => void;
   setApplications: Updater<JobApplication[]>;
   setSavedPositions: Updater<SavedJobPosition[]>;
+  isPreview?: boolean;
 }) {
   const { lang } = useLang();
   const t = devJobs[lang];
@@ -46,7 +53,20 @@ export function MarkAppliedDialog({
   const [today] = useState(() => pragueToday());
   const hasStoredLetter = !!offer.cover_letter?.trim();
   const [date, setDate] = useState(today);
-  const [letter, setLetter] = useState<LetterChoice>("drive");
+  // The letters for this offer, read when the dialog opens: linked to it, or to the same company (at most 20).
+  const library = useQuery({
+    queryKey: [...qk.coverLettersForOffer, offer.id],
+    queryFn: () => (isPreview
+      ? lettersForOffer(qc.getQueryData<CoverLetter[]>(qk.coverLetters) ?? previewCoverLetters, offer)
+      : fetchLettersForOffer(offer)),
+    staleTime: 0,
+    retry: false,
+  });
+  const libraryLetters = library.data ?? [];
+  // Until the owner picks one, the first choice is the default: the newest letter for this offer, else Drive.
+  const [picked, setPicked] = useState<LetterChoice | null>(null);
+  const letter = picked ?? (libraryLetters[0] ? `letter:${libraryLetters[0].id}` : "drive");
+  const chosenLetter = letter.startsWith("letter:") ? libraryLetters.find((item) => `letter:${item.id}` === letter) : undefined;
   const [link, setLink] = useState(offer.cover_letter_url ?? "");
   const [note, setNote] = useState("");
   const [attempted, setAttempted] = useState(false);
@@ -71,28 +91,50 @@ export function MarkAppliedDialog({
       // The RPC keeps the letter saved with the offer when the payload has no `cover_letter` key.
       if (letter === "drive") payload.cover_letter_url = link.trim();
       if (letter === "none") payload.cover_letter = "";
+      if (chosenLetter) payload.cover_letter = chosenLetter.body;
       const { data, error } = await createClient().rpc("record_job_application", {
         p_request_id: offer.id,
         p_saved_id: offer.id,
         p_payload: payload,
       });
       if (error || !data || Array.isArray(data)) throw error ?? new Error("no-data");
-      return data as JobApplication;
+      // The application stands either way; a failed second write only leaves the letter unmarked.
+      let letterMarked = true;
+      if (chosenLetter) {
+        try {
+          if (isPreview) {
+            qc.setQueryData<CoverLetter[]>(qk.coverLetters, (rows = previewCoverLetters) =>
+              rows.map((item) => (item.id === chosenLetter.id ? { ...item, sent_on: date, saved_position_id: item.saved_position_id === offer.id ? null : item.saved_position_id } : item)));
+          } else {
+            await markLetterSent(chosenLetter.id, date);
+          }
+        } catch {
+          letterMarked = false;
+        }
+      }
+      return { row: data as JobApplication, letterMarked };
     },
-    onSuccess: (row) => {
+    onSuccess: ({ row, letterMarked }) => {
       saved.current = true;
       setApplications((rows) => [row, ...rows.filter((item) => item.id !== row.id)]);
       setSavedPositions((rows) => rows.filter((item) => item.id !== offer.id));
       void qc.invalidateQueries({ queryKey: qk.savedJobPositions });
       void qc.invalidateQueries({ queryKey: qk.jobApplications });
       void qc.invalidateQueries({ queryKey: qk.jobApplicationEvents });
-      toast.ok(t.applySaved);
+      // The saved row is gone, so its letters lost their link (the database sets it to null).
+      void qc.invalidateQueries({ queryKey: qk.coverLetters });
+      if (letterMarked) toast.ok(t.applySaved);
+      else toast.err(t.applyPartial);
       onSaved();
       onClose();
     },
   });
 
   const options = [
+    ...libraryLetters.map((item) => ({
+      value: `letter:${item.id}`,
+      label: t.libraryLetter(item.title, letterStrings[lang].languageBadge[item.language], formatOfferDate(item.updated_at, lang)),
+    })),
     { value: "drive", label: t.letterDrive },
     ...(hasStoredLetter ? [{ value: "stored", label: t.letterStored }] : []),
     { value: "none", label: t.letterNone },
@@ -141,7 +183,7 @@ export function MarkAppliedDialog({
             <SimpleSelect
               id={`${ids}-letter`}
               value={letter}
-              onValueChange={(value) => setLetter(value as LetterChoice)}
+              onValueChange={setPicked}
               options={options}
               className="text-base md:text-[13px]"
             />
@@ -156,7 +198,11 @@ export function MarkAppliedDialog({
                 autoComplete="off"
                 placeholder="https://docs.google.com/document/d/…"
                 value={link}
-                onChange={(event) => setLink(event.target.value)}
+                onChange={(event) => {
+                  setLink(event.target.value);
+                  // Typing a link is a choice: a letter list that arrives later must not switch it away.
+                  if (picked === null) setPicked("drive");
+                }}
                 aria-invalid={attempted && linkInvalid}
                 aria-describedby={attempted && linkInvalid ? `${ids}-link-error` : undefined}
                 className="text-base md:text-[13px]"

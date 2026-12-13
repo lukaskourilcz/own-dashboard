@@ -136,6 +136,7 @@ export function OfferList({
           }}
           setApplications={setApplications}
           setSavedPositions={setSavedPositions}
+          isPreview={isPreview}
         />
       )}
     </Card>

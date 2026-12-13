@@ -46,6 +46,7 @@ const en = {
   letterDrive: "Letter in Google Drive",
   letterStored: "Letter saved with the offer",
   letterNone: "No letter",
+  libraryLetter: (title: string, language: string, date: string) => `${title}, ${language}, ${date}`,
   driveLink: "Google Drive link",
   driveLinkInvalid: "Enter a Google Drive document link.",
   applyNote: "Note (optional)",
@@ -55,6 +56,7 @@ const en = {
   cancel: "Cancel",
   applySaved: "Moved to Sent applications.",
   applyFailed: "The application could not be saved. Nothing changed.",
+  applyPartial: "The application is saved, but the letter could not be marked as sent.",
 
   // Sent applications
   sentTitle: (count: number) => `Sent applications (${count})`,
@@ -194,6 +196,7 @@ const cs: typeof en = {
   letterDrive: "Dopis v Google Drive",
   letterStored: "Dopis uložený u nabídky",
   letterNone: "Bez dopisu",
+  libraryLetter: (title, language, date) => `${title}, ${language}, ${date}`,
   driveLink: "Odkaz na Google Drive",
   driveLinkInvalid: "Vlož odkaz na dokument v Google Drive.",
   applyNote: "Poznámka (nepovinné)",
@@ -203,6 +206,7 @@ const cs: typeof en = {
   cancel: "Zrušit",
   applySaved: "Přesunuto do odeslaných přihlášek.",
   applyFailed: "Přihlášku se nepodařilo uložit. Nic se nezměnilo.",
+  applyPartial: "Přihláška je uložená, ale dopis se nepodařilo označit jako odeslaný.",
 
   sentTitle: (count) => `Odeslané přihlášky (${count})`,
   sentSummary: (sent, recent, answered, due) => `Odesláno ${sent}, za posledních 30 dní ${recent}. Odpověď přišla u ${answered}. K připomenutí ${due}.`,
