@@ -63,11 +63,6 @@ export function readableOn(hex: string): string {
   return isLight(hex) ? NEAR_BLACK : WHITE;
 }
 
-/** The darkest colour of a list; the first one wins a tie. Black for an empty list. */
-export function darkestOf(colors: ReadonlyArray<string>): string {
-  return colors.length ? colors.reduce((darkest, color) => (luminance(color) < luminance(darkest) ? color : darkest)) : "#000000";
-}
-
 /**
  * The text colour that reads best over every one of `under`, the colours a block of text may sit on, and the
  * lowest contrast it reaches there. The candidates are tried in order and the first one wins a tie, so a carousel's

@@ -1,4 +1,4 @@
-import { darkestOf, isLight, luminance, mix, WHITE } from "./color";
+import { bestText, contrast, isLight, luminance, mix, NEAR_BLACK, WHITE } from "./color";
 import type { DrawOp, GradientGeometry, GradientStop } from "./layout";
 import { MAX_PALETTE, picturePhoto, type BackgroundStyle, type Picture } from "./model";
 
@@ -21,7 +21,7 @@ export type GeneratedBackground = {
   ops: DrawOp[];
   /** Colours a box on the slide may sit on, for choosing a text colour that reads there. */
   under: (box: Box) => string[];
-  /** The colour of a scrim under text that reads on none of them: the darkest colour of the palette. */
+  /** The colour of a scrim under text that reads on none of them: the palette's darkest, darker if text needs it. */
   scrim: string;
 };
 
@@ -29,6 +29,8 @@ export type GeneratedBackground = {
 export const BLURRED_COVER = { blur: 40, darken: 0.55, zoom: 1.08 };
 /** The palette used when none is given and nothing else stands in. */
 const FALLBACK = "#1d1b29";
+/** White or near-black text reads at least this well on a scrim drawn solid. */
+const SCRIM_READS = 5;
 /** The lightest a dark glow's middle may be: white text on it reads at 4.77 : 1. */
 const GLOW_LIGHTEST = 0.17;
 /** Angles of the linear gradient as CSS reads them: 180 runs from top to bottom. */
@@ -73,6 +75,17 @@ function random(seed: number): () => number {
     value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
     return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
   };
+}
+
+/**
+ * The scrim's colour: the palette's darkest colour, made darker only when neither white nor near-black reads on it
+ * well, as on a mid grey. Drawn solid enough, text on it then always reads.
+ */
+function scrimOf(dark: string): string {
+  if (bestText([WHITE, NEAR_BLACK], [dark]).contrast >= SCRIM_READS) return dark;
+  let share = 0;
+  while (share < 1 && contrast(WHITE, mix(dark, "#000000", share)) < SCRIM_READS) share = Math.round((share + 0.05) * 100) / 100;
+  return mix(dark, "#000000", share);
 }
 
 const fill = (frame: BackgroundFrame, geometry: GradientGeometry, stops: GradientStop[]): DrawOp => ({ kind: "gradient", x: 0, y: 0, w: frame.width, h: frame.height, geometry, stops });
@@ -221,14 +234,16 @@ export function generatedBackground(spec: BackgroundSpec, frame: BackgroundFrame
   const dark = sorted[0];
   const lighter = sorted.slice(1);
   const ground = (color: string): DrawOp => ({ kind: "photo", photo: null, ground: color });
-  const gradientBackground = (ops: DrawOp[]): GeneratedBackground => ({ ops, under: (box) => sampled(ops, box), scrim: darkestOf(palette) });
+  const scrim = scrimOf(dark);
+  const gradientBackground = (ops: DrawOp[]): GeneratedBackground => ({ ops, under: (box) => sampled(ops, box), scrim });
 
   if (spec.style === "blur" && cover) {
     const photo = { ...picturePhoto(cover), blur: BLURRED_COVER.blur, darken: BLURRED_COVER.darken, zoom: BLURRED_COVER.zoom };
     // The blurred cover's pixels are not known here. Its colours are the palette's, and white stands for any
-    // colour the palette missed; each is darkened as it is drawn.
+    // colour the palette missed; each is darkened as it is drawn. The ground, shown while the cover loads, is
+    // darkened the same way, so the text reads on it too.
     const darkened = [...palette, WHITE].map((color) => mix(color, "#000000", BLURRED_COVER.darken));
-    return { ops: [{ kind: "photo", photo, ground: dark }], under: () => [dark, ...darkened], scrim: dark };
+    return { ops: [{ kind: "photo", photo, ground: mix(dark, "#000000", BLURRED_COVER.darken) }], under: () => darkened, scrim };
   }
   if (spec.style === "solid") return gradientBackground([ground(dark)]);
   if (spec.style === "linear") {

@@ -146,7 +146,7 @@ describe("the mist", () => {
 describe("the blurred cover and one colour", () => {
   it("blurs and darkens the cover over the whole slide, so white text reads on any colour of it", () => {
     const background = generatedBackground(spec("blur"), FRAME, COVER);
-    expect(background.ops).toEqual([{ kind: "photo", photo: { kind: "upload", path: COVER.path, focus: { x: 0.5, y: 0.5 }, blur: BLURRED_COVER.blur, darken: BLURRED_COVER.darken, zoom: BLURRED_COVER.zoom }, ground: "#2a1f4d" }]);
+    expect(background.ops).toEqual([{ kind: "photo", photo: { kind: "upload", path: COVER.path, focus: { x: 0.5, y: 0.5 }, blur: BLURRED_COVER.blur, darken: BLURRED_COVER.darken, zoom: BLURRED_COVER.zoom }, ground: mix("#2a1f4d", "#000000", BLURRED_COVER.darken) }]);
     const under = background.under({ x: 0, y: 0, w: 1080, h: 100 });
     expect(under).toContain(mix(WHITE, "#000000", BLURRED_COVER.darken));
     expect(bestText([WHITE, NEAR_BLACK], under)).toEqual({ color: WHITE, contrast: expect.any(Number) });
@@ -159,6 +159,18 @@ describe("the blurred cover and one colour", () => {
 
   it("fills the slide with the darkest colour for one colour", () => {
     expect(generatedBackground(spec("solid"), FRAME, COVER).ops).toEqual([{ kind: "photo", photo: null, ground: "#2a1f4d" }]);
+  });
+});
+
+describe("the scrim", () => {
+  it("takes the palette's darkest colour, darker only when no text colour would read on it", () => {
+    expect(generatedBackground(spec("mist"), FRAME, null).scrim).toBe("#2a1f4d");
+    expect(generatedBackground(spec("glow", PALE), FRAME, null).scrim).toBe("#e0e0e0");
+    // A mid grey reads below 4.5 : 1 under white and near-black alike.
+    const grey = generatedBackground(spec("mist", ["#787878", "#9a9a9a"]), FRAME, null).scrim;
+    expect(luminance(grey)).toBeLessThan(luminance("#787878"));
+    expect(contrast(WHITE, grey)).toBeGreaterThanOrEqual(5);
+    expect(generatedBackground(spec("blur", ["#787878"]), FRAME, COVER).scrim).toBe(grey);
   });
 });
 
