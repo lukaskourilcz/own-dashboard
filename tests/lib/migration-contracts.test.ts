@@ -321,3 +321,19 @@ describe("2026-12-13 Cover letters and CV versions", () => {
     expect(guide).toMatch(/Cover letters and CV, 13 December 2026 \(unapplied\)/);
   });
 });
+
+describe("2026-12-14 Career applications on the Prague day", () => {
+  it("redefines the two application functions with the Prague day and changes nothing else", () => {
+    const file = "20261213235224_job_applications_prague_day.sql";
+    const sql = code(file);
+    expect(sql).toMatch(/create or replace function public\.record_job_application\(p_request_id uuid, p_saved_id uuid, p_payload jsonb\)\s+returns public\.job_applications language plpgsql security invoker set search_path = ''/);
+    expect(sql).toMatch(/create or replace function public\.update_job_application_progress\(p_id uuid,p_status text,p_responded_on date,p_response_kind text,p_follow_up_at timestamptz,p_notes text\)\s+returns public\.job_applications language plpgsql security invoker set search_path = ''/);
+    expect(sql.match(/today date\s*:=\s*\(now\(\) at time zone 'Europe\/Prague'\)::date/g)).toHaveLength(2);
+    expect(sql).not.toMatch(/current_date/);
+    expect(sql).toMatch(/revoke all on function public\.record_job_application\(uuid,uuid,jsonb\) from public,anon;\s*grant execute on function public\.record_job_application\(uuid,uuid,jsonb\) to authenticated;/);
+    expect(sql).toMatch(/revoke all on function public\.update_job_application_progress\(uuid,text,date,text,timestamptz,text\) from public,anon;\s*grant execute on function public\.update_job_application_progress\(uuid,text,date,text,timestamptz,text\) to authenticated;/);
+    expect(sql).not.toMatch(/security definer|drop |alter table|create table|create policy/i);
+    expect(read(file)).toMatch(/SHIP ORDER: apply this migration before deploying the app/);
+    expect(guide).toMatch(/Career applications on the Prague day, 14 December 2026 \(unapplied\)/);
+  });
+});

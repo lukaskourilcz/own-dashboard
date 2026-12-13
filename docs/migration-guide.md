@@ -1218,3 +1218,11 @@ It only adds objects. Nothing copies letters from `saved_job_positions.cover_let
 SQL run through Supabase MCP has no `auth.uid()`, so an import or a CV insert done there must set `user_id` explicitly; the default gives null and the insert fails. Such SQL also bypasses RLS, so the offer ownership check does not run for it.
 
 Rolling back, only after a backup: `drop table public.cover_letters, public.cv_versions; drop function public.cover_letters_touch(), public.cv_versions_touch();`. That loses the letters and CV links entered after release, and nothing else.
+
+## Career applications on the Prague day, 14 December 2026 (unapplied)
+
+`20261213235224_job_applications_prague_day.sql` redefines `record_job_application` and `update_job_application_progress` with `create or replace`. The only change is the day they call today: `(now() at time zone 'Europe/Prague')::date` instead of `current_date`, the UTC day of the database, as the DNESKAi functions already do. Before it, from midnight to 1 a.m. in Prague (2 a.m. in summer) the owner could not enter an application or a first answer dated today, and Mark as applied offered yesterday. Signatures, `security invoker`, the empty search path, every other check, the history rows and the grants stay as in `20260911080040`. No table, row or policy changes.
+
+Ship order: apply it before deploying the app that comes with it. That app offers the Prague day as the default and the latest send day, which the old functions refuse in that hour after midnight. Apply it after a backup. To verify, `select proname from pg_proc where proname in ('record_job_application','update_job_application_progress') and prosrc like '%Europe/Prague%';` must list both functions.
+
+Rolling back: run the two `create function` blocks of `20260911080040_career_directory_and_application_pipeline.sql` again as `create or replace function`, with their `revoke` and `grant` lines. That only brings back the UTC day.

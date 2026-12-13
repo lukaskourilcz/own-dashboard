@@ -224,7 +224,7 @@ Future coding agents start with `AGENTS.md` and `CLAUDE.md`, then use the narrow
 
 ## Career application pipeline
 
-The owner-scoped company directory, Mark as applied, the atomic sent transition, the Update dialog and the response metrics are described in [Career pipeline](docs/career-pipeline.md). The additive migrations are `20260911080040_career_directory_and_application_pipeline.sql`, `20261213184229_saved_job_positions_offer_fields.sql` and `20261213205804_cover_letters_and_cv_versions.sql`.
+The owner-scoped company directory, Mark as applied, the atomic sent transition, the Update dialog and the response metrics are described in [Career pipeline](docs/career-pipeline.md). The additive migrations are `20260911080040_career_directory_and_application_pipeline.sql`, `20261213184229_saved_job_positions_offer_fields.sql` and `20261213205804_cover_letters_and_cv_versions.sql`; `20261213235224_job_applications_prague_day.sql` makes the two application functions take today as the Prague day.
 
 Sent applications have no stage board. A stage filter narrows the list, and Update opens one dialog for the stage, the first answer, the follow-up date, the notes, the contact, the history and Delete. A due follow-up also appears on the Work overview and in the Home hero's follow-up column, derived from the loaded records rather than written to `notifications`. Structured `contact_name` and `contact_email` arrive with the additive `20260916141348_job_application_contacts.sql`; until it is applied the dialog says the fields need it.
 
