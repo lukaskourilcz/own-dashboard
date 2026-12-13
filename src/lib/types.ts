@@ -751,6 +751,17 @@ export type SavedJobPosition = {
   notes: string | null;
   saved_at: string;
   updated_at: string;
+  /**
+   * Dev jobs (20261213184229). Optional because PostgREST omits a column that is not applied yet. The chance
+   * the research agents give the offer, 0 to 100; older rows carry it only as "NN% match." in `notes`.
+   */
+  match_score?: number | null;
+  /** The employer's site; only its host is used, for the favicon. */
+  company_website?: string | null;
+  /** A stored logo, https or an inline image (same check as `ai_links.icon_url`). */
+  logo_url?: string | null;
+  /** Set when the owner hides the offer in Dev jobs; the row stays so an agent cannot bring it back. */
+  dismissed_at?: string | null;
 };
 
 export type JobApplicationStatus =

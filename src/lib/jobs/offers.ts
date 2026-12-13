@@ -1,0 +1,94 @@
+import { linkIconSources } from "@/lib/link-library";
+import { appliedPositionMatcher, canonicalJobUrl, careerPositionKey } from "@/lib/jobs/research";
+import type { JobApplication, SavedJobPosition } from "@/lib/types";
+
+/**
+ * Dev jobs (owner request, 13 December 2026): the saved offers the owner has not answered yet, best chance first.
+ * Pure, so Dev jobs, Home and the tests ask the same functions.
+ */
+
+const NOTES_SCORE = /^(\d{1,3})% match\./;
+
+/** The score the research agents write at the start of the notes ("86% match. ..."), or null. */
+export function parseNotesScore(notes: string | null | undefined): number | null {
+  const match = NOTES_SCORE.exec(notes ?? "");
+  if (!match) return null;
+  const value = Number(match[1]);
+  return value >= 0 && value <= 100 ? value : null;
+}
+
+/** The offer's chance, 0 to 100: the column when set, else the notes. Null when neither holds one. */
+export function offerScore(row: Pick<SavedJobPosition, "match_score" | "notes">): number | null {
+  const stored = row.match_score;
+  if (typeof stored === "number" && Number.isInteger(stored) && stored >= 0 && stored <= 100) return stored;
+  return parseNotesScore(row.notes);
+}
+
+/** The agents' advice without the leading score sentence, or an empty string. */
+export function offerNote(notes: string | null | undefined): string {
+  return (notes ?? "").replace(/^\d{1,3}% match\.\s*/, "").trim();
+}
+
+type OfferRef = Pick<SavedJobPosition, "id" | "url" | "company" | "title" | "listing_id" | "saved_at" | "match_score" | "notes" | "dismissed_at">;
+type ApplicationRef = Pick<JobApplication, "url" | "company" | "title" | "listing_id">;
+
+/**
+ * Offers waiting for an application: not dismissed, not covered by an application (same link, same company and
+ * title, or same listing), with a usable http(s) link, one row per posting. Highest score first, rows without a
+ * score last, then the newest saved, then id for a stable order.
+ */
+export function unansweredOffers<T extends OfferRef>(saved: readonly T[], applications: readonly ApplicationRef[]): T[] {
+  const isApplied = appliedPositionMatcher(applications);
+  const appliedListings = new Set(applications.map((app) => app.listing_id).filter(Boolean));
+  const seen = new Set<string>();
+  return saved
+    .filter((row) => !row.dismissed_at)
+    .filter((row) => !isApplied(row) && !(row.listing_id && appliedListings.has(row.listing_id)))
+    .filter((row) => /^https?:\/\//i.test(row.url) && !!canonicalJobUrl(row.url))
+    .sort(compareOffers)
+    .filter((row) => {
+      const key = careerPositionKey(row.url);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+export function compareOffers(a: OfferRef, b: OfferRef): number {
+  const sa = offerScore(a), sb = offerScore(b);
+  if (sa !== sb) {
+    if (sa === null) return 1;
+    if (sb === null) return -1;
+    return sb - sa;
+  }
+  return b.saved_at.localeCompare(a.saved_at) || a.id.localeCompare(b.id);
+}
+
+/** Dismissed offers, the latest dismissal first, for the restore list. Applied ones are left out. */
+export function dismissedOffers<T extends OfferRef>(saved: readonly T[], applications: readonly ApplicationRef[]): T[] {
+  const isApplied = appliedPositionMatcher(applications);
+  return saved
+    .filter((row) => !!row.dismissed_at && !isApplied(row))
+    .sort((a, b) => (b.dismissed_at ?? "").localeCompare(a.dismissed_at ?? "") || a.id.localeCompare(b.id));
+}
+
+/** "86%" in English, "86 %" (with the no-break space Intl gives) in Czech. */
+export function formatScorePercent(score: number, lang: "en" | "cs"): string {
+  return new Intl.NumberFormat(lang === "cs" ? "cs-CZ" : "en-GB", { style: "percent", maximumFractionDigits: 0 }).format(score / 100);
+}
+
+const FAVICON_SERVICE = "https://www.google.com/s2/favicons?";
+
+/**
+ * Where an offer's logo comes from, in order: the stored `logo_url`, then the favicon service by the host of
+ * `company_website`. The job ad's own host is never used: LinkedIn and job-board software would show their own
+ * mark. An empty list means the monogram.
+ */
+export function companyLogoSources(row: Pick<SavedJobPosition, "company_website" | "logo_url">): string[] {
+  return linkIconSources(row.company_website ?? "", row.logo_url);
+}
+
+/** The favicon service answers a site without an icon with a 16 x 16 globe and a load event, not an error. */
+export function isPlaceholderFavicon(src: string, naturalWidth: number): boolean {
+  return src.startsWith(FAVICON_SERVICE) && naturalWidth <= 16;
+}
