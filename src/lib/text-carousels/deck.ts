@@ -21,7 +21,7 @@ import {
   type TextStyle,
 } from "./model";
 import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
-import { marksOpenAt, wrapOpenMarks } from "./inline";
+import { marksOpenAt, outsideMarks, wrapOpenMarks } from "./inline";
 import { normalizeStoryText, SLIDE_BREAK, storyShape, type LineBreaks } from "./normalize";
 import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow, type SlideCount } from "./paginate";
 import { leadingTitle } from "./tidy";
@@ -407,25 +407,30 @@ export function makeDefaultStyle(deck: Deck, slideId: string): Deck {
 
 /**
  * Whether a text slide can be split at a caret. "full": the carousel already holds as many slides as it may.
- * "edge": there is no text before the caret or none after it, so there is nothing to split.
+ * "edge": there is no text before the caret or none after it, so there is nothing to split. A caret inside a mark
+ * counts as standing in front of it, where the split is made (see `splitSlideAt`).
  */
 export function canSplitAt(deck: Deck, id: string, offset: number): "ok" | "full" | "edge" {
   const slide = deck.slides.find((item) => item.id === id);
   if (!slide || slide.kind !== "text") return "edge";
   if (deck.slides.length >= MAX_SLIDES) return "full";
-  return slide.body.slice(0, offset).trim() && slide.body.slice(offset).trim() ? "ok" : "edge";
+  const at = outsideMarks(slide.body, offset);
+  return slide.body.slice(0, at).trim() && slide.body.slice(at).trim() ? "ok" : "edge";
 }
 
 /**
  * Splits a text slide at a character offset of its body: the text after the caret moves to a new slide right
- * after it. Formatting open at the caret is closed on this slide and opened again on the new one. When the slide
- * cannot be split, `id` is null and `reason` says why (see `canSplitAt`).
+ * after it. Formatting open at the caret is closed on this slide and opened again on the new one. A caret between
+ * the two characters of a mark, or between a backslash and the mark it escapes, splits in front of them, so no
+ * half of a mark is left on either slide. When the slide cannot be split, `id` is null and `reason` says why (see
+ * `canSplitAt`).
  */
-export function splitSlideAt(deck: Deck, id: string, offset: number): { deck: Deck; id: string | null; reason?: "full" | "edge" } {
-  const check = canSplitAt(deck, id, offset);
+export function splitSlideAt(deck: Deck, id: string, caret: number): { deck: Deck; id: string | null; reason?: "full" | "edge" } {
+  const check = canSplitAt(deck, id, caret);
   if (check !== "ok") return { deck, id: null, reason: check };
   const index = deck.slides.findIndex((slide) => slide.id === id);
   const slide = deck.slides[index] as TextSlide;
+  const offset = outsideMarks(slide.body, caret);
   const head = slide.body.slice(0, offset).trimEnd();
   const tail = slide.body.slice(offset).trimStart();
   // Marks are paired within a paragraph, so the open ones are those of the paragraph the caret is in.

@@ -297,6 +297,51 @@ describe("splitting at the caret", () => {
     // The body with two spaces at each end: carets in the spaces and at the very ends have nothing to split.
     expect(counts).toEqual({ ok: slide.body.length - 1, edge: 6 });
   });
+
+  it("splits in front of a mark when the caret stands between its two characters", () => {
+    const deck = make("Ráno bylo **velmi chladné** a šli jsme.");
+    const [slide] = texts(deck);
+    // Before: "Ráno bylo ***" and "***velmi chladné** a šli jsme.", stars shown on both slides.
+    const opening = splitSlideAt(deck, slide.id, slide.body.indexOf("**") + 1);
+    expect(bodies(opening.deck)).toEqual(["Ráno bylo", "**velmi chladné** a šli jsme."]);
+    expect(bodies(mergeUp(opening.deck, opening.id as string).deck)).toEqual([slide.body]);
+    // Before: "Ráno bylo **velmi chladné*" and "* a šli jsme."
+    const closing = splitSlideAt(deck, slide.id, slide.body.indexOf("** a") + 1);
+    expect(bodies(closing.deck)[0]).toBe("Ráno bylo **velmi chladné**");
+    expect(bodies(closing.deck).map((body) => plainText(body))).toEqual(["Ráno bylo velmi chladné", " a šli jsme."]);
+    expect(bodies(closing.deck)).toEqual(bodies(splitSlideAt(deck, slide.id, slide.body.indexOf("** a")).deck));
+    // A caret between a backslash and the star it escapes: before, "Cena je 5 \" and "* 3 korun a dost."
+    const escaped = make("Cena je 5 \\* 3 korun a dost.");
+    const [priced] = texts(escaped);
+    const cut = splitSlideAt(escaped, priced.id, priced.body.indexOf("\\*") + 1);
+    expect(bodies(cut.deck)).toEqual(["Cena je 5", "\\* 3 korun a dost."]);
+    expect(bodies(mergeUp(cut.deck, cut.id as string).deck)).toEqual([priced.body]);
+    // The check before the split moves the caret the same way: inside the marks a body opens with there is no text before it.
+    const led = make("**Tučný začátek** a dál.");
+    expect(canSplitAt(led, texts(led)[0].id, 1)).toBe("edge");
+    expect(splitSlideAt(led, texts(led)[0].id, 1)).toEqual({ deck: led, id: null, reason: "edge" });
+  });
+
+  it("splits cleanly at every caret of a text full of marks", () => {
+    const body = "Ráno bylo **velmi chladné** *a jasné*, tak jsme __vyrazili **hned po snídani** a šli__ ~~pomalu~~ ==k řece==, cena 5 \\* 3.";
+    const deck = make(body);
+    const [slide] = texts(deck);
+    expect(slide.body).toBe(body);
+    // Spaces are left out: a split inside a word and the join after it put one there.
+    const letters = (text: string) => plainText(text).replace(/\s+/g, "");
+    const stats = { splits: 0, sameText: 0, rejoined: 0 };
+    for (let offset = 0; offset <= body.length; offset += 1) {
+      const split = splitSlideAt(deck, slide.id, offset);
+      if (!split.id) continue;
+      stats.splits += 1;
+      // What a reader sees on the two slides is the text as it was: no mark shows and no letter is gone.
+      if (bodies(split.deck).map(letters).join("") === letters(body)) stats.sameText += 1;
+      if (letters(bodies(mergeUp(split.deck, split.id).deck)[0]) === letters(body)) stats.rejoined += 1;
+    }
+    // Measured: 119 of 121 carets, 108 before. The two left are the carets right after the star that opens the
+    // italics and right before the one that closes them: the star added at the cut meets it and the two read as bold.
+    expect(stats).toEqual({ splits: 121, sameText: 119, rejoined: 119 });
+  });
 });
 
 describe("joining into the slide before", () => {
