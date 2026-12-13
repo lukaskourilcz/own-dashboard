@@ -62,7 +62,7 @@ import {
   splitSlideAt,
   updateSlide,
 } from "@/lib/text-carousels/deck";
-import { eitherPhoto, readUnderLogo } from "@/lib/text-carousels/canvas";
+import { eitherPhoto, logoContrastWarning, readUnderLogo } from "@/lib/text-carousels/canvas";
 import { appendClosing, slideImages } from "@/lib/text-carousels/closing";
 import { instantAt } from "@/lib/text-carousels/instant-layout";
 import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
@@ -453,13 +453,15 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
   }, [activePhoto, slide, deck, photoVersion, ensure]);
   const positions = slidePositions(deck);
   const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
-  // What Auto draws on the open slide, read on what the preview shows (full photos, else small copies).
+  // What Auto draws on the open slide, read on what the preview shows (full photos, else small copies). The contrast
+  // warning reads the full photos only, as a download does, the same way the strip's marks do.
   const autoPick: AutoPick = useMemo(() => (layout?.logo ? readUnderLogo(layout, eitherPhoto(renderer.photos, renderer.thumbs))?.auto ?? null : null), [layout, renderer]);
+  const logoContrast = useMemo(() => (layout ? logoContrastWarning(layout, renderer.photos) : null), [layout, renderer]);
   const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
   // Every slide is laid out again to find the ones to fix; deferred, so typing in a long carousel stays quick.
   const checkedDeck = useDeferredValue(deck);
   const issues = useMemo(
-    () => (renderer.measureFor && renderer.fontsReady(checkedDeck) ? slideIssues(checkedDeck, renderer.measureFor, t) : []),
+    () => (renderer.measureFor && renderer.fontsReady(checkedDeck) ? slideIssues(checkedDeck, renderer.measureFor, t, renderer.photos) : []),
     [checkedDeck, renderer, t],
   );
   const issueMarks = useMemo(() => issuesBySlide(issues), [issues]);
@@ -905,7 +907,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     await store.reload(carousel.id).catch(() => undefined);
     onReload();
   };
-  const warnings = layout?.warnings ?? [];
+  const warnings = logoContrast ? [...(layout?.warnings ?? []), logoContrast] : layout?.warnings ?? [];
   const label = slideLabel(slide, deck, t, positions);
   const look = textSlide ? textStyle(deck, textSlide) : null;
   const ownLook = Boolean(textSlide?.style && Object.keys(textSlide.style).length);
