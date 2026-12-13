@@ -306,8 +306,8 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
     } else if (op.kind === "gradient") {
       drawGradient(context, op);
     } else if (op.kind === "grain") {
-      // Not drawn, and the layout makes none. Measured on a JPG export at 0.92: noise drawn over a gradient the
-      // canvas has already rounded to whole levels left its steps exactly as wide, so it would only add noise.
+      // Not drawn, and the layout makes none. Measured on a JPG export at 0.92: the glow steps one level in 255 at
+      // a time, too fine to see, and noise over it left the steps as strong, so it would only add noise.
     } else {
       context.font = fontCss(op.font);
       context.fillStyle = op.color;
