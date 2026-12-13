@@ -1,10 +1,6 @@
 type JobsStrings = {
   title: string;
   description: string;
-  // Sub-tabs
-  openTab: string;
-  savedTab: string;
-  appliedTab: string;
   // CV quick-links
   cvCzech: string;
   cvEnglish: string;
@@ -61,16 +57,8 @@ type JobsStrings = {
   savedBadge: string;
   savePosition: string;
   positionSaved: string;
-  saveByUrl: string;
-  saveByUrlDescription: string;
-  importFromUrl: string;
   importing: string;
-  urlImportFailed: string;
-  noSavedPositions: string;
-  noSavedPositionsDescription: string;
-  prepareApplication: string;
   saveDraft: string;
-  draftSaved: string;
   openOriginal: string;
   shortlist: string;
   unshortlist: string;
@@ -88,13 +76,9 @@ type JobsStrings = {
   tableActions: string;
   // Apply dialog / application form
   applyTitle: string;
-  logManualTitle: string;
   position: string;
-  positionPlaceholder: string;
   company: string;
-  companyPlaceholder: string;
   link: string;
-  appliedOn: string;
   coverLetter: string;
   coverLetterPlaceholder: string;
   loadTemplate: string;
@@ -104,77 +88,33 @@ type JobsStrings = {
   saveAsTemplate: string;
   notes: string;
   notesPlaceholder: string;
-  saveApplication: string;
   saving: string;
-  applicationSaved: string;
-  positionRequired: string;
   signInFirst: string;
   couldNotSave: string;
   couldNotDelete: string;
   cancel: string;
   save: string;
   // Applied view
-  statsTotal: string;
-  statsLast7: string;
-  statsLast30: string;
-  statsActive: string;
   statusLabel: string;
-  statusApplied: string;
-  statusInterviewing: string;
-  statusOffer: string;
-  statusRejected: string;
-  statusWithdrawn: string;
-  appliedOnLabel: string;
   history: string;
-  coverLetterAction: string;
-  letterSaved: string;
-  statusUpdated: string;
   deleteApplication: string;
   deleteApplicationConfirm: string;
   applicationDeleted: string;
-  noApplicationsYet: string;
-  noApplicationsDescription: string;
   eventApplied: string;
   eventStatus: string;
   eventNote: string;
-  // Stage board
-  layoutLabel: string;
-  listView: string;
-  boardView: string;
-  boardRegion: string;
-  boardHint: string;
-  boardColumnClosed: string;
-  boardColumnEmpty: string;
-  boardMoveCard: (title: string) => string;
-  boardSavedNotDraggable: string;
-  followUpDue: string;
-  followUpOn: string;
+  // Application contact
   contactLabel: string;
   contactName: string;
   contactEmail: string;
   contactMigrationPending: string;
   contactSaveFailed: string;
   // Templates manager
-  manageTemplates: string;
-  templatesTitle: string;
-  templatesDescription: string;
-  newTemplate: string;
-  editTemplate: string;
-  templateName: string;
-  templateNamePlaceholder: string;
-  templateBody: string;
-  templateBodyPlaceholder: string;
   placeholdersHint: string;
   templateSaved: string;
-  templateDeleted: string;
-  deleteTemplate: string;
-  deleteTemplateConfirm: string;
-  noTemplatesYet: string;
   nameRequired: string;
   bodyRequired: string;
   checkOffers: string;
-  gateTitle: string;
-  gateDescription: string;
 };
 
 export const jobs: { en: JobsStrings; cs: JobsStrings } = {
@@ -182,9 +122,6 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     title: "Career",
     description:
       "Frontend, fullstack and AI integration roles in Prague and remote from Czechia. Prepare and track each application.",
-    openTab: "Open positions",
-    savedTab: "Saved",
-    appliedTab: "Applied",
     cvCzech: "Open Czech CV",
     cvEnglish: "Open English CV",
     lastChecked: "Last checked",
@@ -241,16 +178,8 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     savedBadge: "Saved",
     savePosition: "Save position",
     positionSaved: "Position saved.",
-    saveByUrl: "Save a position from a link",
-    saveByUrlDescription: "Paste a job URL. The title, company and description will be filled when the page allows it; you can correct every field before saving.",
-    importFromUrl: "Fill from URL",
     importing: "Reading page…",
-    urlImportFailed: "The page could not be read. Enter the position details manually.",
-    noSavedPositions: "No saved positions",
-    noSavedPositionsDescription: "Save a position from Open positions or paste its URL above.",
-    prepareApplication: "Prepare application",
     saveDraft: "Save draft",
-    draftSaved: "Application draft saved.",
     openOriginal: "Open the original posting",
     shortlist: "Shortlist",
     unshortlist: "Remove from shortlist",
@@ -269,13 +198,9 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     listingsShown: "positions",
     tableActions: "Actions",
     applyTitle: "Prepare this application",
-    logManualTitle: "Log an application",
     position: "Position",
-    positionPlaceholder: "e.g. Senior Frontend Engineer",
     company: "Company",
-    companyPlaceholder: "e.g. Acme s.r.o.",
     link: "Link",
-    appliedOn: "Applied on",
     coverLetter: "Cover letter",
     coverLetterPlaceholder:
       "Write your cover letter here, or load one of your templates…",
@@ -287,88 +212,38 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     saveAsTemplate: "Save letter / template",
     notes: "Notes",
     notesPlaceholder: "Contact person, salary discussed, next steps…",
-    saveApplication: "Record sent application",
     saving: "Saving…",
-    applicationSaved: "Application saved — good luck!",
-    positionRequired: "Position title is required.",
     signInFirst: "Sign in first.",
     couldNotSave: "Could not save. Please try again.",
     couldNotDelete: "Could not delete. Please try again.",
     cancel: "Cancel",
     save: "Save",
-    statsTotal: "Total",
-    statsLast7: "Last 7 days",
-    statsLast30: "Last 30 days",
-    statsActive: "Active",
     statusLabel: "Status",
-    statusApplied: "Applied",
-    statusInterviewing: "Interviewing",
-    statusOffer: "Offer",
-    statusRejected: "Rejected",
-    statusWithdrawn: "Withdrawn",
-    appliedOnLabel: "Applied",
     history: "History",
-    coverLetterAction: "Cover letter",
-    letterSaved: "Cover letter saved.",
-    statusUpdated: "Status updated.",
     deleteApplication: "Delete application",
     deleteApplicationConfirm:
       "Delete this application and its history? This cannot be undone.",
     applicationDeleted: "Application deleted.",
-    noApplicationsYet: "No applications yet",
-    noApplicationsDescription:
-      "Apply to a position from the Open positions tab — the cover letter and the date are tracked here.",
     eventApplied: "Applied",
     eventStatus: "Status →",
     eventNote: "Note",
-    layoutLabel: "Layout",
-    listView: "List",
-    boardView: "Board",
-    boardRegion: "Application stages",
-    boardHint:
-      "Drag a card to another stage, or use the stage menu on the card. A saved position becomes an application through Review / mark as sent, which records the real date you applied.",
-    boardColumnClosed: "Closed",
-    boardColumnEmpty: "Nothing at this stage.",
-    boardMoveCard: (title: string) => `Move ${title} to another stage`,
-    boardSavedNotDraggable: "Not sent yet",
-    followUpDue: "Follow-up due",
-    followUpOn: "Follow up",
     contactLabel: "Contact at the company",
     contactName: "Contact name",
     contactEmail: "Contact email",
     contactMigrationPending:
       "Contact fields appear once supabase/migrations/20260916141348_job_application_contacts.sql has been applied.",
     contactSaveFailed: "The stage and notes were saved; the contact could not be.",
-    manageTemplates: "Templates",
-    templatesTitle: "Cover letter templates",
-    templatesDescription:
-      "Reusable letters you can load into any application.",
-    newTemplate: "New template",
-    editTemplate: "Edit template",
-    templateName: "Name",
-    templateNamePlaceholder: "e.g. Frontend — English",
-    templateBody: "Template text",
-    templateBodyPlaceholder: "Dear Hiring Manager…",
     placeholdersHint:
       "Placeholders {{position}}, {{company}}, {{source}} and {{date}} are filled in when the template is loaded.",
     templateSaved: "Template saved.",
-    templateDeleted: "Template deleted.",
-    deleteTemplate: "Delete template",
-    deleteTemplateConfirm: "Delete this template?",
-    noTemplatesYet: "No saved templates yet — the starter templates below are always available.",
     nameRequired: "Name is required.",
     bodyRequired: "Template text is required.",
     checkOffers: "Check for new offers",
-    gateTitle: "Career loads when you ask",
-    gateDescription: "Nothing is fetched until you check. Checking refreshes the job boards, verifies which listings are still open and loads your saved positions, applications and letters.",
   },
   cs: {
     title: "Kariéra",
     description:
       "Frontend, fullstack a AI integrace v Praze a na dálku z Česka. Připravte a sledujte každou přihlášku.",
-    openTab: "Otevřené pozice",
-    savedTab: "Uložené",
-    appliedTab: "Odeslané přihlášky",
     cvCzech: "Otevřít české CV",
     cvEnglish: "Otevřít anglické CV",
     lastChecked: "Naposledy zkontrolováno",
@@ -425,16 +300,8 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     savedBadge: "Uloženo",
     savePosition: "Uložit pozici",
     positionSaved: "Pozice byla uložena.",
-    saveByUrl: "Uložit pozici z odkazu",
-    saveByUrlDescription: "Vložte URL inzerátu. Pokud to stránka dovolí, doplní se název, firma a popis; před uložením můžete všechna pole upravit.",
-    importFromUrl: "Doplnit z URL",
     importing: "Načítám stránku…",
-    urlImportFailed: "Stránku se nepodařilo načíst. Vyplňte údaje o pozici ručně.",
-    noSavedPositions: "Žádné uložené pozice",
-    noSavedPositionsDescription: "Uložte pozici z otevřených nabídek nebo vložte její URL výše.",
-    prepareApplication: "Připravit přihlášku",
     saveDraft: "Uložit koncept",
-    draftSaved: "Koncept přihlášky byl uložen.",
     openOriginal: "Otevřít původní inzerát",
     shortlist: "Přidat do oblíbených",
     unshortlist: "Odebrat z oblíbených",
@@ -453,13 +320,9 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     listingsShown: "pozic",
     tableActions: "Akce",
     applyTitle: "Připravit žádost",
-    logManualTitle: "Zaznamenat přihlášku",
     position: "Pozice",
-    positionPlaceholder: "např. Senior Frontend Engineer",
     company: "Firma",
-    companyPlaceholder: "např. Acme s.r.o.",
     link: "Odkaz",
-    appliedOn: "Datum přihlášení",
     coverLetter: "Motivační dopis",
     coverLetterPlaceholder:
       "Napište motivační dopis, nebo načtěte některou ze šablon…",
@@ -470,81 +333,33 @@ export const jobs: { en: JobsStrings; cs: JobsStrings } = {
     saveAsTemplate: "Uložit dopis / šablonu",
     notes: "Poznámky",
     notesPlaceholder: "Kontaktní osoba, mzda, další kroky…",
-    saveApplication: "Zaznamenat odeslanou žádost",
     saving: "Ukládání…",
-    applicationSaved: "Přihláška uložena — hodně štěstí!",
-    positionRequired: "Název pozice je povinný.",
     signInFirst: "Nejprve se přihlaste.",
     couldNotSave: "Nepodařilo se uložit. Zkuste to znovu.",
     couldNotDelete: "Nepodařilo se smazat. Zkuste to znovu.",
     cancel: "Zrušit",
     save: "Uložit",
-    statsTotal: "Celkem",
-    statsLast7: "Posledních 7 dní",
-    statsLast30: "Posledních 30 dní",
-    statsActive: "Aktivní",
     statusLabel: "Stav",
-    statusApplied: "Přihlášeno",
-    statusInterviewing: "Pohovor",
-    statusOffer: "Nabídka",
-    statusRejected: "Zamítnuto",
-    statusWithdrawn: "Staženo",
-    appliedOnLabel: "Přihlášeno",
     history: "Historie",
-    coverLetterAction: "Motivační dopis",
-    letterSaved: "Motivační dopis uložen.",
-    statusUpdated: "Stav aktualizován.",
     deleteApplication: "Smazat přihlášku",
     deleteApplicationConfirm:
       "Smazat tuto přihlášku včetně historie? Akci nelze vrátit zpět.",
     applicationDeleted: "Přihláška smazána.",
-    noApplicationsYet: "Zatím žádné přihlášky",
-    noApplicationsDescription:
-      "Přihlaste se na pozici v záložce Otevřené pozice — motivační dopis i datum se uloží sem.",
     eventApplied: "Přihlášeno",
     eventStatus: "Stav →",
     eventNote: "Poznámka",
-    layoutLabel: "Zobrazení",
-    listView: "Seznam",
-    boardView: "Tabule",
-    boardRegion: "Fáze přihlášek",
-    boardHint:
-      "Kartu přetáhněte do jiné fáze, nebo použijte nabídku fáze přímo na kartě. Z uložené pozice se přihláška stane přes Zkontrolovat / označit odeslání, kde se zapíše skutečné datum odeslání.",
-    boardColumnClosed: "Uzavřeno",
-    boardColumnEmpty: "V této fázi zatím nic není.",
-    boardMoveCard: (title: string) => `Přesunout ${title} do jiné fáze`,
-    boardSavedNotDraggable: "Zatím neodesláno",
-    followUpDue: "Připomenout teď",
-    followUpOn: "Připomenout",
     contactLabel: "Kontakt ve firmě",
     contactName: "Jméno kontaktu",
     contactEmail: "E-mail kontaktu",
     contactMigrationPending:
       "Pole kontaktu se objeví, až bude nasazena migrace supabase/migrations/20260916141348_job_application_contacts.sql.",
     contactSaveFailed: "Fáze a poznámky se uložily, kontakt se uložit nepodařilo.",
-    manageTemplates: "Šablony",
-    templatesTitle: "Šablony motivačních dopisů",
-    templatesDescription:
-      "Opakovaně použitelné dopisy, které načtete do kterékoli přihlášky.",
-    newTemplate: "Nová šablona",
-    editTemplate: "Upravit šablonu",
-    templateName: "Název",
-    templateNamePlaceholder: "např. Frontend — anglicky",
-    templateBody: "Text šablony",
-    templateBodyPlaceholder: "Dobrý den…",
     placeholdersHint:
       "Zástupné symboly {{position}}, {{company}}, {{source}} a {{date}} se doplní při načtení šablony.",
     templateSaved: "Šablona uložena.",
-    templateDeleted: "Šablona smazána.",
-    deleteTemplate: "Smazat šablonu",
-    deleteTemplateConfirm: "Smazat tuto šablonu?",
-    noTemplatesYet:
-      "Zatím žádné uložené šablony — výchozí šablony níže jsou k dispozici vždy.",
     nameRequired: "Název je povinný.",
     bodyRequired: "Text šablony je povinný.",
     checkOffers: "Zkontrolovat nové nabídky",
-    gateTitle: "Kariéra se načte, až o to požádáte",
-    gateDescription: "Dokud nezkontrolujete, nic se nenačítá. Kontrola obnoví pracovní portály, ověří, které nabídky jsou stále otevřené, a načte uložené pozice, přihlášky a dopisy.",
   },
 };
 
