@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -10,10 +11,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { applyPhoto, createDeck } from "@/lib/text-carousels/deck";
-import { FORMATS, MAX_SOURCE_CHARS, type Carousel, type Format, type Photo } from "@/lib/text-carousels/model";
+import { BODY_SIZE_DEFAULT, BODY_SIZE_MAX, BODY_SIZE_MIN, FORMATS, MAX_SOURCE_CHARS, type Carousel, type Format, type Photo } from "@/lib/text-carousels/model";
 import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
 import type { CarouselStore } from "./use-carousel-store";
-import { Choice } from "./style-controls";
+import { Choice, Legend } from "./style-controls";
 import type { StudioRenderer } from "./use-studio-renderer";
 
 /**
@@ -25,6 +26,24 @@ function nextPaint(): Promise<void> {
     requestAnimationFrame(() => setTimeout(resolve, 0));
     setTimeout(resolve, 200);
   });
+}
+
+type Strings = (typeof textCarousels)["en"];
+/** The split steps down two pixels at a time when a story is too long, so the asked size moves in the same steps. */
+const SIZE_STEP = 2;
+
+/** The body text size the story is split at; a long story may still end up smaller. */
+function SizeStepper({ value, onChange, t }: { value: number; onChange: (size: number) => void; t: Strings["create"] }) {
+  return (
+    <fieldset>
+      <Legend>{t.size}</Legend>
+      <div className="flex items-center gap-1">
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t.sizeSmaller} disabled={value <= BODY_SIZE_MIN} onClick={() => onChange(Math.max(BODY_SIZE_MIN, value - SIZE_STEP))}><Minus aria-hidden="true" /></Button>
+        <span className="min-w-12 text-center text-xs tabular-nums">{t.sizeValue(value)}</span>
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t.sizeLarger} disabled={value >= BODY_SIZE_MAX} onClick={() => onChange(Math.min(BODY_SIZE_MAX, value + SIZE_STEP))}><Plus aria-hidden="true" /></Button>
+      </div>
+    </fieldset>
+  );
 }
 
 /** Pasting a story: the text first, then the cover's title and subtitle, the look and an optional name for the list. */
@@ -45,6 +64,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const [text, setText] = useState("");
   const [photoQuery, setPhotoQuery] = useState("");
   const [format, setFormat] = useState<Format>("4:5");
+  const [size, setSize] = useState(BODY_SIZE_DEFAULT);
   const [styleFrom, setStyleFrom] = useState("");
   const source = store.carousels.find((carousel) => carousel.id === styleFrom) ?? null;
   const [busy, setBusy] = useState(false);
@@ -72,7 +92,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
         ? Promise.resolve(null)
         : store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1).then((found) => (found.photos[0] ? pexelsPhoto(found.photos[0]) : null), () => null);
       // A look taken from another carousel needs its faces loaded before the story is split at that look.
-      const look = source ? { format: source.deck.format, accent: source.deck.accent, size: source.deck.bodySize, style: source.deck.style } : { format };
+      const look = source ? { format: source.deck.format, accent: source.deck.accent, size: source.deck.bodySize, style: source.deck.style } : { format, size };
       if (source) await renderer.ensureFonts(source.deck);
       const { deck, truncated } = createDeck({ text, title, subtitle, photo: null, ...look }, measureFor);
       const photo = await search;
@@ -160,8 +180,11 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
               </div>
             )}
             {!source && (
-              <div className="space-y-1">
-                <Choice legend={t.format} options={FORMATS} value={format} labels={strings.formats} onChange={setFormat} />
+              <div className={store.carousels.length > 0 ? "space-y-1" : "space-y-1 sm:col-span-2"}>
+                <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+                  <Choice legend={t.format} options={FORMATS} value={format} labels={strings.formats} onChange={setFormat} />
+                  <SizeStepper value={size} onChange={setSize} t={t} />
+                </div>
                 <p className="text-xs text-foreground-muted">{t.formatHelp}</p>
               </div>
             )}
