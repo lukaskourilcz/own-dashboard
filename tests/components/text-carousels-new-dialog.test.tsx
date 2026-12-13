@@ -85,9 +85,9 @@ async function type(element: HTMLInputElement | HTMLTextAreaElement, value: stri
   });
 }
 
-async function open(store: CarouselStore, initialText?: string) {
+async function open(store: CarouselStore, initialText?: string, studio: StudioRenderer = renderer) {
   await act(async () => {
-    root.render(<NewCarouselDialog open onOpenChange={(next) => closed.push(next)} store={store} renderer={renderer} initialText={initialText} onCreated={(_, list) => notices.push(list)} />);
+    root.render(<NewCarouselDialog open onOpenChange={(next) => closed.push(next)} store={store} renderer={studio} initialText={initialText} onCreated={(_, list) => notices.push(list)} />);
   });
 }
 
@@ -233,6 +233,19 @@ describe("New carousel dialog", () => {
     expect(status().textContent).toBe(t.previewStatus(2, 30));
     await submit();
     expect(created[0].deck).toMatchObject({ format: "3:4", bodySize: 30 });
+  });
+
+  it("says so when the font of a remembered look does not load", async () => {
+    const other: Carousel = { id: "3c0e7a55-9d1b-4b62-8f0a-6e2d4c8b1a97", title: "Noční vlak", updatedAt: "2026-12-13T09:00:00.000Z", deck: createDeck({ text: STORY, title: "Noční vlak", subtitle: "" }, metricsMeasureFor).deck };
+    localStorage.setItem(CHOICES_KEY, JSON.stringify({ format: "4:5", size: 36, styleFrom: other.id }));
+    const { store, created } = memoryStore([other]);
+    await open(store, STORY, { ...renderer, fontsReady: () => false, ensureFonts: () => Promise.reject(new Error("offline")) });
+    await wait(400);
+    expect(status().textContent).toBe(t.previewFontsFailed);
+    expect(dialog().querySelectorAll("ol > li")).toHaveLength(0);
+    await submit();
+    expect(dialog().querySelector('[role="alert"]')!.textContent).toBe(t.failed);
+    expect(created).toHaveLength(0);
   });
 
   it("submits on Cmd/Ctrl + Enter and stays open while the carousel is being created", async () => {

@@ -155,7 +155,11 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   useEffect(() => {
     if (!open || !sourceDeck) return;
     let live = true;
-    ensureFonts(sourceDeck).catch(() => { if (live) setFailedFonts(sourceDeck); });
+    // A failed load is tried again the next time the dialog opens, and a load that then works clears the failure.
+    ensureFonts(sourceDeck).then(
+      () => { if (live) setFailedFonts((failed) => (failed === sourceDeck ? null : failed)); },
+      () => { if (live) setFailedFonts(sourceDeck); },
+    );
     return () => { live = false; };
   }, [open, sourceDeck, ensureFonts]);
 
