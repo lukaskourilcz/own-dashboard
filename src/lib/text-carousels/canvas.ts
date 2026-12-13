@@ -1,5 +1,5 @@
 import { cssFamily, facesFor, type FontFamily } from "./fonts";
-import { fontCss, layoutSlide, memoMeasureFor, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
+import { fontCss, layoutSlide, memoMeasureFor, type DrawOp, type MeasureFor, type SlideLayout, type SlidePosition } from "./layout";
 import { coverStyle, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
 /**
@@ -169,6 +169,45 @@ function drawPhoto(context: CanvasRenderingContext2D, image: PhotoImage, photo: 
   }
 }
 
+type ImageOp = Extract<DrawOp, { kind: "image" }>;
+type GradientOp = Extract<DrawOp, { kind: "gradient" }>;
+
+/** A rounded box as the current path; a plain one where the canvas cannot round corners. */
+function boxPath(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number) {
+  context.beginPath();
+  if (radius > 0 && typeof context.roundRect === "function") context.roundRect(x, y, w, h, radius);
+  else context.rect(x, y, w, h);
+}
+
+/**
+ * A cover or a logo file in its box. So far only the placeholder is drawn: a faint box in the placeholder colour,
+ * which is what a picture that is still loading or failed shows.
+ */
+function drawPicture(context: CanvasRenderingContext2D, op: ImageOp) {
+  context.globalAlpha = 0.12;
+  context.fillStyle = op.placeholder;
+  boxPath(context, op.x, op.y, op.w, op.h, op.radius);
+  context.fill();
+}
+
+/** A #rrggbb colour at an opacity, as the canvas reads it. */
+function rgba(hex: string, alpha: number): string {
+  const channel = (index: number) => Number.parseInt(hex.slice(1 + 2 * index, 3 + 2 * index), 16);
+  return `rgba(${channel(0)}, ${channel(1)}, ${channel(2)}, ${alpha})`;
+}
+
+/** Fills the op's box with its gradient. A context that cannot make gradients draws nothing. */
+function drawGradient(context: CanvasRenderingContext2D, op: GradientOp) {
+  const shape = op.geometry;
+  const gradient = shape.kind === "linear"
+    ? context.createLinearGradient(shape.x0, shape.y0, shape.x1, shape.y1)
+    : context.createRadialGradient(shape.x0, shape.y0, shape.r0, shape.x1, shape.y1, shape.r1);
+  if (!gradient) return;
+  for (const stop of op.stops) gradient.addColorStop(Math.min(1, Math.max(0, stop.offset)), rgba(stop.color, stop.alpha));
+  context.fillStyle = gradient;
+  context.fillRect(op.x, op.y, op.w, op.h);
+}
+
 export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout, photos: PhotoSource, scale = 1) {
   context.save();
   context.setTransform(scale, 0, 0, scale, 0, 0);
@@ -210,6 +249,12 @@ export function drawSlide(context: CanvasRenderingContext2D, layout: SlideLayout
       context.lineTo(op.x + half, op.y);
       context.lineTo(op.x + half * 0.2, op.y + half * 0.7);
       context.stroke();
+    } else if (op.kind === "image") {
+      drawPicture(context, op);
+    } else if (op.kind === "gradient") {
+      drawGradient(context, op);
+    } else if (op.kind === "grain") {
+      // Not drawn yet: the slide shows without grain.
     } else {
       context.font = fontCss(op.font);
       context.fillStyle = op.color;

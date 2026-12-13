@@ -6,7 +6,7 @@ import { slideIssues, warningLevel, warningText } from "@/components/text-carous
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { photoKey } from "@/lib/text-carousels/canvas";
+import { drawSlide, photoKey } from "@/lib/text-carousels/canvas";
 import {
   addLogo,
   appendClosing,
@@ -436,5 +436,59 @@ describe("the boxes for missing covers", () => {
     expect(layoutSlide(closing, withClosing(closing), measureFor).slots?.every((slot) => !slot.light)).toBe(true);
     const pale = finished({ book: null, audiobook: null, background: { kind: "generated", style: "glow", palette: ["#fafafa", "#e0e0e0"], variant: 0 } });
     expect(layoutSlide(pale, withClosing(pale), measureFor).slots?.every((slot) => slot.light)).toBe(true);
+  });
+});
+
+type Call = { name: string; args: unknown[]; alpha: unknown; fill: unknown };
+
+/** A 2D context that draws nothing and writes down every call, with gradients that remember their colours. */
+function recordingContext(): { context: CanvasRenderingContext2D; calls: Call[] } {
+  const calls: Call[] = [];
+  const state: Record<string, unknown> = {};
+  const gradient = (name: string) => (...args: unknown[]) => {
+    calls.push({ name, args, alpha: state.globalAlpha, fill: state.fillStyle });
+    const stops: unknown[] = [];
+    return { kind: name, args, stops, addColorStop: (offset: number, color: string) => stops.push([offset, color]) };
+  };
+  state.createLinearGradient = gradient("createLinearGradient");
+  state.createRadialGradient = gradient("createRadialGradient");
+  const context = new Proxy(state, {
+    get: (target, name: string) => (name in target ? target[name] : (...args: unknown[]) => { calls.push({ name, args, alpha: target.globalAlpha, fill: target.fillStyle }); }),
+    set: (target, name: string, value: unknown) => {
+      target[name] = value;
+      return true;
+    },
+  });
+  return { context: context as unknown as CanvasRenderingContext2D, calls };
+}
+
+const GROUND: DrawOp = { kind: "photo", photo: null, ground: "#24222f" };
+const layoutOf = (...ops: DrawOp[]): SlideLayout => ({ width: 1080, height: 1350, ops: [GROUND, ...ops], warnings: [] });
+
+describe("drawing the closing slide's ops", () => {
+  it("draws a faint placeholder for a picture and never the picture's box itself", () => {
+    const { context, calls } = recordingContext();
+    drawSlide(context, layoutOf({ kind: "image", picture: BOOK, x: 108, y: 275, w: 371, h: 556, radius: 12, shadow: null, edge: null, placeholder: "#ffffff" }), new Map(), 2);
+    const fills = calls.filter((call) => call.name === "fill");
+    expect(fills).toEqual([{ name: "fill", args: [], alpha: 0.12, fill: "#ffffff" }]);
+    expect(calls.some((call) => call.name === "drawImage")).toBe(false);
+    expect(calls.find((call) => call.name === "roundRect")?.args).toEqual([108, 275, 371, 556, 12]);
+  });
+
+  it("fills a box with a linear or a radial gradient of see-through colours", () => {
+    const { context, calls } = recordingContext();
+    drawSlide(context, layoutOf(
+      { kind: "gradient", x: 0, y: 0, w: 1080, h: 1350, geometry: { kind: "linear", x0: 0, y0: 0, x1: 1080, y1: 1350 }, stops: [{ offset: 0, color: "#2a1f4d", alpha: 1 }, { offset: 1.2, color: "#c84f8a", alpha: 0.5 }] },
+      { kind: "gradient", x: 0, y: 0, w: 1080, h: 1350, geometry: { kind: "radial", x0: 540, y0: 600, r0: 0, x1: 540, y1: 600, r1: 700 }, stops: [{ offset: 0, color: "#9fd04b", alpha: 0.6 }, { offset: 1, color: "#9fd04b", alpha: 0 }] },
+      { kind: "grain", seed: 7, alpha: 0.04 },
+    ), new Map());
+    const fills = calls.filter((call) => call.name === "fillRect").slice(1);
+    expect(fills.map((call) => call.args)).toEqual([[0, 0, 1080, 1350], [0, 0, 1080, 1350]]);
+    expect(fills.map((call) => (call.fill as { kind: string; args: unknown[]; stops: unknown[] }))).toEqual([
+      { kind: "createLinearGradient", args: [0, 0, 1080, 1350], stops: [[0, "rgba(42, 31, 77, 1)"], [1, "rgba(200, 79, 138, 0.5)"]], addColorStop: expect.any(Function) },
+      { kind: "createRadialGradient", args: [540, 600, 0, 540, 600, 700], stops: [[0, "rgba(159, 208, 75, 0.6)"], [1, "rgba(159, 208, 75, 0)"]], addColorStop: expect.any(Function) },
+    ]);
+    // Grain is not drawn yet, and nothing falls through to the text branch.
+    expect(calls.some((call) => call.name === "fillText")).toBe(false);
   });
 });

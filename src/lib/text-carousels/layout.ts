@@ -15,6 +15,7 @@ import {
   type CoverSlide,
   type Deck,
   type Photo,
+  type Picture,
   type Slide,
   type TextSlide,
   type TextStyle,
@@ -80,13 +81,37 @@ export const ACCENT_LAYERS: Record<Accent, readonly [string, string, string]> = 
 };
 
 export type TextAlign = "left" | "center" | "right";
+
+/** A shadow in slide pixels. The canvas scales blur and offset itself, since shadows ignore the transform. */
+export type DrawShadow = { color: string; blur: number; offsetY: number };
+/** One colour of a gradient: where it sits from 0 to 1, a #rrggbb colour and its opacity. */
+export type GradientStop = { offset: number; color: string; alpha: number };
+/** A linear gradient from one point to another, or a radial one between two circles, in slide pixels. */
+export type GradientGeometry =
+  | { kind: "linear"; x0: number; y0: number; x1: number; y1: number }
+  | { kind: "radial"; x0: number; y0: number; r0: number; x1: number; y1: number; r1: number };
+
 export type DrawOp =
+  /**
+   * The slide's ground colour, then the photo over it. The closing slide's blurred cover background is this op
+   * too: `picturePhoto(cover)` with `blur` and `darken` set, so it loads and draws like any photo.
+   */
   | { kind: "photo"; photo: Photo | null; ground: string }
   | { kind: "rect"; x: number; y: number; w: number; h: number; color: string; alpha: number; radius?: number }
   /** Rectangles filled together as one path: see-through ones that touch show no line where they meet. */
   | { kind: "shape"; rects: Array<{ x: number; y: number; w: number; h: number }>; color: string; alpha: number }
   | { kind: "text"; text: string; x: number; y: number; font: FontSpec; color: string; align: TextAlign; shadow?: boolean }
-  | { kind: "arrow"; x: number; y: number; size: number; color: string };
+  | { kind: "arrow"; x: number; y: number; size: number; color: string }
+  /**
+   * A cover or a logo file, shown whole in its box. `placeholder` fills the box while the picture is not loaded or
+   * failed; a download stops before it would draw one. A picture with `alpha` is drawn once with its shadow, which
+   * then follows its shape; the layout gives it radius 0 and no edge, as a rounded box would not fit its shape.
+   */
+  | { kind: "image"; picture: Picture; x: number; y: number; w: number; h: number; radius: number; shadow: DrawShadow | null; edge: string | null; placeholder: string }
+  /** A box filled with a gradient, for the closing slide's generated backgrounds. */
+  | { kind: "gradient"; x: number; y: number; w: number; h: number; geometry: GradientGeometry; stops: GradientStop[] }
+  /** Fine noise over the whole slide at a low opacity, the same for the same seed, so gradients do not band in a JPG. */
+  | { kind: "grain"; seed: number; alpha: number };
 
 export type SlideWarning =
   | { kind: "empty" }
