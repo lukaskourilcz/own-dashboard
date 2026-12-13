@@ -191,6 +191,29 @@ export function archiveName(title: string, pictures: number, whole: boolean): st
   return `${fileStem(title)}${whole ? "" : `-${pictures}`}.zip`;
 }
 
+/**
+ * Runs a task over every item, at most `limit` at a time. The results keep the order of the items; an item whose
+ * task failed gives null and the others still run. `settled` is called after each item, for a progress count.
+ */
+export async function eachLimited<T, R>(items: ReadonlyArray<T>, limit: number, task: (item: T) => Promise<R>, settled?: () => void): Promise<Array<R | null>> {
+  const results: Array<R | null> = items.map(() => null);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = await task(items[index]);
+      } catch {
+        // Stays null: one item that fails does not stop the others.
+      }
+      settled?.();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+  return results;
+}
+
 /** Shrinks a picture to at most 2,400 px on its longer side and re-encodes it as JPEG before upload. */
 export async function prepareUpload(file: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(file);

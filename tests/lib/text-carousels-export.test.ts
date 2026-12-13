@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkDeck } from "@/components/text-carousels/export-dialog";
 import { PHOTO_RETRY_MS, PhotoCache } from "@/components/text-carousels/use-studio-renderer";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { archiveName, photoKey, type PhotoImage } from "@/lib/text-carousels/canvas";
+import { archiveName, eachLimited, photoKey, type PhotoImage } from "@/lib/text-carousels/canvas";
 import { metricsMeasureFor } from "@/lib/text-carousels/metrics";
 import { DEFAULT_DECK_STYLE, type Deck, type Photo, type Slide } from "@/lib/text-carousels/model";
 import { holdsEveryVisible, scopeSlideIds, slideNumbers, slidesMissingPhoto, togglePicked } from "@/lib/text-carousels/photo-edits";
@@ -144,6 +144,34 @@ describe("PhotoCache", () => {
     await Promise.all([ensure(), ensure()]);
     expect(state).toMatchObject({ loads: 1, changes: 1 });
     expect(cache.images.size).toBe(1);
+  });
+});
+
+describe("eachLimited", () => {
+  it("runs at most three uploads at a time, keeps their order and survives one that fails", async () => {
+    let running = 0;
+    let most = 0;
+    let settled = 0;
+    const files = ["les", "jezero", "hory", "reka", "louka", "skala", "more"];
+    const sent = await eachLimited(files, 3, async (name) => {
+      running += 1;
+      most = Math.max(most, running);
+      // The first files take the longest, so they finish after later ones.
+      await new Promise((resolve) => setTimeout(resolve, 12 - files.indexOf(name)));
+      running -= 1;
+      if (name === "hory") throw new Error("upload-failed");
+      return `${name}.jpg`;
+    }, () => { settled += 1; });
+    expect(most).toBe(3);
+    expect(settled).toBe(7);
+    expect(sent).toEqual(["les.jpg", "jezero.jpg", null, "reka.jpg", "louka.jpg", "skala.jpg", "more.jpg"]);
+  });
+
+  it("does nothing for an empty list and never starts more tasks than items", async () => {
+    expect(await eachLimited([], 3, async () => 1)).toEqual([]);
+    let started = 0;
+    expect(await eachLimited(["les"], 3, async (name) => { started += 1; return name; })).toEqual(["les"]);
+    expect(started).toBe(1);
   });
 });
 
