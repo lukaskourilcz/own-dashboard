@@ -22,7 +22,7 @@ import {
 } from "./model";
 import { bodyRoom, contentMax, splitHeight, type MeasureFor } from "./layout";
 import { marksOpenAt, wrapOpenMarks } from "./inline";
-import { normalizeStoryText } from "./normalize";
+import { normalizeStoryText, SLIDE_BREAK } from "./normalize";
 import { cutBody, joinAt, joinBodies, paginateStory, splitOverflow } from "./paginate";
 import { leadingTitle } from "./tidy";
 
@@ -481,6 +481,110 @@ export function shiftSentence(deck: Deck, id: string, direction: "push" | "pull"
   slides[index] = { ...slide, body };
   slides[index + 1] = continuing({ ...next, body: tail }, continues);
   return done({ ...deck, slides }, index);
+}
+
+/** The characters marks are written with, and spaces: a new split puts them elsewhere, so a place in the text is counted without them. */
+const NOT_COUNTED = /[\s*_~=]/u;
+
+function counted(text: string): number {
+  let count = 0;
+  for (const char of text) if (!NOT_COUNTED.test(char)) count += 1;
+  return count;
+}
+
+/** The place right after the `count`-th counted character of the bodies read in order. */
+function placeAfter(bodies: string[], count: number): { index: number; offset: number } {
+  let left = count;
+  for (let index = 0; index < bodies.length; index += 1) {
+    const here = counted(bodies[index]);
+    if (left <= here || index === bodies.length - 1) {
+      let offset = 0;
+      for (let seen = 0; offset < bodies[index].length && seen < left; offset += 1) if (!NOT_COUNTED.test(bodies[index][offset])) seen += 1;
+      return { index, offset };
+    }
+    left -= here;
+  }
+  return { index: 0, offset: 0 };
+}
+
+export type PasteResult = { deck: Deck; added: number; truncated: boolean; caret: { slideId: string; offset: number } };
+
+/**
+ * Pastes text into a text slide in place of the selection `start` to `end`. The pasted text is cleaned the way a
+ * new story is. Text that fits stays on the slide. Text that does not is split the way a new story is, at the
+ * slide's own size: this slide keeps the first part and new slides right after it, with its look, take the rest.
+ *
+ * `added` is how many slides were added and `caret` the place right after the pasted text. `truncated` is true
+ * when the carousel could not take all of it: then as many whole sentences of the pasted text as fit are kept
+ * and the rest of it is left out. The text the slide held before is never cut. When nothing of the pasted text
+ * fits, the deck is returned unchanged.
+ */
+export function pasteIntoSlide(deck: Deck, id: string, start: number, end: number, text: string, measureFor: MeasureFor): PasteResult {
+  const index = deck.slides.findIndex((slide) => slide.id === id);
+  const slide = deck.slides[index];
+  const length = slide?.kind === "text" ? slide.body.length : 0;
+  const from = Math.max(0, Math.min(length, Math.min(start, end)));
+  const to = Math.max(0, Math.min(length, Math.max(start, end)));
+  const nothing = (truncated: boolean): PasteResult => ({ deck, added: 0, truncated, caret: { slideId: id, offset: to } });
+  if (!slide || slide.kind !== "text") return nothing(false);
+  const pasted = normalizeStoryText(text).join("\n");
+  if (!pasted) return nothing(false);
+  const before = slide.body.slice(0, from);
+  const after = slide.body.slice(to);
+  // White space around the copied text says how it joins the text around the caret; the cleaning took it away.
+  const lead = !before || /\s$/u.test(before) ? "" : /^[^\S\n]*\n/u.test(text) ? "\n" : /^\s/u.test(text) ? " " : "";
+  const trail = !after || /^\s/u.test(after) ? "" : /\n[^\S\n]*$/u.test(text) ? "\n" : /\s$/u.test(text) ? " " : "";
+  // Marks pair up within a paragraph. Pasted paragraphs between the two halves of a formatted run would break it,
+  // so the run is closed at the end of the paragraph the caret is in and opened again in the last pasted one.
+  const lineStart = slide.body.lastIndexOf("\n", from - 1) + 1;
+  const lineEnd = slide.body.indexOf("\n", from);
+  const [open] = marksOpenAt(slide.body.slice(lineStart, lineEnd < 0 ? undefined : lineEnd), [from - lineStart]);
+  const size = slide.size ?? deck.bodySize;
+  const style = textStyle(deck, slide);
+  const room = bodyRoom(slide, deck, measureFor);
+  const total = cutBody(pasted, 0).sentences;
+  const attempt = (count: number): { bodies: string[]; continues: boolean[]; caret: { index: number; offset: number } } | null => {
+    const insert = `${lead}${count === total ? pasted : cutBody(pasted, count).head}${trail}`;
+    const joined = `${before}${insert}`;
+    const firstBreak = joined.indexOf("\n", before.length);
+    const lastBreak = joined.lastIndexOf("\n");
+    const head = open.length && firstBreak >= 0 ? `${wrapOpenMarks(joined.slice(0, firstBreak), [], open)}${joined.slice(firstBreak, lastBreak + 1)}${wrapOpenMarks(joined.slice(lastBreak + 1), open, [])}` : joined;
+    const body = `${head}${after}`;
+    const lines = body.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (!lines.includes(SLIDE_BREAK) && body.length <= MAX_BODY_CHARS && !splitOverflow(body, size, measureFor, room, style).tail) {
+      return { bodies: [body], continues: [false], caret: { index: 0, offset: head.length } };
+    }
+    const plan = paginateStory(lines, { size, minSize: size, measureFor, height: Math.min(splitHeight(slideHeight(deck)), room), maxHeight: room, maxSlides: MAX_SLIDES - deck.slides.length + 1, style });
+    return plan.truncated ? null : { bodies: plan.bodies, continues: plan.continues, caret: placeAfter(plan.bodies, counted(head)) };
+  };
+  let count = total;
+  let fitted = attempt(total);
+  if (!fitted) {
+    // The most sentences of the pasted text that still fit, found by halving.
+    let low = 0;
+    let high = total - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (attempt(middle)) low = middle;
+      else high = middle - 1;
+    }
+    count = low;
+    fitted = count > 0 ? attempt(count) : null;
+  }
+  if (!fitted) return nothing(true);
+  const last = fitted.bodies[fitted.bodies.length - 1];
+  const first = continuing({ ...slide, body: fitted.bodies[0] }, slide.continues === true && sameParagraph(firstLine(slide.body), firstLine(fitted.bodies[0])));
+  const added = fitted.bodies.slice(1).map((body, at) => slideLike(slide, body, fitted.continues[at + 1]));
+  const slides = [...deck.slides];
+  slides.splice(index, 1, first, ...added);
+  const follower = slides[index + fitted.bodies.length];
+  if (follower?.kind === "text" && follower.continues && !sameParagraph(lastLine(slide.body), lastLine(last))) slides[index + fitted.bodies.length] = continuing(follower, false);
+  return {
+    deck: { ...deck, slides },
+    added: added.length,
+    truncated: count < total,
+    caret: { slideId: fitted.caret.index === 0 ? slide.id : added[fitted.caret.index - 1].id, offset: fitted.caret.offset },
+  };
 }
 
 export type Match = { slideId: string; field: "title" | "subtitle" | "body" | "quote"; count: number };
