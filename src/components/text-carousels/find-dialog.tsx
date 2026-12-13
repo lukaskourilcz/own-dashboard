@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { findInDeck, replaceInDeck } from "@/lib/text-carousels/deck";
+import { findInDeck, replaceInDeck, replaceInDeckCounted } from "@/lib/text-carousels/deck";
 import type { Deck } from "@/lib/text-carousels/model";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -35,7 +35,7 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
   const [replacement, setReplacement] = useState("");
   const [matchCase, setMatchCase] = useState(false);
   const [onlySelected, setOnlySelected] = useState(false);
-  const [done, setDone] = useState<number | null>(null);
+  const [done, setDone] = useState<{ replaced: number; skipped: number } | null>(null);
   const scope = onlySelected && selected.size ? [...selected] : undefined;
   const matches = findInDeck(deck, query, matchCase).filter((match) => !scope || selected.has(match.slideId));
   const total = matches.reduce((sum, match) => sum + match.count, 0);
@@ -73,7 +73,7 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
           </div>
           {query && (
             <div className="space-y-1">
-              <p role="status" className="text-sm text-foreground-muted">{done !== null ? f.replaced(done) : f.matches(total)}</p>
+              <p role="status" className="text-sm text-foreground-muted">{done !== null ? `${f.replaced(done.replaced)}${done.skipped ? ` ${f.skipped(done.skipped)}` : ""}` : f.matches(total)}</p>
               {done === null && matches.length > 0 && (
                 <ul className="max-h-40 space-y-0.5 overflow-y-auto text-sm">
                   {matches.map((match) => (
@@ -93,8 +93,10 @@ export function FindDialog({ open, onOpenChange, deck, selected, onReplace, onJu
               type="button"
               disabled={!total}
               onClick={() => {
-                onReplace((value) => replaceInDeck(value, query, replacement, matchCase, scope), total);
-                setDone(total);
+                // A field the replacement would make too long is left as it was; its matches are counted apart.
+                const { replaced, skipped } = replaceInDeckCounted(deck, query, replacement, matchCase, scope);
+                if (replaced) onReplace((value) => replaceInDeck(value, query, replacement, matchCase, scope), replaced);
+                setDone({ replaced, skipped });
               }}
             >
               {f.replaceAll}
