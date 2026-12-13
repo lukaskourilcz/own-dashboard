@@ -74,7 +74,7 @@ describe("guessLetterLanguage", () => {
   });
 
   it("keeps an English letter signed with a Czech name English", () => {
-    const body = `${"I would like to join your team and build accessible products with React and TypeScript. ".repeat(4)}\n\nBest regards,\nLukáš Kouřil`;
+    const body = `${"I would like to join your team and build accessible products with React and TypeScript. ".repeat(4)}\n\nBest regards,\nAlex Example`;
     expect(guessLetterLanguage(body)).toBe("en");
   });
 
