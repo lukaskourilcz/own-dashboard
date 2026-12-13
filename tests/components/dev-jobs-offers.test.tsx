@@ -12,6 +12,8 @@ let failNext = false;
 // Rows a read of `cover_letters` returns (synthetic).
 let letterRows: Record<string, unknown>[] = [];
 let failLetterUpdate = false;
+// The row `update_job_application_progress` answers with, built from its arguments (synthetic).
+let progressRow: ((args: Record<string, unknown>) => unknown) | null = null;
 const toastApi = vi.hoisted(() => ({ ok: vi.fn(), err: vi.fn(), info: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
 
@@ -73,6 +75,7 @@ vi.mock("@/lib/supabase/client", () => ({
     rpc: (name: string, args: Record<string, unknown>) => {
       const call: Call = { rpc: name, payload: args, filters: [] };
       calls.push(call);
+      if (name === "update_job_application_progress") return Promise.resolve(outcome(progressRow?.(args) ?? null)());
       const body = args.p_payload as Record<string, unknown>;
       return Promise.resolve(outcome({ ...body, id: "sent-new", user_id: "u1", request_id: args.p_request_id, status: "applied", cover_letter: body.cover_letter ?? "", created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z" })());
     },
@@ -186,6 +189,7 @@ beforeEach(() => {
   failNext = false;
   letterRows = [];
   failLetterUpdate = false;
+  progressRow = null;
   toastApi.ok.mockClear();
   toastApi.err.mockClear();
   document.documentElement.lang = "en";
@@ -591,6 +595,28 @@ describe("Sent applications", () => {
     await until(() => !dialog());
     await settle();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("moves focus to the heading when a save moves the row out of the stage filter", async () => {
+    progressRow = (args) => ({ ...sent.find((app) => app.id === args.p_id), status: args.p_status });
+    function Harness() {
+      const [apps, setApps] = useState(sent);
+      return <SentApplications applications={apps} setApplications={setApps} status={READY} previewEvents={[]} />;
+    }
+    render(<Harness />);
+    act(() => setValue(container.querySelector("select")!, "applied"));
+    expect(titles()).toEqual(["Product Engineer"]);
+    const opener = button(container, "Update Product Engineer")!;
+    opener.focus();
+    act(() => opener.click());
+    await until(() => !!dialog());
+    act(() => setValue(dialog()!.querySelector<HTMLSelectElement>("select[aria-label='Stage']")!, "interviewing"));
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => !dialog());
+    await settle();
+    expect(calls.map((call) => call.rpc)).toEqual(["update_job_application_progress"]);
+    expect(container.textContent).toContain("No application in this stage.");
+    expect(document.activeElement).toBe(container.querySelector("h2"));
   });
 
   it("lets a first answer be dated today in Prague after midnight", async () => {

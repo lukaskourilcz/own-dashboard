@@ -124,7 +124,8 @@ export function SentApplications({
           onClose={() => setEditing(null)}
           setApplications={setApplications}
           previewEvents={previewEvents}
-          onDeleted={() => headingRef.current?.focus()}
+          // After a delete, or a save that moved the row out of the stage filter, focus goes to the heading.
+          onRowGone={() => headingRef.current?.focus()}
         />
       )}
     </Card>

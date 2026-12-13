@@ -16,7 +16,7 @@ Each offer has three actions:
 
 On a phone the letter control takes its own line, and Mark as applied and Dismiss sit together below it.
 
-**Sent applications / Odeslané přihlášky** follows: every recorded application, newest send date first, with its stage, the first answer and a due follow-up. A stage filter narrows the list. **Update** opens one dialog for the stage, the answer, the follow-up, the notes, the contact, the history and Delete.
+**Sent applications / Odeslané přihlášky** follows: every recorded application, newest send date first, with its stage, the first answer and a due follow-up. A stage filter narrows the list. **Update** opens one dialog for the stage, the answer, the follow-up, the notes, the contact, the history and Delete. When a save moves the application out of the filtered stage, or Delete removes it, focus goes to the Sent applications heading.
 
 **More / Více** holds the rest: **Add an offer from a link**, **Dismissed offers** and **Find offers** with three tabs: researched roles, job boards and companies.
 

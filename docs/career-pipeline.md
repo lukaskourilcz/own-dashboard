@@ -29,7 +29,7 @@ Every sent application has **Update / Upravit**, which opens one dialog:
 
 Saving calls `update_job_application_progress` with the stage, response and follow-up together and adds history only when a value changed. The contact is a separate own-only update and is reported separately when it fails.
 
-There is no stage board any more. A stage filter above Sent applications narrows the list, with the count of each stage.
+There is no stage board any more. A stage filter above Sent applications narrows the list, with the count of each stage. When a save moves an application out of the chosen stage, or Delete removes it, focus moves to the Sent applications heading; otherwise it returns to the Update button.
 
 ## Follow-ups outside Career
 

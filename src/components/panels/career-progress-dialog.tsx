@@ -19,12 +19,15 @@ import { createClient } from "@/lib/supabase/client";
 import { qk } from "@/lib/queries/keys";
 import type { JobApplication, JobApplicationEvent, JobApplicationStatus, Updater } from "@/lib/types";
 
-export function CareerProgressDialog({ app, onClose, setApplications, previewEvents, onDeleted }: {
+export function CareerProgressDialog({ app, onClose, setApplications, previewEvents, onRowGone }: {
   app: JobApplication; onClose: () => void; setApplications: Updater<JobApplication[]>;
   /** /dev-preview only: the fixture history, so the preview reads no network. */
   previewEvents?: JobApplicationEvent[];
-  /** Called after a delete, when the dialog closes, so the list can place focus; the row is gone. */
-  onDeleted?: () => void;
+  /**
+   * Called when the dialog closes and the row's Update button is gone: after a delete, or after a save that moved
+   * the row out of the stage filter. The list places focus instead.
+   */
+  onRowGone?: () => void;
 }) {
   const t = useDict();
   const { lang } = useLang();
@@ -129,8 +132,8 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
   return <Dialog open onOpenChange={open => !open && !busy && onClose()}><DialogContent className="max-w-xl"
     onCloseAutoFocus={event => {
       event.preventDefault();
-      if (deleted.current) onDeleted?.();
-      else if (opener?.isConnected) opener.focus();
+      if (!deleted.current && opener?.isConnected) opener.focus();
+      else onRowGone?.();
     }}>
     <DialogTitle>{d.progressTitle}</DialogTitle>
     <DialogDescription className="text-sm break-words">{[app.company, app.title].filter(Boolean).join(" · ")}</DialogDescription>
