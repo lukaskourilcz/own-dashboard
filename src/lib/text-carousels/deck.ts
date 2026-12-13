@@ -168,7 +168,8 @@ export function resplitDeck(deck: Deck, measureFor: MeasureFor, options: { slide
   const firstText = deck.slides.findIndex((slide) => slide.kind === "text");
   const opening = firstText < 0 ? covers : deck.slides.slice(0, firstText);
   const slides: Slide[] = [...opening, ...bodies.map((body, index) => continuing(emptyTextSlide(body), continues[index])), ...covers.slice(opening.length)];
-  return { deck: { ...deck, bodySize: size, slides }, truncated, rest, ...(count ? { count } : {}) };
+  // A carousel with no cover and no text would be left with no slide at all, which no deck may be: it keeps one.
+  return { deck: { ...deck, bodySize: size, slides: slides.length ? slides : [emptyTextSlide()] }, truncated, rest, ...(count ? { count } : {}) };
 }
 
 /**

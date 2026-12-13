@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createDeck, duplicateSlide, moveSlideTo, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
+import { createDeck, duplicateSlide, moveSlideTo, removeSlide, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
 import { memoMeasureFor } from "@/lib/text-carousels/layout";
 import { figtreeMeasureFor, metricsMeasureFor } from "@/lib/text-carousels/metrics";
-import type { Deck, TextSlide } from "@/lib/text-carousels/model";
+import { DeckSchema, slidePhoto, type Deck, type TextSlide } from "@/lib/text-carousels/model";
 
 /**
  * Defects of a new carousel and of a new split, each with the test that failed before its fix. The stories are
@@ -49,6 +49,24 @@ describe("a new split keeps the carousel whole and in order", () => {
     // A carousel that opens with text keeps its cover at the end.
     const last = moveSlideTo(deck, deck.slides[0].id, 99);
     expect(kinds(resplitDeck(last, measureFor).deck)).toEqual(["text", "text", "cover"]);
+  });
+
+  it("leaves one empty slide when there is no cover and no text", () => {
+    const made = createDeck({ text: "Text.", title: "Noční vlak", subtitle: "" }, measureFor).deck;
+    const bare = updateSlide(removeSlide(made, made.slides[0].id), made.slides[1].id, { body: "" });
+    expect(kinds(bare)).toEqual(["text"]);
+    const again = resplitDeck(bare, measureFor).deck;
+    expect(again.slides).toHaveLength(1);
+    expect(again.slides[0]).toMatchObject({ kind: "text", body: "" });
+    expect(DeckSchema.safeParse(again).success).toBe(true);
+    // The editor reads the first slide's photo on its next render.
+    expect(() => slidePhoto(again, again.slides[0])).not.toThrow();
+    // Two empty text slides and no cover are one empty slide too.
+    const two: Deck = { ...bare, slides: [bare.slides[0], { ...bare.slides[0], id: "7b1e4c52-0a3d-4f86-9c1b-2d5e8f7a6b90" }] };
+    expect(resplitDeck(two, measureFor, { slides: 4 }).deck.slides).toHaveLength(1);
+    // A carousel that still has its cover keeps just that.
+    const coverOnly: Deck = { ...made, slides: made.slides.slice(0, 1) };
+    expect(resplitDeck(coverOnly, measureFor).deck.slides).toEqual(coverOnly.slides);
   });
 });
 
