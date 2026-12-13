@@ -92,3 +92,48 @@ export function companyLogoSources(row: Pick<SavedJobPosition, "company_website"
 export function isPlaceholderFavicon(src: string, naturalWidth: number): boolean {
   return src.startsWith(FAVICON_SERVICE) && naturalWidth <= 16;
 }
+
+/** Today in Prague as YYYY-MM-DD, the latest date an application can be sent on. */
+export function pragueToday(now: Date = new Date()): string {
+  return now.toLocaleDateString("en-CA", { timeZone: "Europe/Prague" });
+}
+
+/** A whole number from 0 to 100 typed by the owner, null for an empty field, undefined when it is not valid. */
+export function parseScoreInput(value: string): number | null | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!/^\d{1,3}$/.test(trimmed)) return undefined;
+  const score = Number(trimmed);
+  return score <= 100 ? score : undefined;
+}
+
+/** A company website typed by the owner: http(s) only, null for an empty field, undefined when it is not valid. */
+export function parseWebsiteInput(value: string): string | null | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 2000 || !/^https?:\/\/[^/\s]+/i.test(trimmed)) return undefined;
+  try {
+    new URL(trimmed);
+    return trimmed;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A short date for Dev jobs rows: "13 Dec" / "13. 12.", with the year when it is not this year. A plain
+ * YYYY-MM-DD (applied_on) is a calendar day; a timestamp (saved_at) is read in Prague time.
+ */
+export function formatOfferDate(value: string, lang: "en" | "cs", now: Date = new Date()): string {
+  const plain = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(plain ? `${value}T12:00:00Z` : value);
+  if (Number.isNaN(date.getTime())) return value;
+  const timeZone = plain ? "UTC" : "Europe/Prague";
+  const year = (d: Date) => d.toLocaleDateString("en-CA", { timeZone, year: "numeric" });
+  return new Intl.DateTimeFormat(lang === "cs" ? "cs-CZ" : "en-GB", {
+    day: "numeric",
+    month: lang === "cs" ? "numeric" : "short",
+    ...(year(date) === year(now) ? {} : { year: "numeric" }),
+    timeZone,
+  }).format(date);
+}

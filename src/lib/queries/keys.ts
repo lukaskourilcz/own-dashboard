@@ -58,6 +58,9 @@ export const qk = {
   savedJobPositions: ["savedJobPositions"] as const,
   jobApplications: ["jobApplications"] as const,
   jobApplicationEvents: ["jobApplicationEvents"] as const,
+  // One application's history in its Update dialog, followed by the application id. Invalidating
+  // `jobApplicationEvents` covers it too.
+  jobApplicationEventsFor: ["jobApplicationEvents", "for"] as const,
   coverLetterTemplates: ["coverLetterTemplates"] as const,
   jobLastRun: ["jobLastRun"] as const,
   bankConnections: ["bankConnections"] as const,
