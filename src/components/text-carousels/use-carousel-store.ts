@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { closingDemoCarousel, drawDemoPicture, PREVIEW_OWNER } from "@/lib/demo/text-carousel-closing-demo";
 import { demoCarousel } from "@/lib/demo/text-carousel-demo";
 import { qk } from "@/lib/queries/keys";
 import type { Carousel, Deck, Photo } from "@/lib/text-carousels/model";
 import type { PexelsSearch } from "@/lib/text-carousels/pexels";
-import { createCarousel, deleteCarousel, downloadPhoto, fetchCarousels, removePhotos, saveCarousel, searchPexels, uploadPhoto } from "@/lib/text-carousels/store";
+import { createCarousel, deleteCarousel, downloadPhoto, fetchCarousels, removePhotos, saveCarousel, searchPexels, uploadPhoto, uploadType } from "@/lib/text-carousels/store";
 
 export type CarouselStore = {
   preview: boolean;
@@ -74,7 +75,17 @@ function currentVersion(ledger: Ledger, id: string, base: string): string {
   return version;
 }
 
-const PREVIEW_OWNER = "00000000-0000-4000-8000-000000000000";
+/** The preview's carousels to start from: `?studioFixture=closing` asks for "Noční vlak" with a closing slide. */
+type Fixture = "closing" | null;
+
+function readFixture(): Fixture {
+  return new URLSearchParams(window.location.search).get("studioFixture") === "closing" ? "closing" : null;
+}
+
+/** The address of the page does not change while the panel is open, so there is nothing to listen to. */
+function noAddressEvents(): () => void {
+  return () => undefined;
+}
 
 function sorted(carousels: Carousel[]): Carousel[] {
   return [...carousels].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -89,14 +100,19 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
   // The list is read again every time the window is used again, so a carousel edited on another device in the
   // meantime shows as it is now, in the list and in an editor left open.
   const query = useQuery({ queryKey: qk.textCarousels, queryFn: fetchCarousels, enabled: !isPreview, staleTime: 60_000, refetchOnWindowFocus: "always" });
-  const [previewList, setPreviewList] = useState<Carousel[]>(() => [demoCarousel()]);
+  // The flag is read after hydration: the server and the first render in the browser both start from the plain
+  // demo carousel, so the page renders the same on both sides, and the list then becomes the one asked for.
+  const fixture = useSyncExternalStore(noAddressEvents, readFixture, () => null);
+  const seed = useMemo(() => [fixture === "closing" ? closingDemoCarousel() : demoCarousel()], [fixture]);
+  /** The preview's carousels once the owner has changed any; until then the seed. */
+  const [previewList, setPreviewList] = useState<Carousel[] | null>(null);
   const previewFiles = useRef(new Map<string, Blob>());
   const ledger = ledgerOf(client);
 
   const put = useCallback((change: (list: Carousel[]) => Carousel[]) => {
-    if (isPreview) setPreviewList((current) => sorted(change(current)));
+    if (isPreview) setPreviewList((current) => sorted(change(current ?? seed)));
     else client.setQueryData<List>(qk.textCarousels, (current) => ({ carousels: sorted(change(current?.carousels ?? [])), unreadable: current?.unreadable ?? 0 }));
-  }, [client, isPreview]);
+  }, [client, isPreview, seed]);
 
   const create = useCallback(async (title: string, deck: Deck) => {
     const carousel = isPreview ? { id: globalThis.crypto.randomUUID(), title, deck, updatedAt: new Date().toISOString() } : await createCarousel(title, deck);
@@ -144,7 +160,7 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
 
   const upload = useCallback(async (carouselId: string, file: Blob): Promise<Photo> => {
     if (!isPreview) return uploadPhoto(carouselId, file);
-    const path = `${PREVIEW_OWNER}/${carouselId}/${globalThis.crypto.randomUUID()}.jpg`;
+    const path = `${PREVIEW_OWNER}/${carouselId}/${globalThis.crypto.randomUUID()}.${uploadType(file).extension}`;
     previewFiles.current.set(path, file);
     return { kind: "upload", path, focus: { x: 0.5, y: 0.5 } };
   }, [isPreview]);
@@ -152,8 +168,12 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
   const download = useCallback(async (path: string) => {
     if (!isPreview) return downloadPhoto(path);
     const file = previewFiles.current.get(path);
-    if (!file) throw new Error("photo-unavailable");
-    return file;
+    if (file) return file;
+    // The demo's covers and logo are drawn the first time they are asked for and kept like an upload.
+    const drawn = await drawDemoPicture(path);
+    if (!drawn) throw new Error("photo-unavailable");
+    previewFiles.current.set(path, drawn);
+    return drawn;
   }, [isPreview]);
 
   const discardUploads = useCallback(async (paths: string[]) => {
@@ -172,8 +192,8 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
     // A list already read stays on screen when reading it again fails; the next read replaces it.
     error: !isPreview && query.isError && query.data === undefined,
     refetch: () => void refetch(),
-    carousels: isPreview ? previewList : query.data?.carousels ?? [],
+    carousels: isPreview ? previewList ?? seed : query.data?.carousels ?? [],
     unreadable: isPreview ? 0 : query.data?.unreadable ?? 0,
     create, save, unsaved, reload, remove, upload, download, discardUploads, search,
-  }), [isPreview, query.isPending, query.isError, query.data, previewList, refetch, create, save, unsaved, reload, remove, upload, download, discardUploads, search]);
+  }), [isPreview, query.isPending, query.isError, query.data, previewList, seed, refetch, create, save, unsaved, reload, remove, upload, download, discardUploads, search]);
 }
