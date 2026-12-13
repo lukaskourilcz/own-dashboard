@@ -338,14 +338,10 @@ export function tieWords(paragraph: string, measure?: Measure, width = Number.PO
   const groups: string[] = [];
   words.forEach((word, index) => {
     const last = groups.length - 1;
-    let join = bonds[index] === "tie";
-    if (bonds[index] === "strong" && measure) {
-      // The pair holds when it fits the line together with the words tied to it: "za 100 Kč", not only "za 100".
-      let pair = `${groups[last]}${NBSP}${word}`;
-      for (let next = index + 1; next < words.length && bonds[next] === "tie"; next += 1) pair += `${NBSP}${words[next]}`;
-      join = measure(pair) <= width;
-    }
-    if (join) groups[last] = `${groups[last]}${NBSP}${word}`;
+    const joined = `${groups[last]}${NBSP}${word}`;
+    // The pair is held when the two fit the line. A unit tied behind them (za 100 Kč) may then make the group wider
+    // than the line: the title is set smaller for it, and the preposition is let go only when no size fits.
+    if (bonds[index] === "tie" || (bonds[index] === "strong" && measure && measure(joined) <= width)) groups[last] = joined;
     else groups.push(word);
   });
   return groups;

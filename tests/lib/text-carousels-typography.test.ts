@@ -383,17 +383,65 @@ describe("titles and pull quotes set in capitals", () => {
     expect(balanceLines("VYŠLI JSME MEZI KAPRADINAMI", measure, TEXT_WIDTH).map((line) => line.replace(/\u00a0/g, " "))).toEqual(["VYŠLI JSME", "MEZI KAPRADINAMI"]);
   });
 
-  it("lets a preposition go when the pair fits the line only without the unit tied to the number", () => {
+  it("sets a title smaller before a preposition leaves its number and unit", () => {
     const face = metricsMeasureFor({ family: "figtree", weight: 900, size: 120 });
     const measure = (text: string) => face(upper(text));
-    const whole = measure("Přes 100 km");
-    // One pixel short of the three words: held as "PŘES 100", the tie to "KM" would make a group wider than the line.
-    expect(tieWords("Přes 100 km pěšky", measure, whole - 1)).toEqual(["Přes", "100\u00a0km", "pěšky"]);
-    expect(tieWords("Přes 100 km pěšky", measure, whole)).toEqual(["Přes\u00a0100\u00a0km", "pěšky"]);
-    // A cover keeps its size this way. Held to the wide group, this one would be set 40 px smaller.
-    const cover = coverTitle("Kapitola 8 km cesta");
-    expect(cover.lines).toEqual(["KAPITOLA", "8 KM CESTA"]);
-    expect(cover.size).toBe(156);
+    // One pixel short of the three words: "PŘES 100" fits and is held, and the unit stays tied to its number. The
+    // group is wider than the line, so the title is tried at a smaller size.
+    expect(tieWords("Přes 100 km pěšky", measure, measure("Přes 100 km") - 1)).toEqual(["Přes\u00a0100\u00a0km", "pěšky"]);
+    // A pair that does not fit the line is not held.
+    expect(tieWords("Přes 100 km pěšky", measure, measure("Přes 100") - 1)).toEqual(["Přes", "100\u00a0km", "pěšky"]);
+    // Let go as soon as the three words did not fit the line, the preposition ended the upper line of a larger title:
+    // VÝLET DO / 1 500 KČ at 188.
+    const sum = coverTitle("Výlet do 1 500 Kč");
+    expect(sum.lines).toEqual(["VÝLET", "DO 1 500 KČ"]);
+    expect(sum.size).toBe(152);
+    expect(sum.warnings).toEqual([]);
+    expect(coverTitle("Oběd pod 100 Kč").lines).toEqual(["OBĚD", "POD 100 KČ"]);
+    expect(coverTitle("Víkend za 2 000 Kč").lines).toEqual(["VÍKEND", "ZA 2 000 KČ"]);
+    expect(coverTitle("Výstup na 1 603 m n. m.").lines).toEqual(["VÝSTUP", "NA 1 603 M N. M."]);
+    // Without capitals too.
+    expect(coverTitle("Výlet do 1 500 Kč", { style: { uppercase: false } }).lines).toEqual(["Výlet", "do 1 500 Kč"]);
+    expect(coverTitle("Oběd pod 100 Kč", { style: { uppercase: false } }).lines).toEqual(["Oběd", "pod 100 Kč"]);
+    // At a size set by hand nothing can be set smaller: the preposition is let go and the slide does not warn.
+    const fixed = coverTitle("Výlet do 1 500 Kč", { titleSize: 188 });
+    expect(fixed.lines).toEqual(["VÝLET DO", "1 500 KČ"]);
+    expect(fixed.warnings).toEqual([]);
+  });
+
+  it("parts a preposition from its number and unit only where two lines by sense fit at no size", () => {
+    // 300 seeded titles shaped "words, preposition, number, unit, word", each set with and without capitals.
+    const next = seeded(20261214);
+    const pick = (list: string[]) => list[Math.floor(next() * list.length)];
+    const prepositions = ["do", "na", "pod", "za", "přes", "od", "bez"];
+    const sums = ["100 Kč", "1 500 Kč", "2 000 Kč", "12 km", "1 603 m n. m.", "40 min", "20 %"];
+    const stats = { lost: 0, ties: 0, wide: 0, parted: 0, needless: 0, warnings: 0 };
+    for (let count = 0; count < 300; count += 1) {
+      const words = Array.from({ length: 1 + Math.floor(next() * 2) }, () => pick(TITLE_WORDS));
+      const text = [...words, pick(prepositions), pick(sums), ...(next() < 0.4 ? [pick(TITLE_WORDS)] : [])].join(" ");
+      const title = text.charAt(0).toLocaleUpperCase("cs") + text.slice(1);
+      for (const uppercase of [true, false]) {
+        const shown = (value: string) => (uppercase ? upper(value) : value);
+        const cover = coverTitle(title, { style: { uppercase } });
+        if (cover.lines.join(" ") !== shown(title)) stats.lost += 1;
+        if (cutGroups(tieWords(title), cover.lines)) stats.ties += 1;
+        if (cover.warnings.length) stats.warnings += 1;
+        else if (Math.max(...cover.widths) > COVER_WIDTH) stats.wide += 1;
+        // Counted on the drawn lines, not with tieWords, which is the code under test.
+        if (cover.lines.slice(0, -1).some((line) => isPreposition(line.split(" ").at(-1) ?? ""))) {
+          stats.parted += 1;
+          const smallest = metricsMeasureFor({ ...cover.font, size: 96 });
+          const bySense = balanceLines(title, (value) => smallest(shown(value)), COVER_WIDTH);
+          if (bySense.length <= 2 && bySense.every((line) => smallest(shown(line)) <= COVER_WIDTH)) stats.needless += 1;
+        }
+      }
+    }
+    expect([stats.lost, stats.ties, stats.wide]).toEqual([0, 0, 0]);
+    // Let go whenever the three words did not fit, the preposition ended a line in 156 of these 600 covers, in 106 of
+    // them needlessly. Now in 50, each because two lines by sense fit at no size. No cover gained a warning for it.
+    expect(stats.needless).toBe(0);
+    expect(stats.parted).toBeLessThanOrEqual(50);
+    expect(stats.warnings).toBeLessThanOrEqual(32);
   });
 
   it("gives up breaking by sense before it takes a third line and warns", () => {
