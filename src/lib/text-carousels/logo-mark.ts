@@ -40,6 +40,11 @@ const SOLID = 230;
 /** A one-colour mark: this share of its solid pixels lies within MONO_NEAR of their median colour. */
 const MONO_SHARE = 0.95;
 const MONO_NEAR = 48;
+/**
+ * And under this share lies farther than twice MONO_NEAR. Text in a second colour on a plate is 0.8 % of it and
+ * more; the stray pixels JPEG leaves at a one-colour mark's edges were at most 0.15 % at quality 70.
+ */
+const MONO_STRAY = 0.005;
 
 const rgbAt = (data: ArrayLike<number>, index: number): Rgb => [data[index * 4], data[index * 4 + 1], data[index * 4 + 2]];
 const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -235,7 +240,9 @@ export function trimClear(pixels: Pixels): MarkCutout | null {
 
 /**
  * Whether the mark has one colour, so it can be drawn white or black without losing a part, and that colour as
- * #rrggbb. Read from the solid pixels: one colour when 95 % of them lie close to their median.
+ * #rrggbb. Read from the solid pixels: one colour when 95 % of them lie close to their median and almost none lie
+ * far from it. A plate or a badge with a little text in a second colour is not one colour: drawn flat, its text
+ * would vanish.
  */
 export function markInk(pixels: Pixels): { mono: boolean; ink: string } {
   const { data, width, height } = pixels;
@@ -249,6 +256,12 @@ export function markInk(pixels: Pixels): { mono: boolean; ink: string } {
   if (!solid) return { mono: false, ink: "#000000" };
   const center = medianOf(counts, solid);
   let close = 0;
-  for (let index = 0; index < width * height; index += 1) if (data[index * 4 + 3] >= SOLID && distance(rgbAt(data, index), center) <= MONO_NEAR) close += 1;
-  return { mono: close / solid >= MONO_SHARE, ink: `#${center.map((value) => value.toString(16).padStart(2, "0")).join("")}` };
+  let stray = 0;
+  for (let index = 0; index < width * height; index += 1) {
+    if (data[index * 4 + 3] < SOLID) continue;
+    const gap = distance(rgbAt(data, index), center);
+    if (gap <= MONO_NEAR) close += 1;
+    else if (gap > 2 * MONO_NEAR) stray += 1;
+  }
+  return { mono: close / solid >= MONO_SHARE && stray / solid < MONO_STRAY, ink: `#${center.map((value) => value.toString(16).padStart(2, "0")).join("")}` };
 }

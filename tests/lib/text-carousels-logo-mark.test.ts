@@ -185,6 +185,54 @@ describe("markInk", () => {
     expect(markInk({ data, width: 40, height: 20 }).mono).toBe(false);
     expect(markInk({ data: new Uint8ClampedArray(16), width: 2, height: 2 })).toEqual({ mono: false, ink: "#000000" });
   });
+
+  /**
+   * A 200 × 200 plate in one colour with see-through rounded corners. `marks` of its solid pixels, as a share, are
+   * then set to `second`, in bars 4 px wide and 40 px tall, as letters on a badge are.
+   */
+  function plate(color: Rgb, marks: number, second: Rgb): Pixels {
+    const size = 200;
+    const corner = 24;
+    const data = new Uint8ClampedArray(size * size * 4);
+    let solid = 0;
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const cx = Math.min(Math.max(x + 0.5, corner), size - corner);
+        const cy = Math.min(Math.max(y + 0.5, corner), size - corner);
+        if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) > corner) continue;
+        data.set([...color, 255], (y * size + x) * 4);
+        solid += 1;
+      }
+    }
+    let left = Math.round(marks * solid);
+    for (let x = 20; left > 0; x += 8) {
+      for (let dx = 0; dx < 4 && left > 0; dx += 1) {
+        for (let y = 80; y < 120 && left > 0; y += 1) {
+          data.set([...second, 255], (y * size + x + dx) * 4);
+          left -= 1;
+        }
+      }
+    }
+    return { data, width: size, height: size };
+  }
+
+  it("calls a plate with a little text in a second colour not mono, so it keeps its own colours", () => {
+    // Measured on a 512 px plate drawn with real letters: 70 px text is 2.4 % of it, 40 px text 0.8 %.
+    for (const marks of [0.008, 0.024, 0.05]) {
+      expect(markInk(plate([29, 78, 216], marks, WHITE))).toEqual({ mono: false, ink: "#1d4ed8" });
+      expect(markInk(plate([20, 33, 61], marks, [252, 163, 17])).mono).toBe(false);
+    }
+  });
+
+  it("keeps a noisy mark mono when only a few pixels stray, as JPEG leaves them at the edges", () => {
+    // A white mark cut from a JPEG: every channel off by up to 16, and 0.2 % of the pixels grey, which is more than
+    // the 0.15 % measured on a real JPEG at quality 70.
+    const data = new Uint8ClampedArray(100 * 50 * 4);
+    const random = noise(3);
+    for (let index = 0; index < 100 * 50; index += 1) data.set([0, 1, 2].map(() => 255 - Math.round(random() * 16)).concat(255), index * 4);
+    for (let index = 0; index < 10; index += 1) data.set([128, 128, 128, 255], (index * 487 + 13) * 4);
+    expect(markInk({ data, width: 100, height: 50 }).mono).toBe(true);
+  });
 });
 
 describe("prepareLogo", () => {
