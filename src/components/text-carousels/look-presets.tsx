@@ -85,10 +85,11 @@ export function LookPresets({ deck, onApply, onResetOwn, t }: {
         })}
       </div>
       <p className="mt-1.5 text-xs text-foreground-muted">{l.help}</p>
-      {own > 0 && (
+      {/* The button stays where it is once pressed, so focus does not fall to the page. */}
+      {(own > 0 || onResetOwn) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <p className="text-xs text-foreground-muted">{l.ownKept(own)}</p>
-          {onResetOwn && <Button type="button" variant="outline" size="sm" onClick={onResetOwn}>{l.resetOwn}</Button>}
+          {own > 0 && <p className="text-xs text-foreground-muted">{l.ownKept(own)}</p>}
+          {onResetOwn && <Button type="button" variant="outline" size="sm" disabled={own === 0} onClick={onResetOwn}>{l.resetOwn}</Button>}
         </div>
       )}
     </fieldset>
