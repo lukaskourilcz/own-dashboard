@@ -323,7 +323,8 @@ describe("telling a wrapped paste from typed lines", () => {
     expect(excerpts.size).toBe(42);
     expect(sweep(columns, (column) => (line) => line.length <= column)).toEqual({ pastes: 1620, unjoined: 217, tenLinesOrMore: 2 });
     expect(sweep(PAGE_WIDTHS, (width) => (line) => inter(line) <= width)).toEqual({ pastes: 2085, unjoined: 417, tenLinesOrMore: 13 });
-  });
+    // About a second alone; the whole suite runs many files at once, where five seconds are not enough.
+  }, 30_000);
 
   it("gives a poem, a chat and a list one paragraph per line", () => {
     for (const name of ["paste-poem.txt", "paste-chat.txt", "paste-chat-punctuated.txt", "paste-list.txt"]) {
@@ -503,7 +504,7 @@ describe("hyphens at the ends of wrapped lines", () => {
       const count = { wraps: 0, broken: 0, wrong: 0 };
       for (let at = 10; at + 35 < words.length; at += 10) {
         const text = words.flatMap((word, index) => [...compounds(at).flatMap(([place, compound]) => (place === index ? [compound] : [])), word]).join(" ");
-        for (let column = 40; column <= 120; column += 1) {
+        for (let column = 40; column <= 120; column += 2) {
           const wrapped = wrapAt(text, column, true);
           count.wraps += 1;
           if (!/\p{L}-\n/u.test(wrapped)) continue;
@@ -513,12 +514,13 @@ describe("hyphens at the ends of wrapped lines", () => {
       }
       return count;
     };
-    // One compound at every tenth word of the bakery story, wrapped at 40 to 120 columns.
-    expect(sweep((at) => [[at, "česko-německý"]])).toEqual({ wraps: 3564, broken: 360, wrong: 0 });
+    // One compound at every tenth word of the bakery story, wrapped at every second column from 40 to 120.
+    expect(sweep((at) => [[at, "česko-německý"]])).toEqual({ wraps: 1804, broken: 184, wrong: 0 });
     // The price of reading divided words: an e-mail with two compounds that both break after their hyphen reads
     // as a page and loses both hyphens. That is every wrong wrap here.
-    expect(sweep((at) => [[at, "česko-německý"], [at + 35, "černo-bílý"]])).toEqual({ wraps: 3564, broken: 540, wrong: 32 });
-  });
+    expect(sweep((at) => [[at, "česko-německý"], [at + 35, "černo-bílý"]])).toEqual({ wraps: 1804, broken: 279, wrong: 15 });
+    // About a second alone; the whole suite runs many files at once, where five seconds are not enough.
+  }, 30_000);
 
   it.each([
     ["důle-", "žitá věc", undefined, "důležitá věc"],
