@@ -108,6 +108,22 @@ function imageSize(image: PhotoImage): { width: number; height: number } {
 }
 
 /**
+ * The photo's crop drawn `ratio` times smaller. Stretched back to full size with smoothing it comes out blurred,
+ * which stands in for the blur filter where a canvas has none. Null when no canvas can be made.
+ */
+function shrunkCopy(image: PhotoImage, areaWidth: number, areaHeight: number, x: number, y: number, drawWidth: number, drawHeight: number, ratio: number): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const small = document.createElement("canvas");
+  small.width = Math.max(1, Math.round(areaWidth * ratio));
+  small.height = Math.max(1, Math.round(areaHeight * ratio));
+  const context = small.getContext("2d");
+  if (!context) return null;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, x * ratio, y * ratio, drawWidth * ratio, drawHeight * ratio);
+  return small;
+}
+
+/**
  * Covers the slide with the photo, zoomed around its focus point and kept as close to it as the crop allows, then
  * applies the blur, greys and black veil the owner chose.
  */
@@ -122,10 +138,29 @@ function drawPhoto(context: CanvasRenderingContext2D, image: PhotoImage, photo: 
   const fit = Math.max(areaWidth / w, areaHeight / h) * (photo.zoom ?? 1);
   const drawWidth = w * fit;
   const drawHeight = h * fit;
-  const filters = [blur > 0 ? `blur(${blur * scale}px)` : "", photo.gray ? "grayscale(1)" : ""].filter(Boolean).join(" ");
+  const x = -bleed + (areaWidth - drawWidth) * photo.focus.x;
+  const y = -bleed + (areaHeight - drawHeight) * photo.focus.y;
+  // Asked of the context as a plain object, so the type keeps its drawing methods in both branches.
+  const hasFilter = "filter" in (context as object);
   context.save();
-  if (filters) context.filter = filters;
-  context.drawImage(image, -bleed + (areaWidth - drawWidth) * photo.focus.x, -bleed + (areaHeight - drawHeight) * photo.focus.y, drawWidth, drawHeight);
+  if (hasFilter) {
+    const filters = [blur > 0 ? `blur(${blur * scale}px)` : "", photo.gray ? "grayscale(1)" : ""].filter(Boolean).join(" ");
+    if (filters) context.filter = filters;
+    context.drawImage(image, x, y, drawWidth, drawHeight);
+  } else {
+    // Safari, and so every browser on an iPhone, has no canvas filter and would draw the photo sharp and in colour.
+    const small = blur > 0 ? shrunkCopy(image, areaWidth, areaHeight, x + bleed, y + bleed, drawWidth, drawHeight, 1 / (2 * blur)) : null;
+    if (small) {
+      context.imageSmoothingQuality = "high";
+      context.drawImage(small, -bleed, -bleed, areaWidth, areaHeight);
+    } else context.drawImage(image, x, y, drawWidth, drawHeight);
+    if (photo.gray) {
+      // A fill that keeps each pixel's lightness and takes the black's saturation, which is none.
+      context.globalCompositeOperation = "saturation";
+      context.fillStyle = "#000000";
+      context.fillRect(0, 0, SLIDE_WIDTH, height);
+    }
+  }
   context.restore();
   if (photo.darken) {
     context.globalAlpha = photo.darken;
