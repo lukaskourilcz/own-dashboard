@@ -1,5 +1,5 @@
 import { cssFamily, facesFor, type FontFamily } from "./fonts";
-import { fontCss, layoutSlide, memoMeasureFor, type Box, type DrawOp, type DrawShadow, type MeasureFor, type PhotoBoxOp, type SlideLayout, type SlidePosition, type SlideWarning } from "./layout";
+import { fontCss, layoutSlide, memoMeasureFor, type Box, type DrawOp, type DrawShadow, type HandOp, type MeasureFor, type PhotoBoxOp, type SlideLayout, type SlidePosition, type SlideWarning } from "./layout";
 import { coverStyle, pictureKey, SLIDE_WIDTH, slideHeight, textStyle, type Deck, type Photo, type Slide } from "./model";
 
 /**
@@ -301,6 +301,16 @@ export function inkedCopy(image: PhotoImage, ink: string): HTMLCanvasElement | n
   return canvas;
 }
 
+/** A canvas of `width` × `height` pixels and its 2D context; null where no canvas can be made, as in node tests. */
+function makeCanvas(width: number, height: number): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil(width));
+  canvas.height = Math.max(1, Math.ceil(height));
+  const context = canvas.getContext("2d");
+  return context ? { canvas, context } : null;
+}
+
 /** The scale Auto reads the slide at, so the preview and the download pick the same logo colour. */
 export const AUTO_INK_SCALE = 0.25;
 
@@ -323,6 +333,8 @@ export function logoContrastWarning(layout: SlideLayout, photos: PhotoSource): S
   void photos;
   return null;
 }
+
+const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
 /**
  * The film look over a photo box, all of it blend modes, so Safari draws it the same: a warm cast, lifted blacks,
@@ -385,6 +397,81 @@ function drawPhotoBox(context: CanvasRenderingContext2D, op: PhotoBoxOp, photos:
     boxPath(context, op.x + 0.5, op.y + 0.5, op.w - 1, op.h - 1, 0);
     context.stroke();
   }
+}
+
+/** A see-through opacity as the canvas reads it in an rgba() colour, with no exponent. */
+const opacity = (value: number) => String(Math.round(Math.min(1, Math.max(0, value)) * 10000) / 10000);
+
+/**
+ * The units of a note line, each turned and sized on its own, with the marker's extra faint passes. Drawn in
+ * multiply, so where two units touch the ink gets darker, as a second stroke of real ink does. (cx, baseline) is
+ * the line's centre on its baseline.
+ */
+function writeUnits(context: CanvasRenderingContext2D, op: HandOp, cx: number, baseline: number) {
+  for (const unit of op.units) {
+    context.save();
+    context.translate(cx + unit.x, baseline + unit.y);
+    context.rotate(radians(unit.angle));
+    context.font = fontCss({ family: op.family, weight: 400, size: unit.size });
+    context.fillStyle = op.color;
+    context.textAlign = "left";
+    context.textBaseline = "alphabetic";
+    context.globalCompositeOperation = "multiply";
+    context.globalAlpha = unit.alpha;
+    context.fillText(unit.text, -unit.w / 2, 0);
+    context.globalAlpha = unit.alpha * 0.35;
+    for (const pass of unit.passes) context.fillText(unit.text, -unit.w / 2 + pass.dx, pass.dy);
+    context.restore();
+  }
+}
+
+/** A ballpoint's pale spots: soft white over the ink already drawn, and only there. */
+function paleSpots(context: CanvasRenderingContext2D, op: HandOp, cx: number, baseline: number) {
+  context.save();
+  context.globalCompositeOperation = "source-atop";
+  context.globalAlpha = 1;
+  for (const patch of op.patches) {
+    if (!(patch.radius > 0)) continue;
+    const x = cx + patch.x;
+    const y = baseline + patch.y;
+    const spot = context.createRadialGradient(x, y, 0, x, y, patch.radius);
+    // A context that cannot make gradients draws the ink without spots.
+    if (!spot) break;
+    spot.addColorStop(0, `rgba(255, 255, 255, ${opacity(patch.alpha)})`);
+    spot.addColorStop(1, "rgba(255, 255, 255, 0)");
+    context.fillStyle = spot;
+    context.fillRect(x - patch.radius, y - patch.radius, 2 * patch.radius, 2 * patch.radius);
+  }
+  context.restore();
+}
+
+/**
+ * One handwritten note line in a frame's strip. The units and the pale spots go on a see-through layer first, so
+ * the spots lighten only the ink; the layer is then laid on the paper in multiply, as real ink darkens it. Where no
+ * canvas can be made, as in node tests, the units are written straight onto the paper in multiply, without spots.
+ */
+function drawHand(context: CanvasRenderingContext2D, op: HandOp, scale: number) {
+  if (!op.units.length) return;
+  boxPath(context, op.clip.x, op.clip.y, op.clip.w, op.clip.h, 0);
+  context.clip();
+  context.translate(op.x, op.baseline);
+  context.rotate(radians(op.angle));
+  context.globalCompositeOperation = "multiply";
+  // The same padding and width handLine places the spots in.
+  const pad = Math.ceil(0.9 * op.size);
+  const width = Math.ceil(op.width + 2 * pad);
+  const height = Math.ceil(2.2 * op.size);
+  const baseline = 0.62 * height;
+  const layer = makeCanvas(width * scale, height * scale);
+  if (!layer) {
+    writeUnits(context, op, 0, 0);
+    return;
+  }
+  layer.context.scale(scale, scale);
+  writeUnits(layer.context, op, width / 2, baseline);
+  if (op.patches.length) paleSpots(layer.context, op, width / 2, baseline);
+  // Drawn at the layer's own pixel size, so one layer pixel is one canvas pixel.
+  context.drawImage(layer.canvas, -width / 2, -baseline, layer.canvas.width / scale, layer.canvas.height / scale);
 }
 
 type DrawEnv = { layout: SlideLayout; photos: PhotoSource; scale: number };
@@ -482,7 +569,7 @@ function drawOpBody(context: CanvasRenderingContext2D, op: DrawOp, env: DrawEnv,
       drawPhotoBox(context, op, photos, scale);
       return;
     case "hand":
-      // Notes are not drawn yet.
+      drawHand(context, op, scale);
       return;
     case "text":
       context.font = fontCss(op.font);
