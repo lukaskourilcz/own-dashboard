@@ -56,6 +56,49 @@ export const SHIPPED_ENTRY_LIMIT = 2;
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-13",
+    title: "Design studio makes text carousels for Instagram and Threads from a pasted story",
+    features: [
+      {
+        title: "Design studio: a story becomes a carousel",
+        summary:
+          "A new section under Work. Paste a story and it is split into slides over a photo, in the look of your own posts: a cover with a big title and a text slide with a dark band. You edit every slide, download the pictures and post them yourself. The studio calls no model and posts nothing. A carousel has up to 20 slides in 4:5, 3:4 or 1:1 and is saved as you type.",
+        media: null,
+      },
+      {
+        title: "A paste is read the way it was meant",
+        summary:
+          "The dialog shows the split while the story is still in it: how many slides, at what text size, and what does not fit. Text from a mail or a PDF has its wrapped lines joined into paragraphs and its hyphenated words put back together, while a poem, a chat or a list keeps its lines; you can overrule the guess. Markdown headings open a new slide, bold and italic stay, and a line of three dashes starts a slide where you want one. A short first line becomes the cover title and a second one the subtitle. Slides come out evenly full, a date or a name is never cut from its sentence, and 20,000 characters split in about a tenth of a second.",
+        media: null,
+      },
+      {
+        title: "Lines break by the Czech rules",
+        summary:
+          "No line ends in a one-letter preposition or conjunction, a number stays with its unit, a date, a title with its name and an abbreviation stay whole, as the language institute's guide asks. On top of that the studio keeps longer prepositions off line ends wherever the text allows it, and the last line of a paragraph never holds a single word. Pasted text gets Czech quotes, dashes, the ellipsis and the spaces dates and abbreviations need. Titles and pull quotes break by sense.",
+        media: null,
+      },
+      {
+        title: "An editor built for long texts",
+        summary:
+          "A strip of slides with ticks, drag to reorder and a grid of all slides; the text of one slide or of all of them in one column. Bold, italic, underline, strike and highlight from the toolbar or the keyboard. A long paste into a slide flows on to new slides, two buttons move a sentence to the next slide or back, Backspace at the start of the text joins two slides, and text a slide cannot hold is passed on through the rest of the carousel. Find and replace, undo and redo, a list of slides to fix and a sheet of shortcuts (press ?). Seven ready-made looks, or your own fonts, colours, band and sizes for one slide, the ticked slides or the whole carousel.",
+        media: null,
+      },
+      {
+        title: "Photos on every slide, some slides or one",
+        summary:
+          "Upload your own photos or search Pexels. A photo goes on every slide, on the ticked slides or on one slide, with its own position, zoom, darkening, blur and black and white. A new carousel starts with a photo found for your words.",
+        media: null,
+      },
+      {
+        title: "A grid with the centre lines, and downloads of any slides",
+        summary:
+          "A grid with both centre lines, the thirds and rulers lies over the preview, with a button under it to hide or show it; it is never drawn into a download. Download all slides, the ticked ones or the open one as PNG or JPG. Several slides come as one ZIP with the caption as a text file, after a check for overflowing slides, missing photos and caption limits. The caption tab counts characters for Instagram and Threads and shows where the feed folds the text.",
+        media: null,
+      },
+    ],
+    fixes: [],
+  },
+  {
     date: "2026-12-10",
     title: "Links get a public page; growth plans get a section, daily tasks on Home and reminders from Muse; Career reads like an application tracker; devShark posts rotate black, white and green; Muse proposals come back as finished DNESKAi posts",
     features: [
