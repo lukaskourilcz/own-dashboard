@@ -1,0 +1,254 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, Info, Share2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { fileStem, renderSlideBlob, slideFileName, type ExportType } from "@/lib/text-carousels/canvas";
+import { layoutSlide, type SlidePosition } from "@/lib/text-carousels/layout";
+import { CAPTION_MAX, slidePhoto, THREADS_CAPTION_MAX, type Deck, type Slide } from "@/lib/text-carousels/model";
+import { zipStore } from "@/lib/text-carousels/zip";
+import { Choice } from "./style-controls";
+import { slidePositions } from "./slide-strip";
+import type { StudioRenderer } from "./use-studio-renderer";
+
+type Strings = (typeof textCarousels)["en"];
+export type ExportScope = "all" | "selected" | "current";
+const TYPE_KEY = "ods.text-carousels.export-type";
+
+export function downloadBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function hashtagCount(caption: string): number {
+  return caption.match(/(^|\s)#[\p{L}\p{N}_]+/gu)?.length ?? 0;
+}
+
+function savedType(): ExportType {
+  if (typeof window === "undefined") return "png";
+  try {
+    return window.localStorage.getItem(TYPE_KEY) === "jpeg" ? "jpeg" : "png";
+  } catch {
+    return "png";
+  }
+}
+
+type Issue = { level: "error" | "info"; text: string };
+
+/** What to fix before posting: slides that overflow or are empty, a slide left without a photo, caption limits. */
+function checkDeck(deck: Deck, slides: Slide[], renderer: StudioRenderer, t: Strings): Issue[] {
+  const issues: Issue[] = [];
+  const positions = slidePositions(deck);
+  const withPhoto = deck.slides.filter((slide) => !slide.hidden && slidePhoto(deck, slide)).length;
+  if (renderer.measureFor && renderer.fontsReady(deck)) {
+    for (const slide of slides) {
+      const number = (positions.get(slide.id)?.index ?? deck.slides.indexOf(slide)) + 1;
+      const layout = layoutSlide(slide, deck, renderer.measureFor, positions.get(slide.id));
+      for (const warning of layout.warnings) {
+        const text = warning.kind === "empty" ? t.editor.warnings.empty : warning.kind === "overflow" ? t.editor.warnings.overflow : warning.kind === "shrunk" ? t.editor.warnings.shrunk(warning.size) : t.editor.warnings.tooWide(warning.words.join(", "));
+        issues.push({ level: warning.kind === "empty" || warning.kind === "overflow" ? "error" : "info", text: t.exporter.checkSlide(number, text) });
+      }
+      if (withPhoto > 0 && !slidePhoto(deck, slide)) issues.push({ level: "info", text: t.exporter.checkSlide(number, t.exporter.noPhoto) });
+    }
+  }
+  if (deck.caption.length > CAPTION_MAX) issues.push({ level: "error", text: t.exporter.captionLong });
+  else if (deck.caption.length > THREADS_CAPTION_MAX) issues.push({ level: "info", text: t.exporter.captionThreads });
+  if (hashtagCount(deck.caption) > 30) issues.push({ level: "error", text: t.exporter.hashtags });
+  return issues;
+}
+
+/**
+ * Downloads the whole carousel, the ticked slides or the slide being edited, as PNG or JPG; one slide comes as a
+ * picture, several as a ZIP with the files numbered in posting order. Lists what to fix before posting. Mounted
+ * afresh each time it opens, so it starts from `initialScope`.
+ */
+export function ExportDialog({ open, onOpenChange, deck, name, activeId, selected, renderer, initialScope, t }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  deck: Deck;
+  name: string;
+  activeId: string;
+  selected: ReadonlySet<string>;
+  renderer: StudioRenderer;
+  initialScope: ExportScope;
+  t: Strings;
+}) {
+  const e = t.exporter;
+  const [scope, setScope] = useState<ExportScope>(initialScope);
+  const [type, setType] = useState<ExportType>(savedType);
+  const [withCaption, setWithCaption] = useState(true);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [error, setError] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const cancelled = useRef(false);
+
+  const visible = deck.slides.filter((slide) => !slide.hidden);
+  const chosen = useMemo(() => {
+    if (scope === "current") return deck.slides.filter((slide) => slide.id === activeId);
+    if (scope === "selected") return visible.filter((slide) => selected.has(slide.id));
+    return visible;
+  }, [scope, deck.slides, activeId, selected, visible]);
+  const hiddenCount = scope === "current" ? 0 : (scope === "all" ? deck.slides : deck.slides.filter((slide) => selected.has(slide.id))).filter((slide) => slide.hidden).length;
+  const issues = useMemo(() => (open ? checkDeck(deck, chosen, renderer, t) : []), [open, deck, chosen, renderer, t]);
+  const blocking = issues.some((issue) => issue.level === "error");
+  const caption = deck.caption.trim();
+  const zipped = chosen.length > 1 || (withCaption && caption.length > 0 && chosen.length > 0 && scope !== "current");
+  const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function" && typeof File !== "undefined" && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] });
+  const canCopy = typeof window !== "undefined" && "ClipboardItem" in window && typeof navigator.clipboard?.write === "function";
+
+  const chooseType = (next: ExportType) => {
+    setType(next);
+    try {
+      window.localStorage.setItem(TYPE_KEY, next);
+    } catch {
+      // A browser that blocks storage just forgets the choice.
+    }
+  };
+
+  /** Draws the chosen slides at full size, one at a time, so the progress shows and Stop works between slides. */
+  const render = async (as: ExportType): Promise<Array<{ name: string; blob: Blob }> | null> => {
+    const measureFor = renderer.measureFor;
+    if (!measureFor || !chosen.length) return null;
+    cancelled.current = false;
+    setError(false);
+    setProgress({ done: 0, total: chosen.length });
+    try {
+      await renderer.ensureFonts(deck);
+      await renderer.ensure(chosen.map((slide) => slidePhoto(deck, slide)));
+      const positions = slidePositions(deck);
+      const files: Array<{ name: string; blob: Blob }> = [];
+      for (const slide of chosen) {
+        if (cancelled.current) return null;
+        const position: SlidePosition | undefined = positions.get(slide.id);
+        const number = position?.index ?? deck.slides.indexOf(slide);
+        files.push({ name: slideFileName(name, number, as), blob: await renderSlideBlob(slide, deck, measureFor, renderer.photos, position, as) });
+        setProgress({ done: files.length, total: chosen.length });
+        // Lets the progress paint before the next slide is drawn.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      return files;
+    } catch {
+      setError(true);
+      return null;
+    } finally {
+      setProgress(null);
+    }
+  };
+
+  const download = async () => {
+    const files = await render(type);
+    if (!files) return;
+    if (!zipped) {
+      downloadBlob(files[0].blob, files[0].name);
+      onOpenChange(false);
+      return;
+    }
+    const entries = await Promise.all(files.map(async (file) => ({ name: file.name, data: new Uint8Array(await file.blob.arrayBuffer()) })));
+    if (withCaption && caption) entries.push({ name: e.captionFile, data: new TextEncoder().encode(`${deck.caption}\n`) });
+    const suffix = scope === "all" ? "" : scope === "selected" ? `-${chosen.length}` : "";
+    downloadBlob(new Blob([zipStore(entries) as BlobPart], { type: "application/zip" }), `${fileStem(name)}${suffix}.zip`);
+    onOpenChange(false);
+  };
+
+  const share = async () => {
+    const files = await render(type);
+    if (!files) return;
+    try {
+      await navigator.share({ files: files.map((file) => new File([file.blob], file.name, { type: type === "jpeg" ? "image/jpeg" : "image/png" })) });
+    } catch (failure) {
+      if (!(failure instanceof DOMException && failure.name === "AbortError")) setError(true);
+    }
+  };
+
+  const copy = async () => {
+    const files = await render("png");
+    if (!files?.[0]) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": files[0].blob })]);
+      setCopied(true);
+    } catch {
+      setError(true);
+    }
+  };
+
+  const busy = progress !== null;
+  const scopes: ExportScope[] = ["all", "selected", "current"];
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
+      <DialogContent className="max-w-lg" data-testid="carousel-export-dialog">
+        <DialogHeader>
+          <DialogTitle>{e.title}</DialogTitle>
+          <DialogDescription className="sr-only">{e.which}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <fieldset>
+            <legend className="mb-1 text-xs font-medium text-foreground-muted">{e.which}</legend>
+            <div className="flex flex-wrap gap-1">
+              {scopes.map((option) => (
+                <Button
+                  key={option}
+                  type="button"
+                  size="sm"
+                  variant={scope === option ? "default" : "outline"}
+                  aria-pressed={scope === option}
+                  disabled={option === "selected" && selected.size === 0}
+                  onClick={() => setScope(option)}
+                >
+                  {option === "all" ? e.all(visible.length) : option === "selected" ? e.selected(visible.filter((slide) => selected.has(slide.id)).length) : e.current}
+                </Button>
+              ))}
+            </div>
+            {hiddenCount > 0 && <p className="mt-1 text-xs text-foreground-muted">{e.hiddenSkipped(hiddenCount)}</p>}
+          </fieldset>
+          <Choice legend={e.type} options={["png", "jpeg"] as const} value={type} labels={e.types} onChange={chooseType} />
+          {caption && scope !== "current" && (
+            <div className="flex items-center gap-2">
+              <Checkbox id="carousel-export-caption" checked={withCaption} onCheckedChange={(value) => setWithCaption(value === true)} />
+              <Label htmlFor="carousel-export-caption">{e.caption}</Label>
+            </div>
+          )}
+          <section aria-labelledby="carousel-export-check" className="space-y-1.5 rounded-md border border-border bg-surface-inset/60 p-3">
+            <h3 id="carousel-export-check" className="text-xs font-semibold text-foreground">{e.check}</h3>
+            {issues.length === 0 ? (
+              <p className="flex items-center gap-1.5 text-xs text-success"><CheckCircle2 aria-hidden="true" className="size-4" />{e.checkOk}</p>
+            ) : (
+              <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
+                {issues.map((issue, index) => (
+                  <li key={index} className={issue.level === "error" ? "flex gap-1.5 text-destructive" : "flex gap-1.5 text-foreground-muted"}>
+                    {issue.level === "error" ? <AlertTriangle aria-hidden="true" className="mt-px size-3.5 shrink-0" /> : <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />}
+                    <span>{issue.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          {chosen.length === 0 && <p role="status" className="text-sm text-foreground-muted">{e.nothing}</p>}
+          {progress && <p role="status" className="text-sm tabular-nums text-foreground-muted">{e.progress(Math.min(progress.total, progress.done + 1), progress.total)}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{t.editor.exportFailed}</p>}
+          {copied && <p role="status" className="text-sm text-success">{e.copied}</p>}
+        </div>
+        <DialogFooter className="flex-wrap gap-2">
+          {busy ? (
+            <Button variant="outline" onClick={() => { cancelled.current = true; }}>{e.cancel}</Button>
+          ) : (
+            <>
+              {canCopy && chosen.length === 1 && <Button variant="outline" disabled={!renderer.measureFor} onClick={() => void copy()}><ClipboardCopy aria-hidden="true" />{e.copy}</Button>}
+              {canShare && <Button variant="outline" disabled={!renderer.measureFor || !chosen.length} onClick={() => void share()}><Share2 aria-hidden="true" />{e.share}</Button>}
+              <Button disabled={!renderer.measureFor || !chosen.length} onClick={() => void download()}><Download aria-hidden="true" />{blocking ? e.downloadAnyway : e.download}</Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -18,7 +18,7 @@ import { slideText, type Carousel } from "@/lib/text-carousels/model";
 
 function CoverThumbnail({ carousel, renderer }: { carousel: Carousel; renderer: StudioRenderer }) {
   const layout = useSlideLayout(carousel.deck.slides[0], carousel.deck, renderer);
-  return <CarouselCanvas layout={layout} renderer={renderer} label="" width={96} decorative />;
+  return <CarouselCanvas layout={layout} renderer={renderer} label="" width={96} format={carousel.deck.format} decorative />;
 }
 
 /**

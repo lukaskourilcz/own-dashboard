@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ImageUp, Search } from "lucide-react";
+import { Check, ImageUp, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLang } from "@/lib/i18n";
@@ -11,17 +11,23 @@ import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { prepareUpload } from "@/lib/text-carousels/canvas";
 import type { Photo } from "@/lib/text-carousels/model";
 import { pexelsPhoto, type PexelsResult } from "@/lib/text-carousels/pexels";
+import { cn } from "@/lib/utils";
 import type { CarouselStore } from "./use-carousel-store";
 
 type SearchState = { query: string; page: number; photos: PexelsResult[]; hasMore: boolean };
 
-/** Picks a photo for the whole carousel or one slide: an upload of the owner's own picture or a Pexels photo. */
-export function PhotoDialog({ open, onOpenChange, onPick, store, carouselId }: {
+/**
+ * Adds photos to a carousel: uploads of the owner's own pictures (several at once) and Pexels photos. The dialog
+ * stays open, so several photos can be added in one go.
+ */
+export function PhotoDialog({ open, onOpenChange, onAdd, store, carouselId, added }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onPick: (photo: Photo) => void;
+  onAdd: (photos: Photo[]) => void;
   store: CarouselStore;
   carouselId: string;
+  /** Pexels sources already in the carousel, marked as added. */
+  added: ReadonlySet<string>;
 }) {
   const { lang } = useLang();
   const t = textCarousels[lang].photo;
@@ -31,21 +37,21 @@ export function PhotoDialog({ open, onOpenChange, onPick, store, carouselId }: {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<SearchState | null>(null);
+  const [uploaded, setUploaded] = useState(0);
 
-  const pick = (photo: Photo) => {
-    onPick(photo);
-    onOpenChange(false);
-  };
-
-  const upload = async (chosen: File | undefined) => {
-    if (!chosen) return;
+  const upload = async (chosen: FileList | null) => {
+    const files = [...(chosen ?? [])];
+    if (!files.length) return;
     setUploading(true);
     setError(null);
+    const photos: Photo[] = [];
     try {
-      pick(await store.upload(carouselId, await prepareUpload(chosen)));
+      for (const item of files) photos.push(await store.upload(carouselId, await prepareUpload(item)));
     } catch {
       setError(t.uploadFailed);
     } finally {
+      if (photos.length) onAdd(photos);
+      setUploaded((count) => count + photos.length);
       setUploading(false);
       if (file.current) file.current.value = "";
     }
@@ -74,10 +80,11 @@ export function PhotoDialog({ open, onOpenChange, onPick, store, carouselId }: {
         </DialogHeader>
         <div className="space-y-4">
           <div>
-            <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => void upload(event.target.files?.[0])} />
+            <input ref={file} type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => void upload(event.target.files)} />
             <Button variant="outline" onClick={() => file.current?.click()} disabled={uploading}>
               <ImageUp aria-hidden="true" />{uploading ? t.uploading : t.upload}
             </Button>
+            {uploaded > 0 && <p role="status" className="mt-1 text-xs text-foreground-muted">{t.uploadedCount(uploaded)}</p>}
           </div>
           <form
             className="space-y-2"
@@ -102,20 +109,27 @@ export function PhotoDialog({ open, onOpenChange, onPick, store, carouselId }: {
                 <p role="status" className="text-sm text-foreground-muted">{t.noResults}</p>
               ) : (
                 <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4" aria-label={t.search}>
-                  {results.photos.map((photo) => (
-                    <li key={photo.id}>
-                      <button
-                        type="button"
-                        className="group block w-full overflow-hidden rounded-md border border-border text-left focus-ring"
-                        aria-label={t.pick(photo.photographer || "Pexels")}
-                        onClick={() => pick(pexelsPhoto(photo))}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element -- Pexels serves its own sizes; next/image would proxy them */}
-                        <img src={photo.thumb} alt={photo.alt} loading="lazy" referrerPolicy="no-referrer" className="aspect-[4/5] w-full object-cover transition-opacity group-hover:opacity-90" style={{ backgroundColor: photo.color }} />
-                        <span className="block truncate px-2 py-1 text-[11px] text-foreground-muted">{photo.photographer}</span>
-                      </button>
-                    </li>
-                  ))}
+                  {results.photos.map((photo) => {
+                    const chosen = pexelsPhoto(photo);
+                    const isAdded = chosen.kind === "pexels" && added.has(chosen.src);
+                    return (
+                      <li key={photo.id}>
+                        <button
+                          type="button"
+                          className={cn("group relative block w-full overflow-hidden rounded-md border-2 text-left focus-ring", isAdded ? "border-primary" : "border-border")}
+                          aria-label={t.pick(photo.photographer || "Pexels")}
+                          aria-pressed={isAdded}
+                          disabled={isAdded}
+                          onClick={() => onAdd([chosen])}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element -- Pexels serves its own sizes; next/image would proxy them */}
+                          <img src={photo.thumb} alt={photo.alt} loading="lazy" referrerPolicy="no-referrer" className="aspect-[4/5] w-full object-cover transition-opacity group-hover:opacity-90" style={{ backgroundColor: photo.color }} />
+                          {isAdded && <span className="absolute right-1 top-1 flex items-center gap-1 rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground"><Check aria-hidden="true" className="size-3" />{t.added}</span>}
+                          <span className="block truncate px-2 py-1 text-[11px] text-foreground-muted">{photo.photographer}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -125,6 +139,9 @@ export function PhotoDialog({ open, onOpenChange, onPick, store, carouselId }: {
             </div>
           )}
         </div>
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)}>{t.done}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

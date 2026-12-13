@@ -1,73 +1,153 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Copy, Download, FileArchive, Minus, Plus, Scissors, Share2, SquareSplitVertical, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCopy,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Merge,
+  Minus,
+  Paintbrush,
+  Plus,
+  Redo2,
+  Replace,
+  Scissors,
+  SquareSplitVertical,
+  Trash2,
+  Undo2,
+  ImageOff,
+  Image as ImageIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useConfirmation } from "@/components/ui/confirmation-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SectionLabel } from "@/components/ui/page-header";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
-import { renderSlideBlob, slideFileName, fileStem } from "@/lib/text-carousels/canvas";
-import { duplicateSlide, insertTextSlide, moveOverflow, moveSlide, removeSlide, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
-import { ACCENT_LAYERS, type SlideWarning } from "@/lib/text-carousels/layout";
-import { ACCENTS, BAND_POSITIONS, BODY_SIZE_MAX, BODY_SIZE_MIN, MAX_BODY_CHARS, MAX_SLIDES, slidePhoto, slideText, uploadPaths, type Carousel, type Deck, type Photo, type Slide, type TextSlide } from "@/lib/text-carousels/model";
-import { zipStore } from "@/lib/text-carousels/zip";
+import {
+  clearPhoto,
+  copyFormat,
+  duplicateSlide,
+  insertTextSlide,
+  makeDefaultStyle,
+  mergeWithNext,
+  moveOverflow,
+  moveSlide,
+  moveSlideTo,
+  removeSlide,
+  removeSlides,
+  resplitDeck,
+  splitSlideAt,
+  styleSlides,
+  updateSlide,
+} from "@/lib/text-carousels/deck";
+import { ACCENT_LAYERS, markColorOf, type SlideWarning } from "@/lib/text-carousels/layout";
+import {
+  ACCENTS,
+  BAND_POSITIONS,
+  BODY_SIZE_MAX,
+  BODY_SIZE_MIN,
+  CAPTION_MAX,
+  coverStyle,
+  FORMATS,
+  MAX_BODY_CHARS,
+  textStyle,
+  THREADS_CAPTION_MAX,
+  uploadPaths,
+  type Accent,
+  type Carousel,
+  type CoverSlide,
+  type CoverStyle,
+  type Deck,
+  type DeckStyle,
+  type Photo,
+  type Slide,
+  type TextSlide,
+  type TextStyle,
+} from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { CarouselCanvas, useSlideLayout } from "./carousel-canvas";
-import { PhotoControl } from "./photo-control";
+import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
+import { FindDialog } from "./find-dialog";
+import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
+import { PhotoLibrary } from "./photo-library";
+import { slideLabel, slidePositions, SlideStrip } from "./slide-strip";
+import { Choice, CoverStyleControls, Legend, SwitchField, TextStyleControls } from "./style-controls";
+import { useDeckHistory } from "./use-deck-history";
 import type { CarouselStore } from "./use-carousel-store";
 import type { StudioRenderer } from "./use-studio-renderer";
 
 type SaveState = "saved" | "dirty" | "saving" | "failed";
+type Tab = "text" | "look" | "photos" | "carousel" | "caption";
+const TABS: Tab[] = ["text", "look", "photos", "carousel", "caption"];
 const SAVE_DELAY_MS = 800;
+type Strings = (typeof textCarousels)["en"];
 
-function downloadBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
-function warningText(warning: SlideWarning, t: (typeof textCarousels)["en"]["editor"]): string {
+function warningText(warning: SlideWarning, t: Strings["editor"]): string {
   if (warning.kind === "empty") return t.warnings.empty;
   if (warning.kind === "shrunk") return t.warnings.shrunk(warning.size);
   if (warning.kind === "overflow") return t.warnings.overflow;
   return t.warnings.tooWide(warning.words.join(", "));
 }
 
-function Thumbnail({ slide, deck, renderer, index, total, selected, onSelect, label }: {
-  slide: Slide; deck: Deck; renderer: StudioRenderer; index: number; total: number; selected: boolean; onSelect: () => void; label: string;
-}) {
-  const layout = useSlideLayout(slide, deck, renderer);
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      role="tab"
-      id={`carousel-tab-${slide.id}`}
-      aria-selected={selected}
-      aria-controls="carousel-slide-panel"
-      tabIndex={selected ? 0 : -1}
-      aria-label={label}
-      onClick={onSelect}
-      className={cn("relative shrink-0 rounded-md border-2 p-0.5 focus-ring", selected ? "border-primary" : "border-transparent hover:border-border-strong")}
-    >
-      <CarouselCanvas layout={layout} renderer={renderer} label="" width={72} decorative />
-      <span aria-hidden="true" className="absolute left-1 top-1 rounded bg-surface-elevated/90 px-1 text-[10px] font-medium tabular-nums text-foreground">{index + 1}/{total}</span>
-    </button>
+    <Tooltip content={label}>
+      <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}>{children}</Button>
+    </Tooltip>
+  );
+}
+
+function AccentPicker({ value, onChange, t }: { value: Accent; onChange: (accent: Accent) => void; t: Strings }) {
+  return (
+    <fieldset>
+      <Legend>{t.editor.accent}</Legend>
+      <div className="flex gap-1">
+        {ACCENTS.map((accent) => (
+          <button
+            key={accent}
+            type="button"
+            aria-pressed={value === accent}
+            aria-label={t.editor.accents[accent]}
+            title={t.editor.accents[accent]}
+            onClick={() => onChange(accent)}
+            className={cn("flex size-11 items-center justify-center rounded-md border-2 focus-ring md:size-8", value === accent ? "border-primary" : "border-border")}
+          >
+            <span aria-hidden="true" className="size-5 rounded-sm" style={{ background: `linear-gradient(135deg, ${ACCENT_LAYERS[accent][0]} 0 33%, ${ACCENT_LAYERS[accent][1]} 33% 66%, ${ACCENT_LAYERS[accent][2]} 66%)` }} />
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function SizeStepper({ legend, value, auto, onAuto, onChange, t }: { legend: string; value: number; auto?: boolean; onAuto?: () => void; onChange: (size: number) => void; t: Strings }) {
+  return (
+    <fieldset>
+      <Legend>{legend}</Legend>
+      <div className="flex items-center gap-1">
+        {onAuto && <Button type="button" variant={auto ? "default" : "outline"} size="sm" aria-pressed={auto} onClick={onAuto}>{t.editor.sizeAuto}</Button>}
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t.editor.smaller} disabled={value <= BODY_SIZE_MIN} onClick={() => onChange(Math.max(BODY_SIZE_MIN, value - 1))}><Minus aria-hidden="true" /></Button>
+        <span className="min-w-12 text-center text-xs tabular-nums">{t.editor.sizeFixed(value)}</span>
+        <Button type="button" variant="outline" size="icon-sm" aria-label={t.editor.larger} disabled={value >= BODY_SIZE_MAX} onClick={() => onChange(Math.min(BODY_SIZE_MAX, value + 1))}><Plus aria-hidden="true" /></Button>
+      </div>
+    </fieldset>
   );
 }
 
 /**
- * Edits one carousel: the whole deck's photo, title shadow and text size; every slide's text, pull quote, band,
- * size and photo. Changes are saved on their own after a short pause. Downloads draw every slide again at full size.
+ * Edits one carousel. The strip on top lists the slides: click one to edit it, tick several for bulk actions
+ * (download, photo, look, hide, delete), drag to reorder. The preview shows the slide being edited exactly as it
+ * downloads; the tabs beside it edit its text, its look, the photos, the whole carousel and the post caption.
+ * Every change can be undone, and changes are saved on their own after a short pause.
  */
 export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   carousel: Carousel;
@@ -77,17 +157,24 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   notice?: string | null;
 }) {
   const { lang } = useLang();
-  const strings = textCarousels[lang];
-  const t = strings.editor;
+  const t = textCarousels[lang];
+  const e = t.editor;
   const confirm = useConfirmation();
   const fieldId = useId();
   const [title, setTitle] = useState(carousel.title);
-  const [deck, setDeck] = useState<Deck>(carousel.deck);
-  const [selectedId, setSelectedId] = useState(carousel.deck.slides[0]?.id ?? "");
+  const { deck, change, undo, redo, canUndo, canRedo } = useDeckHistory(carousel.deck);
+  const [activeId, setActiveId] = useState(carousel.deck.slides[0]?.id ?? "");
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const [tab, setTab] = useState<Tab>("text");
   const [saveState, setSaveState] = useState<SaveState>("saved");
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState(false);
   const [limitNotice, setLimitNotice] = useState(false);
+  const [formatNotice, setFormatNotice] = useState(false);
+  const [gridCrop, setGridCrop] = useState(false);
+  const [exportScope, setExportScope] = useState<ExportScope | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [fontError, setFontError] = useState(false);
+  const [captionCopied, setCaptionCopied] = useState<"ok" | "failed" | null>(null);
+  const body = useRef<FormattedFieldHandle>(null);
 
   // Autosave: the latest values, one save at a time, and another pass when edits arrived during a save.
   const latest = useRef({ title, deck });
@@ -112,6 +199,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
         again.current = false;
         const { title: name, deck: current } = latest.current;
         await save(carousel.id, name.trim().slice(0, 200), current);
+        // Uploads no longer on any slide or in the library are removed from storage once the deck without them is saved.
         const used = uploadPaths(current);
         const orphaned = [...new Set([...savedUploads.current, ...sessionUploads.current])].filter((path) => !used.has(path));
         savedUploads.current = used;
@@ -151,255 +239,378 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending]);
 
-  const { ensure } = renderer;
+  const { ensure, ensureFonts } = renderer;
   useEffect(() => {
-    void ensure([deck.photo, ...deck.slides.map((slide) => slide.photo)]);
+    void ensure([deck.photo, ...deck.slides.map((item) => item.photo)]);
   }, [deck.photo, deck.slides, ensure]);
+  useEffect(() => {
+    ensureFonts(deck).then(() => setFontError(false), () => setFontError(true));
+  }, [deck, ensureFonts]);
 
-  const index = Math.max(0, deck.slides.findIndex((slide) => slide.id === selectedId));
+  const index = Math.max(0, deck.slides.findIndex((item) => item.id === activeId));
   const slide = deck.slides[index];
-  const layout = useSlideLayout(slide, deck, renderer);
-  const measureFor = renderer.measureFor;
+  const positions = slidePositions(deck);
+  const layout = useSlideLayout(slide, deck, renderer, positions.get(slide.id));
+  const canMeasure = renderer.measureFor && renderer.fontsReady(deck) ? renderer.measureFor : null;
+  const selected = deck.slides.filter((item) => checked.has(item.id)).map((item) => item.id);
+  const selectedSet = new Set(selected);
 
-  const change = (next: Partial<Slide>) => setDeck((current) => updateSlide(current, slide.id, next));
-  const choosePhoto = (photo: Photo | null) => {
-    if (photo?.kind === "upload") sessionUploads.current.add(photo.path);
-  };
+  const changeSlide = (next: Partial<Slide>, key?: string) => change((current) => updateSlide(current, slide.id, next), key ? `${slide.id}:${key}` : undefined);
+  const changeStyle = (next: Partial<TextStyle>, key: string) => change((current) => styleSlides(current, [slide.id], next), `style:${slide.id}:${key}`);
+  const changeDeckStyle = (next: Partial<DeckStyle>, key: string) => change((current) => ({ ...current, style: { ...current.style, ...next } }), `deck:${key}`);
+  const changeCover = (next: Partial<CoverStyle>, key: string) => change((current) => {
+    const cover = current.slides.find((item) => item.id === slide.id);
+    return cover?.kind === "cover" ? updateSlide(current, slide.id, { style: { ...cover.style, ...next } } as Partial<CoverSlide>) : current;
+  }, `cover:${slide.id}:${key}`);
+
+  /** Applies an edit that makes a new slide and shows that slide; the edit is computed once, so its new id is known. */
   const withNew = (result: { deck: Deck; id: string | null }) => {
     if (!result.id) {
       setLimitNotice(true);
       return;
     }
     setLimitNotice(false);
-    setDeck(result.deck);
-    setSelectedId(result.id);
+    change(() => result.deck);
+    setActiveId(result.id);
   };
+  const recordUploads = (photos: Photo[]) => {
+    for (const photo of photos) if (photo.kind === "upload") sessionUploads.current.add(photo.path);
+  };
+  const go = (step: number) => {
+    const next = deck.slides[Math.min(deck.slides.length - 1, Math.max(0, index + step))];
+    if (next) setActiveId(next.id);
+  };
+  const toggleChecked = (id: string, on: boolean) => setChecked((current) => {
+    const next = new Set(current);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
+  });
+  const openExport = (scope: ExportScope) => setExportScope(scope);
 
-  const exportAll = async (): Promise<Array<{ name: string; blob: Blob }> | null> => {
-    if (!measureFor) return null;
-    setExporting(true);
-    setExportError(false);
-    try {
-      await ensure([deck.photo, ...deck.slides.map((item) => item.photo)]);
-      const files: Array<{ name: string; blob: Blob }> = [];
-      for (const [position, item] of deck.slides.entries()) files.push({ name: slideFileName(title || carousel.title, position), blob: await renderSlideBlob(item, deck, measureFor, renderer.photos) });
-      return files;
-    } catch {
-      setExportError(true);
-      return null;
-    } finally {
-      setExporting(false);
-    }
+  const removeCurrent = () => {
+    const next = deck.slides[index + 1] ?? deck.slides[index - 1];
+    change((current) => removeSlide(current, slide.id));
+    if (next) setActiveId(next.id);
   };
-
-  const downloadZip = async () => {
-    const files = await exportAll();
-    if (!files) return;
-    const entries = await Promise.all(files.map(async (file) => ({ name: file.name, data: new Uint8Array(await file.blob.arrayBuffer()) })));
-    downloadBlob(new Blob([zipStore(entries) as BlobPart], { type: "application/zip" }), `${fileStem(title || carousel.title)}.zip`);
+  const removeChecked = async () => {
+    const ok = await confirm({ title: e.removeSelectedTitle(selected.length), description: e.removeSelectedBody, confirmLabel: e.removeSelected(selected.length), cancelLabel: t.cancel, destructive: true });
+    if (!ok) return;
+    const result = removeSlides(deck, selectedSet);
+    change(() => result);
+    setChecked(new Set());
+    if (!result.slides.some((item) => item.id === activeId)) setActiveId(result.slides[0].id);
   };
-
-  const downloadOne = async () => {
-    if (!measureFor) return;
-    setExportError(false);
-    try {
-      await ensure([slidePhoto(deck, slide)]);
-      downloadBlob(await renderSlideBlob(slide, deck, measureFor, renderer.photos), slideFileName(title || carousel.title, index));
-    } catch {
-      setExportError(true);
-    }
-  };
-
-  const canShare = typeof navigator !== "undefined" && typeof navigator.canShare === "function" && typeof File !== "undefined" && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] });
-  const share = async () => {
-    const files = await exportAll();
-    if (!files) return;
-    try {
-      await navigator.share({ files: files.map((file) => new File([file.blob], file.name, { type: "image/png" })) });
-    } catch (failure) {
-      if (!(failure instanceof DOMException && failure.name === "AbortError")) setExportError(true);
-    }
-  };
+  const setHidden = (ids: string[], hidden: boolean) => change((current) => ({ ...current, slides: current.slides.map((item) => (ids.includes(item.id) ? { ...item, hidden } : item)) }));
 
   const resplit = async () => {
-    if (!measureFor) return;
-    const ok = await confirm({ title: t.resplitTitle, description: t.resplitBody, confirmLabel: t.resplitConfirm, cancelLabel: strings.cancel });
+    if (!canMeasure) return;
+    const ok = await confirm({ title: e.resplitTitle, description: e.resplitBody, confirmLabel: e.resplitConfirm, cancelLabel: t.cancel });
     if (!ok) return;
-    const { deck: next } = resplitDeck(deck, measureFor);
-    setDeck(next);
-    setSelectedId(next.slides[0]?.id ?? "");
+    const { deck: next } = resplitDeck(deck, canMeasure);
+    change(() => next);
+    setActiveId(next.slides[0]?.id ?? "");
+    setChecked(new Set());
+    setFormatNotice(false);
   };
 
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    if ((event.target as HTMLElement).id === `${fieldId}-name`) return;
+    const key = event.key.toLowerCase();
+    if (key === "z" && !event.shiftKey) {
+      event.preventDefault();
+      undo();
+    } else if ((key === "z" && event.shiftKey) || key === "y") {
+      event.preventDefault();
+      redo();
+    }
+  };
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : event.key === "Home" ? -index : event.key === "End" ? deck.slides.length - 1 - index : 0;
-    if (!step) return;
+    const at = TABS.indexOf(tab);
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
-    const next = deck.slides[Math.min(deck.slides.length - 1, Math.max(0, index + step))];
-    setSelectedId(next.id);
-    document.getElementById(`carousel-tab-${next.id}`)?.focus();
+    const next = event.key === "Home" ? TABS[0] : event.key === "End" ? TABS[TABS.length - 1] : TABS[(at + step + TABS.length) % TABS.length];
+    setTab(next);
+    document.getElementById(`${fieldId}-tab-${next}`)?.focus();
   };
 
-  const status = saveState === "saving" ? t.saving : saveState === "dirty" ? t.unsaved : saveState === "failed" ? t.saveFailed : t.saved;
+  const status = saveState === "saving" ? e.saving : saveState === "dirty" ? e.unsaved : saveState === "failed" ? e.saveFailed : e.saved;
   const warnings = layout?.warnings ?? [];
   const textSlide = slide.kind === "text" ? (slide as TextSlide) : null;
-  const ownPhoto = slide.photo === undefined ? "inherit" : slide.photo === null ? "none" : "own";
-  const label = (item: Slide, position: number) => t.slideLabel(position + 1, deck.slides.length, slideText(item).slice(0, 140));
+  const coverSlide = slide.kind === "cover" ? (slide as CoverSlide) : null;
+  const label = slideLabel(slide, deck, t, positions);
+  const next = deck.slides[index + 1];
+  const look = textSlide ? textStyle(deck, textSlide) : null;
+  const ownLook = Boolean(textSlide?.style && Object.keys(textSlide.style).length);
+  const hashtags = hashtagCount(deck.caption);
+
+  const copyCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(deck.caption);
+      setCaptionCopied("ok");
+    } catch {
+      setCaptionCopied("failed");
+    }
+  };
 
   return (
-    <div className="space-y-4" data-testid="carousel-editor">
+    <div className="space-y-4" data-testid="carousel-editor" onKeyDown={onKeyDown}>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-end">
-          <Button variant="ghost" size="sm" onClick={onBack} className="self-start"><ArrowLeft aria-hidden="true" />{t.back}</Button>
+          <Button variant="ghost" size="sm" onClick={onBack} className="self-start"><ArrowLeft aria-hidden="true" />{e.back}</Button>
           <div className="min-w-0 flex-1 space-y-1 sm:max-w-md">
-            <Label htmlFor={`${fieldId}-name`}>{t.name}</Label>
+            <Label htmlFor={`${fieldId}-name`}>{e.name}</Label>
             <Input id={`${fieldId}-name`} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} />
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span role="status" aria-live="polite" className={cn("text-xs", saveState === "failed" ? "text-destructive" : "text-foreground-muted")}>{status}</span>
-          {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => void flush()}>{t.retrySave}</Button>}
-          <Button variant="outline" size="sm" disabled={!measureFor || exporting} onClick={() => void downloadZip()}><FileArchive aria-hidden="true" />{exporting ? t.exporting : t.downloadAll}</Button>
-          {canShare && <Button variant="outline" size="sm" disabled={!measureFor || exporting} onClick={() => void share()}><Share2 aria-hidden="true" />{t.share}</Button>}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span role="status" aria-live="polite" className={cn("mr-1 text-xs", saveState === "failed" ? "text-destructive" : "text-foreground-muted")}>{status}</span>
+          {saveState === "failed" && <Button variant="outline" size="sm" onClick={() => void flush()}>{e.retrySave}</Button>}
+          <IconButton label={`${e.undo} (Cmd/Ctrl + Z)`} disabled={!canUndo} onClick={undo}><Undo2 aria-hidden="true" /></IconButton>
+          <IconButton label={`${e.redo} (Cmd/Ctrl + Shift + Z)`} disabled={!canRedo} onClick={redo}><Redo2 aria-hidden="true" /></IconButton>
+          <IconButton label={e.find} onClick={() => setFinding(true)}><Replace aria-hidden="true" /></IconButton>
+          <Button size="sm" disabled={!renderer.measureFor} onClick={() => openExport(selected.length ? "selected" : "all")}><Download aria-hidden="true" />{selected.length ? e.downloadSelected(selected.length) : e.downloadAll}</Button>
         </div>
       </div>
 
-      {store.preview && <p className="text-xs text-foreground-muted">{t.preview}</p>}
+      {store.preview && <p className="text-xs text-foreground-muted">{e.preview}</p>}
       {notice && <p role="alert" className="text-sm text-warning">{notice}</p>}
-      {exportError && <p role="alert" className="text-sm text-destructive">{t.exportFailed}</p>}
-      {renderer.status === "loading" && <p role="status" className="text-sm text-foreground-muted">{t.fonts}</p>}
-      {renderer.status === "failed" && <p role="alert" className="text-sm text-destructive">{t.fontsFailed}</p>}
+      {renderer.status === "loading" && <p role="status" className="text-sm text-foreground-muted">{e.fonts}</p>}
+      {(renderer.status === "failed" || fontError) && <p role="alert" className="text-sm text-destructive">{e.fontsFailed}</p>}
 
-      <div role="tablist" aria-label={t.slideList} aria-orientation="horizontal" className="flex gap-1.5 overflow-x-auto pb-1" onKeyDown={onTabKey}>
-        {deck.slides.map((item, position) => (
-          <Thumbnail key={item.id} slide={item} deck={deck} renderer={renderer} index={position} total={deck.slides.length} selected={item.id === slide.id} onSelect={() => setSelectedId(item.id)} label={label(item, position)} />
-        ))}
-      </div>
+      <SlideStrip
+        deck={deck}
+        renderer={renderer}
+        activeId={slide.id}
+        selected={selectedSet}
+        onActivate={setActiveId}
+        onSelect={toggleChecked}
+        onSelectAll={() => setChecked(new Set(deck.slides.map((item) => item.id)))}
+        onClear={() => setChecked(new Set())}
+        onMove={(id, to) => change((current) => moveSlideTo(current, id, to))}
+        t={t}
+      />
+
+      {selected.length > 0 && (
+        <div role="group" aria-label={e.bulk} className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface-inset/60 px-2 py-1.5" data-testid="carousel-bulk-bar">
+          <span className="mr-1 text-xs font-medium text-foreground">{e.bulk} ({selected.length})</span>
+          <Button variant="outline" size="sm" onClick={() => openExport("selected")}><Download aria-hidden="true" />{e.downloadSelected(selected.length)}</Button>
+          <Button variant="outline" size="sm" onClick={() => setTab("photos")}><ImageIcon aria-hidden="true" />{e.photoSelected(selected.length)}</Button>
+          <Button variant="outline" size="sm" onClick={() => change((current) => clearPhoto(current, selected))}><ImageOff aria-hidden="true" />{e.noPhotoSelected}</Button>
+          <Button variant="outline" size="sm" onClick={() => change((current) => copyFormat(current, slide.id, selected))}><Paintbrush aria-hidden="true" />{e.copyFormatSelected(selected.length)}</Button>
+          <Button variant="outline" size="sm" onClick={() => setHidden(selected, true)}><EyeOff aria-hidden="true" />{e.hideSelected}</Button>
+          <Button variant="outline" size="sm" onClick={() => setHidden(selected, false)}><Eye aria-hidden="true" />{e.showSelected}</Button>
+          <Button variant="ghost" size="sm" onClick={() => void removeChecked()}><Trash2 aria-hidden="true" />{e.removeSelected(selected.length)}</Button>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
-        <div id="carousel-slide-panel" role="tabpanel" aria-labelledby={`carousel-tab-${slide.id}`} className="space-y-2 lg:sticky lg:top-0 lg:self-start">
+        <div className="space-y-2 lg:sticky lg:top-0 lg:self-start">
           <div className="mx-auto w-full max-w-[28rem]">
-            <CarouselCanvas layout={layout} renderer={renderer} label={label(slide, index)} />
+            <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} />
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            <IconButton label={e.previous} disabled={index === 0} onClick={() => go(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
+            <span className="min-w-14 text-center text-xs tabular-nums text-foreground-muted">{index + 1} / {deck.slides.length}</span>
+            <IconButton label={e.next} disabled={index === deck.slides.length - 1} onClick={() => go(1)}><ChevronRight aria-hidden="true" /></IconButton>
           </div>
           <div className="flex flex-wrap justify-center gap-1">
-            <Button variant="ghost" size="icon-sm" aria-label={t.moveLeft} disabled={index === 0} onClick={() => setDeck((current) => moveSlide(current, slide.id, -1))}><ChevronLeft aria-hidden="true" /></Button>
-            <Button variant="ghost" size="icon-sm" aria-label={t.moveRight} disabled={index === deck.slides.length - 1} onClick={() => setDeck((current) => moveSlide(current, slide.id, 1))}><ChevronRight aria-hidden="true" /></Button>
-            <Button variant="ghost" size="sm" onClick={() => withNew(insertTextSlide(deck, slide.id))}><Plus aria-hidden="true" />{t.addSlide}</Button>
-            <Button variant="ghost" size="sm" onClick={() => withNew(duplicateSlide(deck, slide.id))}><Copy aria-hidden="true" />{t.duplicate}</Button>
-            <Button variant="ghost" size="sm" disabled={!measureFor} onClick={() => void downloadOne()}><Download aria-hidden="true" />{t.downloadSlide}</Button>
-            <Button variant="ghost" size="sm" disabled={deck.slides.length <= 1} onClick={() => { const next = deck.slides[index + 1] ?? deck.slides[index - 1]; setDeck((current) => removeSlide(current, slide.id)); if (next) setSelectedId(next.id); }}><Trash2 aria-hidden="true" />{t.remove}</Button>
+            <Button variant="ghost" size="sm" disabled={index === 0} onClick={() => change((current) => moveSlide(current, slide.id, -1))}><ChevronLeft aria-hidden="true" />{e.moveLeft}</Button>
+            <Button variant="ghost" size="sm" disabled={index === deck.slides.length - 1} onClick={() => change((current) => moveSlide(current, slide.id, 1))}>{e.moveRight}<ChevronRight aria-hidden="true" /></Button>
+            <Button variant="ghost" size="sm" onClick={() => withNew(insertTextSlide(deck, slide.id))}><Plus aria-hidden="true" />{e.addSlide}</Button>
+            <Button variant="ghost" size="sm" onClick={() => withNew(duplicateSlide(deck, slide.id))}><Copy aria-hidden="true" />{e.duplicate}</Button>
+            {textSlide && (
+              <Tooltip content={e.splitHelp}>
+                <Button variant="ghost" size="sm" onClick={() => { const caret = body.current?.caret(); if (caret !== null && caret !== undefined) withNew(splitSlideAt(deck, slide.id, caret)); }}><Scissors aria-hidden="true" />{e.splitHere}</Button>
+              </Tooltip>
+            )}
+            {textSlide && next?.kind === "text" && <Button variant="ghost" size="sm" onClick={() => change((current) => mergeWithNext(current, slide.id))}><Merge aria-hidden="true" />{e.mergeNext}</Button>}
+            <Button variant="ghost" size="sm" aria-pressed={Boolean(slide.hidden)} onClick={() => setHidden([slide.id], !slide.hidden)}>{slide.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}{slide.hidden ? e.show : e.hide}</Button>
+            <Button variant="ghost" size="sm" disabled={!renderer.measureFor} onClick={() => openExport("current")}><Download aria-hidden="true" />{e.downloadSlide}</Button>
+            <Button variant="ghost" size="sm" disabled={deck.slides.length <= 1} onClick={removeCurrent}><Trash2 aria-hidden="true" />{e.remove}</Button>
           </div>
-          {limitNotice && <p role="status" className="text-center text-xs text-foreground-muted">{t.full} ({MAX_SLIDES})</p>}
+          {slide.hidden && <p className="text-center text-xs text-foreground-muted">{e.hiddenNote}</p>}
+          {limitNotice && <p role="status" className="text-center text-xs text-foreground-muted">{e.full}</p>}
+          <div className="flex justify-center pt-1">
+            <SwitchField label={e.gridCrop} help={e.gridCropHelp} checked={gridCrop} onChange={setGridCrop} />
+          </div>
         </div>
 
-        <div className="space-y-4">
-          <Card>
-            <CardContent className="space-y-3 pt-4">
-              {warnings.length > 0 && (
-                <ul className="space-y-1 text-sm" aria-live="polite">
-                  {warnings.map((warning, position) => <li key={position} className={warning.kind === "overflow" ? "text-destructive" : "text-foreground-muted"}>{warningText(warning, t)}</li>)}
-                </ul>
-              )}
-              {textSlide && measureFor && warnings.some((warning) => warning.kind === "overflow" || warning.kind === "shrunk") && (
-                <Button variant="outline" size="sm" onClick={() => setDeck((current) => moveOverflow(current, slide.id, measureFor))}><Scissors aria-hidden="true" />{t.moveOverflow}</Button>
-              )}
-              {slide.kind === "cover" ? (
+        <Card>
+          <CardContent className="space-y-4 pt-3">
+            <div role="tablist" aria-label={e.deckSettings} className="flex flex-wrap gap-1 border-b border-border pb-2" onKeyDown={onTabKey}>
+              {TABS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  id={`${fieldId}-tab-${key}`}
+                  aria-selected={tab === key}
+                  aria-controls={`${fieldId}-panel`}
+                  tabIndex={tab === key ? 0 : -1}
+                  onClick={() => setTab(key)}
+                  className={cn("min-h-11 rounded-md px-3 text-[13px] font-medium focus-ring md:min-h-8", tab === key ? "bg-accent text-foreground" : "text-foreground-muted hover:bg-surface-hover hover:text-foreground")}
+                >
+                  {e.tabs[key]}
+                </button>
+              ))}
+            </div>
+
+            <div role="tabpanel" id={`${fieldId}-panel`} aria-labelledby={`${fieldId}-tab-${tab}`} className="space-y-4">
+              {tab === "text" && (
                 <>
-                  <div className="space-y-1">
-                    <Label htmlFor={`${fieldId}-title`}>{t.titleLabel}</Label>
-                    <Input id={`${fieldId}-title`} value={slide.title} maxLength={80} onChange={(event) => change({ title: event.target.value })} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor={`${fieldId}-subtitle`}>{t.subtitleLabel}</Label>
-                    <Input id={`${fieldId}-subtitle`} value={slide.subtitle} maxLength={80} onChange={(event) => change({ subtitle: event.target.value })} />
-                  </div>
+                  {warnings.length > 0 && (
+                    <ul className="space-y-1 text-sm" aria-live="polite">
+                      {warnings.map((warning, position) => <li key={position} className={warning.kind === "overflow" ? "text-destructive" : "text-foreground-muted"}>{warningText(warning, e)}</li>)}
+                    </ul>
+                  )}
+                  {textSlide && canMeasure && warnings.some((warning) => warning.kind === "overflow" || warning.kind === "shrunk") && (
+                    <Button variant="outline" size="sm" onClick={() => { const result = moveOverflow(deck, slide.id, canMeasure); change(() => result); }}><Scissors aria-hidden="true" />{e.moveOverflow}</Button>
+                  )}
+                  {coverSlide ? (
+                    <>
+                      <div className="space-y-1">
+                        <Label htmlFor={`${fieldId}-title`}>{e.titleLabel}</Label>
+                        <Input id={`${fieldId}-title`} value={coverSlide.title} maxLength={80} onChange={(event) => changeSlide({ title: event.target.value }, "title")} />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`${fieldId}-subtitle`}>{e.subtitleLabel}</Label>
+                        <Input id={`${fieldId}-subtitle`} value={coverSlide.subtitle} maxLength={80} onChange={(event) => changeSlide({ subtitle: event.target.value }, "subtitle")} />
+                      </div>
+                    </>
+                  ) : textSlide ? (
+                    <>
+                      <div className="space-y-1">
+                        <Label htmlFor={`${fieldId}-body`}>{e.bodyLabel}</Label>
+                        <FormattedField
+                          ref={body}
+                          id={`${fieldId}-body`}
+                          value={textSlide.body}
+                          maxLength={MAX_BODY_CHARS}
+                          multiline
+                          rows={12}
+                          describedBy={`${fieldId}-body-help`}
+                          onChange={(value, kind) => changeSlide({ body: value }, kind === "format" ? undefined : "body")}
+                          footer={<span className="px-1 text-[11px] tabular-nums text-foreground-muted">{textSlide.body.length} / {MAX_BODY_CHARS}</span>}
+                        />
+                        <p id={`${fieldId}-body-help`} className="text-xs text-foreground-muted">{e.bodyHelp} {t.format.marksHelp}</p>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`${fieldId}-quote`}>{e.quoteLabel}</Label>
+                        <Input id={`${fieldId}-quote`} value={textSlide.quote} maxLength={200} aria-describedby={`${fieldId}-quote-help`} onChange={(event) => changeSlide({ quote: event.target.value }, "quote")} />
+                        <p id={`${fieldId}-quote-help`} className="text-xs text-foreground-muted">{e.quoteHelp}</p>
+                      </div>
+                    </>
+                  ) : null}
                 </>
-              ) : textSlide ? (
-                <>
-                  <div className="space-y-1">
-                    <Label htmlFor={`${fieldId}-body`}>{t.bodyLabel}</Label>
-                    <Textarea id={`${fieldId}-body`} value={textSlide.body} maxLength={MAX_BODY_CHARS} rows={12} className="min-h-[14rem] resize-y" aria-describedby={`${fieldId}-body-help`} onChange={(event) => change({ body: event.target.value })} />
-                    <p id={`${fieldId}-body-help`} className="text-xs text-foreground-muted">{t.bodyHelp}</p>
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor={`${fieldId}-quote`}>{t.quoteLabel}</Label>
-                    <Input id={`${fieldId}-quote`} value={textSlide.quote} maxLength={200} aria-describedby={`${fieldId}-quote-help`} onChange={(event) => change({ quote: event.target.value })} />
-                    <p id={`${fieldId}-quote-help`} className="text-xs text-foreground-muted">{t.quoteHelp}</p>
+              )}
+
+              {tab === "look" && textSlide && look && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-foreground">{t.style.slideLook}</h3>
+                    {ownLook && <p className="text-xs text-foreground-muted">{t.style.own}</p>}
                   </div>
                   <div className="flex flex-wrap gap-x-6 gap-y-3">
-                    <fieldset className="space-y-1">
-                      <legend className="text-xs font-medium text-foreground-muted">{t.slideSize}</legend>
-                      <div className="flex items-center gap-1">
-                        <Button variant={textSlide.size === null ? "default" : "outline"} size="sm" aria-pressed={textSlide.size === null} onClick={() => change({ size: null })}>{t.sizeAuto}</Button>
-                        <Button variant="outline" size="icon-sm" aria-label={t.smaller} onClick={() => change({ size: Math.max(BODY_SIZE_MIN, (textSlide.size ?? deck.bodySize) - 1) })}><Minus aria-hidden="true" /></Button>
-                        <span className="min-w-12 text-center text-xs tabular-nums">{t.sizeFixed(textSlide.size ?? deck.bodySize)}</span>
-                        <Button variant="outline" size="icon-sm" aria-label={t.larger} onClick={() => change({ size: Math.min(BODY_SIZE_MAX, (textSlide.size ?? deck.bodySize) + 1) })}><Plus aria-hidden="true" /></Button>
-                      </div>
-                    </fieldset>
-                    <fieldset className="space-y-1">
-                      <legend className="text-xs font-medium text-foreground-muted">{t.band}</legend>
-                      <div className="flex gap-1">
-                        {BAND_POSITIONS.map((position) => (
-                          <Button key={position} variant={textSlide.band === position ? "default" : "outline"} size="sm" aria-pressed={textSlide.band === position} onClick={() => change({ band: position })}>{t.bands[position]}</Button>
-                        ))}
-                      </div>
-                    </fieldset>
+                    <SizeStepper legend={e.slideSize} value={textSlide.size ?? deck.bodySize} auto={textSlide.size === null} onAuto={() => changeSlide({ size: null })} onChange={(size) => changeSlide({ size }, "size")} t={t} />
+                    <Choice legend={e.band} options={BAND_POSITIONS} value={textSlide.band} labels={e.bands} onChange={(band) => changeSlide({ band })} />
                   </div>
-                </>
-              ) : null}
-              <fieldset className="space-y-2">
-                <legend className="text-xs font-medium text-foreground-muted">{t.slidePhoto}</legend>
-                <div className="flex flex-wrap gap-1">
-                  <Button variant={ownPhoto === "inherit" ? "default" : "outline"} size="sm" aria-pressed={ownPhoto === "inherit"} onClick={() => change({ photo: undefined })}>{t.photoInherit}</Button>
-                  <Button variant={ownPhoto === "own" ? "default" : "outline"} size="sm" aria-pressed={ownPhoto === "own"} onClick={() => { if (ownPhoto !== "own") change({ photo: deck.photo ?? null }); }}>{t.photoOwn}</Button>
-                  <Button variant={ownPhoto === "none" ? "default" : "outline"} size="sm" aria-pressed={ownPhoto === "none"} onClick={() => change({ photo: null })}>{t.photoNone}</Button>
+                  <TextStyleControls value={look} onChange={changeStyle} markFallback={markColorOf({ ...deck, style: { ...deck.style, markColor: null } }, { ...look, markColor: null })} t={t} />
+                  <div className="space-y-1 border-t border-border pt-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button variant="outline" size="sm" disabled={!selected.filter((id) => id !== slide.id).length} onClick={() => change((current) => copyFormat(current, slide.id, selected))}><Paintbrush aria-hidden="true" />{t.style.applySelected(selected.filter((id) => id !== slide.id).length)}</Button>
+                      <Button variant="outline" size="sm" disabled={!ownLook} onClick={() => change((current) => makeDefaultStyle(current, slide.id))}>{t.style.makeDefault}</Button>
+                      <Button variant="ghost" size="sm" disabled={!ownLook} onClick={() => changeSlide({ style: undefined } as Partial<TextSlide>)}>{t.style.reset}</Button>
+                    </div>
+                    {!selected.length && <p className="text-xs text-foreground-muted">{t.style.applySelectedHelp}</p>}
+                  </div>
                 </div>
-                {ownPhoto === "own" && (
-                  <PhotoControl photo={slide.photo ?? null} removable={false} store={store} renderer={renderer} carouselId={carousel.id} onChange={(photo) => { choosePhoto(photo); change({ photo: photo ?? null }); }} />
-                )}
-              </fieldset>
-            </CardContent>
-          </Card>
+              )}
 
-          <Card>
-            <CardContent className="space-y-4 pt-4">
-              <SectionLabel>{t.deckSettings}</SectionLabel>
-              <fieldset className="space-y-2">
-                <legend className="text-xs font-medium text-foreground-muted">{t.deckPhoto}</legend>
-                <PhotoControl photo={deck.photo} store={store} renderer={renderer} carouselId={carousel.id} onChange={(photo) => { choosePhoto(photo); setDeck((current) => ({ ...current, photo })); }} />
-              </fieldset>
-              <div className="flex flex-wrap gap-x-6 gap-y-3">
-                <fieldset className="space-y-1">
-                  <legend className="text-xs font-medium text-foreground-muted">{t.accent}</legend>
-                  <div className="flex gap-1">
-                    {ACCENTS.map((accent) => (
-                      <button
-                        key={accent}
-                        type="button"
-                        aria-pressed={deck.accent === accent}
-                        aria-label={t.accents[accent]}
-                        title={t.accents[accent]}
-                        onClick={() => setDeck((current) => ({ ...current, accent }))}
-                        className={cn("flex size-11 items-center justify-center rounded-md border-2 focus-ring md:size-8", deck.accent === accent ? "border-primary" : "border-border")}
-                      >
-                        <span aria-hidden="true" className="size-5 rounded-sm" style={{ background: `linear-gradient(135deg, ${ACCENT_LAYERS[accent][0]} 0 33%, ${ACCENT_LAYERS[accent][1]} 33% 66%, ${ACCENT_LAYERS[accent][2]} 66%)` }} />
-                      </button>
-                    ))}
+              {tab === "look" && coverSlide && (
+                <div className="space-y-4">
+                  <h3 className="text-sm font-semibold text-foreground">{t.style.coverLook}</h3>
+                  <CoverStyleControls slide={coverSlide} look={coverStyle(deck, coverSlide)} onSlide={(next, key) => changeSlide(next, key)} onStyle={changeCover} t={t} />
+                  <AccentPicker value={deck.accent} onChange={(accent) => change((current) => ({ ...current, accent }))} t={t} />
+                  <div className="flex flex-wrap gap-1.5 border-t border-border pt-3">
+                    <Button variant="ghost" size="sm" disabled={!coverSlide.style && !coverSlide.band && !coverSlide.titleSize} onClick={() => changeSlide({ style: undefined, band: undefined, titleSize: undefined } as Partial<CoverSlide>)}>{t.style.reset}</Button>
                   </div>
-                </fieldset>
-                <fieldset className="space-y-1">
-                  <legend className="text-xs font-medium text-foreground-muted">{t.bodySize}</legend>
-                  <div className="flex items-center gap-1">
-                    <Button variant="outline" size="icon-sm" aria-label={t.smaller} disabled={deck.bodySize <= BODY_SIZE_MIN} onClick={() => setDeck((current) => ({ ...current, bodySize: Math.max(BODY_SIZE_MIN, current.bodySize - 1) }))}><Minus aria-hidden="true" /></Button>
-                    <span className="min-w-12 text-center text-xs tabular-nums">{t.sizeFixed(deck.bodySize)}</span>
-                    <Button variant="outline" size="icon-sm" aria-label={t.larger} disabled={deck.bodySize >= BODY_SIZE_MAX} onClick={() => setDeck((current) => ({ ...current, bodySize: Math.min(BODY_SIZE_MAX, current.bodySize + 1) }))}><Plus aria-hidden="true" /></Button>
+                </div>
+              )}
+
+              {tab === "photos" && (
+                <PhotoLibrary deck={deck} slide={slide} selected={selected} onChange={change} onUploaded={recordUploads} store={store} renderer={renderer} carouselId={carousel.id} t={t} />
+              )}
+
+              {tab === "carousel" && (
+                <div className="space-y-5">
+                  <div className="space-y-2">
+                    <Choice legend={t.deck.format} options={FORMATS} value={deck.format} labels={t.formats} onChange={(format) => { change((current) => ({ ...current, format })); setFormatNotice(true); }} />
+                    {formatNotice && <p role="status" className="text-xs text-foreground-muted">{t.deck.formatChanged}</p>}
                   </div>
-                </fieldset>
-              </div>
-              <Button variant="outline" size="sm" disabled={!measureFor} onClick={() => void resplit()}><SquareSplitVertical aria-hidden="true" />{t.resplit}</Button>
-            </CardContent>
-          </Card>
-        </div>
+                  <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor={`${fieldId}-handle`}>{t.deck.handle}</Label>
+                      <Input id={`${fieldId}-handle`} value={deck.style.handle} maxLength={40} placeholder={t.deck.handlePlaceholder} aria-describedby={`${fieldId}-handle-help`} onChange={(event) => changeDeckStyle({ handle: event.target.value }, "handle")} />
+                      <p id={`${fieldId}-handle-help`} className="text-xs text-foreground-muted">{t.deck.handleHelp}</p>
+                    </div>
+                    <div className="space-y-3">
+                      <SwitchField label={t.deck.numbering} help={t.deck.numberingHelp} checked={deck.style.numbering} onChange={(numbering) => changeDeckStyle({ numbering }, "numbering")} />
+                      <SwitchField label={t.deck.swipe} checked={deck.style.swipe} onChange={(swipe) => changeDeckStyle({ swipe }, "swipe")} />
+                    </div>
+                    <AccentPicker value={deck.accent} onChange={(accent) => change((current) => ({ ...current, accent }))} t={t} />
+                    <SizeStepper legend={e.bodySize} value={deck.bodySize} onChange={(bodySize) => change((current) => ({ ...current, bodySize }), "deck:bodySize")} t={t} />
+                  </div>
+                  <div className="space-y-3 border-t border-border pt-4">
+                    <h3 className="text-sm font-semibold text-foreground">{t.style.deckLook}</h3>
+                    <TextStyleControls value={deck.style} onChange={changeDeckStyle} markFallback={ACCENT_LAYERS[deck.accent][0]} t={t} />
+                  </div>
+                  <div className="border-t border-border pt-4">
+                    <Button variant="outline" size="sm" disabled={!canMeasure} onClick={() => void resplit()}><SquareSplitVertical aria-hidden="true" />{e.resplit}</Button>
+                  </div>
+                </div>
+              )}
+
+              {tab === "caption" && (
+                <div className="space-y-2">
+                  <Label htmlFor={`${fieldId}-caption`}>{e.caption}</Label>
+                  <Textarea id={`${fieldId}-caption`} value={deck.caption} maxLength={CAPTION_MAX} rows={10} className="min-h-[12rem] resize-y" aria-describedby={`${fieldId}-caption-help ${fieldId}-caption-count`} onChange={(event) => { setCaptionCopied(null); change((current) => ({ ...current, caption: event.target.value }), "caption"); }} />
+                  <p id={`${fieldId}-caption-help`} className="text-xs text-foreground-muted">{e.captionHelp}</p>
+                  <p id={`${fieldId}-caption-count`} className="flex flex-wrap gap-x-3 text-xs tabular-nums text-foreground-muted">
+                    <span>{e.captionCount(deck.caption.length)}</span>
+                    <span className={deck.caption.length > THREADS_CAPTION_MAX ? "text-warning" : undefined}>{e.captionThreads(THREADS_CAPTION_MAX)}</span>
+                    <span>{e.captionInstagram(CAPTION_MAX)}</span>
+                    <span className={hashtags > 30 ? "text-destructive" : undefined}>{e.hashtags(hashtags)}</span>
+                  </p>
+                  {hashtags > 30 && <p role="alert" className="text-xs text-destructive">{e.hashtagsOver}</p>}
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" size="sm" disabled={!deck.caption} onClick={() => void copyCaption()}><ClipboardCopy aria-hidden="true" />{e.copyCaption}</Button>
+                    {captionCopied && <span role="status" className={cn("text-xs", captionCopied === "ok" ? "text-success" : "text-destructive")}>{captionCopied === "ok" ? e.copied : e.copyFailed}</span>}
+                  </div>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       </div>
+
+      {exportScope !== null && (
+        <ExportDialog
+          open
+          onOpenChange={(open) => { if (!open) setExportScope(null); }}
+          deck={deck}
+          name={title || carousel.title}
+          activeId={slide.id}
+          selected={selectedSet}
+          renderer={renderer}
+          initialScope={exportScope}
+          t={t}
+        />
+      )}
+      <FindDialog open={finding} onOpenChange={setFinding} deck={deck} selected={selectedSet} onReplace={(update) => change(update)} onJump={(id) => { setActiveId(id); setTab("text"); setFinding(false); }} t={t} />
     </div>
   );
 }
+

@@ -5,13 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SimpleSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import { createDeck } from "@/lib/text-carousels/deck";
-import { MAX_SOURCE_CHARS, type Carousel, type Photo } from "@/lib/text-carousels/model";
+import { FORMATS, MAX_SOURCE_CHARS, type Carousel, type Format, type Photo } from "@/lib/text-carousels/model";
 import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
 import type { CarouselStore } from "./use-carousel-store";
+import { Choice } from "./style-controls";
 import type { StudioRenderer } from "./use-studio-renderer";
 
 /** Pasting a story: the cover's title and subtitle, the text, and an optional name for the list. */
@@ -31,6 +33,9 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
   const [subtitle, setSubtitle] = useState("");
   const [text, setText] = useState("");
   const [photoQuery, setPhotoQuery] = useState("");
+  const [format, setFormat] = useState<Format>("4:5");
+  const [styleFrom, setStyleFrom] = useState("");
+  const source = store.carousels.find((carousel) => carousel.id === styleFrom) ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +44,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       setError(t.needText);
       return;
     }
-    if (!renderer.measureFor) return;
+    const measureFor = renderer.measureFor;
+    if (!measureFor) return;
     setBusy(true);
     setError(null);
     try {
@@ -53,13 +59,17 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
           photo = null;
         }
       }
-      const { deck, truncated } = createDeck({ text, title, subtitle, photo }, renderer.measureFor);
+      // A look taken from another carousel needs its faces loaded before the story is split at that look.
+      const look = source ? { format: source.deck.format, accent: source.deck.accent, size: source.deck.bodySize, style: source.deck.style } : { format };
+      if (source) await renderer.ensureFonts(source.deck);
+      const { deck, truncated } = createDeck({ text, title, subtitle, photo, ...look }, measureFor);
       const carousel = await store.create((name.trim() || title.trim() || strings.untitled).slice(0, 200), deck);
       setName("");
       setTitle("");
       setSubtitle("");
       setText("");
       setPhotoQuery("");
+      setStyleFrom("");
       onOpenChange(false);
       onCreated(carousel, [...(truncated ? [t.truncated] : []), ...(!photo && !store.preview ? [t.noPhoto] : [])]);
     } catch {
@@ -96,7 +106,31 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
           <div className="space-y-1">
             <Label htmlFor={`${id}-text`}>{t.text}</Label>
             <Textarea id={`${id}-text`} value={text} maxLength={MAX_SOURCE_CHARS} rows={12} placeholder={t.textPlaceholder} aria-describedby={`${id}-count`} className="min-h-[16rem] resize-y" onChange={(event) => setText(event.target.value)} />
-            <p id={`${id}-count`} className="text-right text-xs tabular-nums text-foreground-muted">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
+            <div className="flex flex-wrap justify-between gap-x-3 text-xs text-foreground-muted">
+              <p>{t.breakHelp}</p>
+              <p id={`${id}-count`} className="tabular-nums">{t.characters(text.length, MAX_SOURCE_CHARS)}</p>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {store.carousels.length > 0 && (
+              <div className="space-y-1">
+                <Label htmlFor={`${id}-style`}>{t.styleFrom}</Label>
+                <SimpleSelect
+                  id={`${id}-style`}
+                  value={styleFrom}
+                  onValueChange={setStyleFrom}
+                  aria-describedby={`${id}-style-help`}
+                  options={[{ value: "", label: t.styleFromNone }, ...store.carousels.map((carousel) => ({ value: carousel.id, label: carousel.title || strings.untitled }))]}
+                />
+                <p id={`${id}-style-help`} className="text-xs text-foreground-muted">{t.styleFromHelp}</p>
+              </div>
+            )}
+            {!source && (
+              <div className="space-y-1">
+                <Choice legend={t.format} options={FORMATS} value={format} labels={strings.formats} onChange={setFormat} />
+                <p className="text-xs text-foreground-muted">{t.formatHelp}</p>
+              </div>
+            )}
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${id}-photo`}>{t.photo}</Label>
