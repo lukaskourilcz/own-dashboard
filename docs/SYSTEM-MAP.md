@@ -23,6 +23,7 @@ own-only under row-level security. The product areas:
 | Backlog | `backlog_items`, the tasks every agent on the owner's laptop adds when told to put something in the backlog; project and status filters, inline status (8 November 2026) | `src/lib/backlog.ts`, `src/components/panels/backlog-panel.tsx`, migration `20261108200000` |
 | Growth plans | The two 21-day plans to 31 December 2026 (the owner's Threads profile and devShark) as daily tasks; the section shows each plan's questions, targets, decision table and days, Home shows today's tasks. The plans are data in code, only ticks are stored (10 December 2026) Before the start Home shows the first day. Muse reads a day's tasks, ticks and progress through `POST /api/marketing/automation` with `{"action":"growth"}` (Janice token, read-only) and reminds the owner every morning and evening (`docs/janice-growth-reminders.md`). | `src/lib/growth-plans.ts`, `src/lib/growth-plan-checks.ts`, `src/components/growth/`, `growth_plan_checks`, `src/lib/growth-agenda.ts`, `src/app/api/marketing/automation/route.ts` |
 | Public link library | `/odkazy`, a logged-out page the owner shares with friends, laid out like the private Links section: one card per category in up to four columns, each link with its logo and a green, yellow or red pricing dot, the description behind a toggle, and filters for words, category, pricing and order. `/dev-preview/odkazy` renders the same component over the fixture links for browser tests. A link is published by setting `ai_links.public_description`; the server reads title, URL, that text, pricing and category name with the service role and nothing else. Not indexed (10 December 2026) | `src/app/odkazy/page.tsx`, `src/lib/public-links.ts`, `src/lib/public-links-model.ts`, `src/components/links/public-link-library.tsx`, `src/components/links/link-marks.tsx`, `src/app/dev-preview/odkazy/page.tsx` |
+| Design studio | Text carousels for Instagram and Threads (13 December 2026): a pasted story split into slides over a photo, edited slide by slide and downloaded as PNG or JPG. Manual: no model call, nothing is posted, no link to the marketing pipeline | `src/lib/text-carousels/`, `src/components/text-carousels/`, `src/components/panels/design-studio-panel.tsx`, migration `20261213090000` |
 | Settings | Preferences, hidden tabs, integrations, language | `src/components/panels/settings-panel.tsx` |
 
 The temporary product name is centralized in `src/lib/brand.ts`. Retired areas (personal habits, books, couples,
@@ -67,6 +68,7 @@ Pulse) must not return. Model calls are allowed only in the marketing workflow (
 | **Anthropic** | Claude Sonnet 5.5 writes DNESKAi slides and captions; Claude Haiku 5.5 titles topics and gives FACT or HYPE verdicts | `src/lib/marketing/generation.ts`, `dneskai-generation.ts`, `dneskai-topic-model.ts` | Key set; generation live, Haiku calls **off** (`DNESKAI_TITLING_ENABLED`, `DNESKAI_FACT_OR_HYPE_ENABLED`) |
 | **Jev** (typesafe.ai, `jev-1.13.0`) | Classifies collected stories (category, relevance, on-topic) | `src/lib/marketing/dneskai-providers.ts` | Live, about $0.002 a night |
 | Apify | Instagram profile collection (news and, with scouting, education profiles); a $126 research plan; reel transcripts for FACT or HYPE (`apify~instagram-reel-scraper`, $0.05 each, $0.50 a day); the TikTok CZ sound chart (`clockworks~tiktok-trends-scraper`, $0.10 a day) | `dneskai-collection.ts`, `dneskai-apify-research*.ts`, `dneskai-fact-or-hype.ts`, `dneskai-audio-tiktok.ts` | Token set, all **off** (`MARKETING_DNESKAI_APIFY_ENABLED=false`; research, transcripts and TikTok behind their own switches) |
+| Pexels | Stock photos for DNESKAi (section 4) and the photo search of the Design studio section: only the search words are sent, and a picked photo loads in the browser from `images.pexels.com` | `src/app/api/design-studio/photos/route.ts`, `src/lib/text-carousels/pexels.ts` | Key set (`PEXELS_API_KEY`) |
 | LangSmith (EU) | Redacted traces of each generation and owner feedback | `src/lib/marketing/tracing.ts` | **Off**: no `LANGSMITH_*` in Production |
 | n8n | Formerly ran DNESKAi; those workflows are archived and the routes answer 410 | `workflows/marketing/retired/` | Retired for DNESKAi |
 
@@ -237,6 +239,10 @@ One editor for both brands. The editing surface is shared (`src/components/desig
 over the slide picture, drag to move, right edge for width, arrows, toolbar for size, alignment and the automatic
 place); each brand draws its own picture. Dashed lines mark the slide's vertical and horizontal middle; a dragged block whose middle
 comes within 24 px of one sticks to it and the line turns solid (`snapToCenter`).
+
+The **Design studio** section in the sidebar (13 December 2026) is a different tool: the owner's own text carousels,
+made and downloaded by hand (section 1 and `DOCS.md`). It shares only `public/design-studio/fonts/` and the generated
+font-metric table with this editor.
 
 devShark: `src/lib/design-studio/` holds the browser-safe layout: text is measured
 with the renderer's font-metric table, blocks (kicker, headline, text, code) take the house layout or sit at the box the
