@@ -115,7 +115,7 @@ function storyOf(text: string, title: string, subtitle: string): string {
  *
  * A first line equal to the title (and a line under it equal to the subtitle) is not put into the story again, so
  * pasting the same story twice does not repeat the cover lines on the first slide. With the title empty, a short
- * first line becomes the title as in a new carousel. A text with nothing in it leaves the carousel as it is.
+ * first line becomes the title as in a new carousel. A text that gives no slide text returns the same deck.
  */
 export function replaceStory(deck: Deck, input: StoryInput, measureFor: MeasureFor, options: { size?: number } = {}): ReplaceStoryResult {
   const asked = options.size ?? deck.bodySize;
@@ -156,6 +156,8 @@ export function replaceStory(deck: Deck, input: StoryInput, measureFor: MeasureF
       : emptyTextSlide(body);
     return split.continues[index] ? { ...slide, continues: true } : slide;
   });
+  // A text that gives no slide text (a lone slide break, spacer characters) would leave only the cover.
+  if (!fresh.length) return unchanged;
   const coverTitle = (title || made.detectedTitle || "").slice(0, 80);
   const coverSubtitle = (subtitle || made.detectedSubtitle || "").slice(0, 80);
   // Where each kept slide goes: after as many new text slides as it stood after; after the last one, at the end.
@@ -174,7 +176,6 @@ export function replaceStory(deck: Deck, input: StoryInput, measureFor: MeasureF
     ordered.push(...(placed.get(index) ?? []));
     if (index < fresh.length) ordered.push(fresh[index]);
   }
-  if (!ordered.length) return unchanged;
 
   return {
     deck: { ...deck, bodySize: split.size, source: input.text.slice(0, MAX_SOURCE_CHARS), slides: ordered },

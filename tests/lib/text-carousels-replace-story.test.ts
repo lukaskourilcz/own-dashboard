@@ -209,4 +209,15 @@ describe("loading the whole text again", () => {
     const deck = workedOn(EVEN_STORY);
     expect(replaceStory(deck, { text: " \n\n ", title: "", subtitle: "" }, measureFor).deck).toBe(deck);
   });
+
+  it("leaves the carousel as it is when the text holds no slide text, with a cover and without one", () => {
+    const deck = workedOn(EVEN_STORY);
+    const bare = { ...deck, slides: textSlides(deck) };
+    // A slide break, a scene break, a lone dash and spacer characters (braille blank, zero width space) only.
+    const spacer = String.fromCodePoint(0x2800);
+    for (const text of ["---", "* * *", "—", `${spacer}\n${spacer}`, String.fromCodePoint(0x200b)]) {
+      expect(replaceStory(deck, { text, title: "Noční vlak", subtitle: "" }, measureFor).deck).toBe(deck);
+      expect(replaceStory(bare, { text, title: "", subtitle: "" }, measureFor).deck).toBe(bare);
+    }
+  });
 });
