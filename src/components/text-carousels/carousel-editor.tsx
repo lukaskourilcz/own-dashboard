@@ -103,6 +103,13 @@ const TABS: Tab[] = ["text", "look", "photos", "carousel", "caption"];
 const SAVE_DELAY_MS = 800;
 type Strings = (typeof textCarousels)["en"];
 
+/** The two things a save writes. Decks are never changed in place, so the same deck object means the same deck. */
+type Snapshot = { title: string; deck: Deck };
+
+function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
+  return a.title === b.title && a.deck === b.deck;
+}
+
 const GUIDES_KEY = "ods.text-carousels.guides";
 
 /** The grid over the preview is on unless the owner turned it off; the choice is remembered in this browser. */
@@ -224,55 +231,72 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
   const body = useRef<FormattedFieldHandle>(null);
 
   // Autosave: the latest values, one save at a time, and another pass when edits arrived during a save.
-  const latest = useRef({ title, deck });
-  const saving = useRef(false);
+  const latest = useRef<Snapshot>({ title, deck });
+  /** What the last save that worked wrote; until then the carousel as it was opened. */
+  const stored = useRef<Snapshot>({ title: carousel.title, deck: carousel.deck });
+  const running = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedUploads = useRef(uploadPaths(carousel.deck));
   const sessionUploads = useRef(new Set<string>());
   const { save, discardUploads } = store;
 
-  const flush = useCallback(async () => {
+  const flushRef = useRef<() => Promise<boolean>>(async () => true);
+  const arm = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flushRef.current(), SAVE_DELAY_MS);
+  }, []);
+
+  /** Saves the latest values now; resolves to whether everything edited so far is saved. */
+  const flush = useCallback((): Promise<boolean> => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (saving.current) {
+    if (running.current) {
       again.current = true;
-      return;
+      return running.current;
     }
-    saving.current = true;
     setSaveState("saving");
-    try {
-      do {
-        again.current = false;
-        const { title: name, deck: current } = latest.current;
-        await save(carousel.id, name.trim().slice(0, 200), current);
-        // Uploads no longer on any slide or in the library are removed from storage once the deck without them is saved.
-        const used = uploadPaths(current);
-        const orphaned = [...new Set([...savedUploads.current, ...sessionUploads.current])].filter((path) => !used.has(path));
-        savedUploads.current = used;
-        for (const path of orphaned) sessionUploads.current.delete(path);
-        void discardUploads(orphaned);
-      } while (again.current);
-      setSaveState("saved");
-    } catch {
-      setSaveState("failed");
-    } finally {
-      saving.current = false;
-    }
-  }, [carousel.id, save, discardUploads]);
+    const run = (async () => {
+      try {
+        let saved: Snapshot;
+        do {
+          again.current = false;
+          saved = latest.current;
+          await save(carousel.id, saved.title.trim().slice(0, 200), saved.deck);
+          stored.current = saved;
+          // Uploads no longer on any slide or in the library are removed from storage once the deck without them is saved.
+          const used = uploadPaths(saved.deck);
+          const orphaned = [...new Set([...savedUploads.current, ...sessionUploads.current])].filter((path) => !used.has(path));
+          savedUploads.current = used;
+          for (const path of orphaned) sessionUploads.current.delete(path);
+          void discardUploads(orphaned);
+        } while (again.current && !sameSnapshot(latest.current, saved));
+        // An edit made while the save was on its way is not saved yet: the status says so and the timer saves it.
+        const done = sameSnapshot(latest.current, saved);
+        setSaveState(done ? "saved" : "dirty");
+        if (!done && !timer.current) arm();
+        return done;
+      } catch {
+        setSaveState("failed");
+        return false;
+      } finally {
+        running.current = null;
+      }
+    })();
+    running.current = run;
+    return run;
+  }, [carousel.id, save, discardUploads, arm]);
 
   useEffect(() => {
     // Unchanged values (the first render, or an effect run again by Strict Mode) are not an edit.
     if (title === latest.current.title && deck === latest.current.deck) return;
     latest.current = { title, deck };
     setSaveState((state) => (state === "saving" ? state : "dirty"));
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
-  }, [title, deck, flush]);
+    arm();
+  }, [title, deck, arm]);
 
-  // Unsaved edits are saved when the editor closes, and the page warns before it is left with them.
+  // Unsaved edits are saved when the editor closes or the page is hidden, and the page warns before it is left with them.
   const pending = saveState === "dirty" || saveState === "saving" || saveState === "failed";
-  const flushRef = useRef(flush);
   const pendingRef = useRef(pending);
   useEffect(() => {
     flushRef.current = flush;
@@ -285,6 +309,14 @@ export function CarouselEditor({ carousel, store, renderer, onBack, notice }: {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending]);
+  useEffect(() => {
+    // A hidden page may never come back (a tab closed on a phone), so edits are saved as it hides.
+    const onHide = () => {
+      if (document.visibilityState === "hidden" && !sameSnapshot(latest.current, stored.current)) void flushRef.current();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
 
   const { ensure, ensureFonts } = renderer;
   useEffect(() => {
