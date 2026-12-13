@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -63,6 +63,7 @@ import {
   updateSlide,
 } from "@/lib/text-carousels/deck";
 import { appendClosing, slideImages } from "@/lib/text-carousels/closing";
+import { instantAt } from "@/lib/text-carousels/instant-layout";
 import { ACCENT_LAYERS, markColorOf } from "@/lib/text-carousels/layout";
 import { applyLook, bandInScope, resetOwnLooks, styleInScope, type LookScope } from "@/lib/text-carousels/looks";
 import {
@@ -102,6 +103,7 @@ import { scrollShift, slideAfterHistoryStep, unusedUploads } from "./editor-help
 import { ExportDialog, hashtagCount, type ExportScope } from "./export-dialog";
 import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
+import { InstantFields, instantNoteId } from "./instant-fields";
 import { LookPresets, LookScopeSwitch } from "./look-presets";
 import { OutlineEditor } from "./outline-editor";
 import { PhotoLibrary } from "./photo-library";
@@ -766,6 +768,16 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     title.focus();
     if (caret !== undefined) title.setSelectionRange(caret, caret);
   }, [fieldId]);
+  /**
+   * The instant photo of the open cover under a click on the preview, found with the canvas element's own box in
+   * slide pixels; null off every frame and on other slides.
+   */
+  const instantUnder = (event: ReactMouseEvent<HTMLElement>): string | null => {
+    if (!coverSlide || !layout) return null;
+    const box = event.currentTarget.querySelector("canvas")?.getBoundingClientRect();
+    if (!box?.width || !box.height) return null;
+    return instantAt(layout.ops, ((event.clientX - box.left) / box.width) * SLIDE_WIDTH, ((event.clientY - box.top) / box.height) * layout.height);
+  };
   useEffect(() => {
     if (!focusRequest) return;
     const apply = () => {
@@ -1005,14 +1017,21 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
           <div className="max-lg:sticky max-lg:top-[var(--stuck-header)] max-lg:z-10 max-lg:-mt-2 max-lg:mb-0 max-lg:bg-background max-lg:py-2 max-md:-mx-4 max-md:px-4 md:max-lg:-mx-6 md:max-lg:px-6">
             {/* As wide as the column, but never taller than the window on a wide one, so the whole slide stays in
                 view; on a narrow one at most 38 % of the window's height, so the fields keep the rest. A click on
-                the picture puts the caret into its text; the keyboard reaches the field with Tab. */}
+                the picture puts the caret into its text, or into the note of the instant photo clicked; the
+                keyboard reaches the fields with Tab. */}
             <div
               className="mx-auto w-full max-w-[var(--canvas-narrow)] lg:max-w-[var(--canvas-wide)]"
               style={{
                 "--canvas-narrow": `calc(38dvh * ${SLIDE_WIDTH} / ${slideHeight(deck)})`,
                 "--canvas-wide": `max(16rem, calc((100dvh - 15rem) * ${SLIDE_WIDTH} / ${slideHeight(deck)}))`,
               } as CSSProperties}
-              onClick={() => { if (tab === "text") focusText(); }}
+              onClick={(event) => {
+                if (tab !== "text") return;
+                const frame = instantUnder(event);
+                const note = frame ? document.getElementById(instantNoteId(fieldId, frame)) : null;
+                if (note) note.focus();
+                else focusText();
+              }}
             >
               <CarouselCanvas layout={layout} renderer={renderer} label={label} format={deck.format} gridCrop={gridCrop} guides={guides} slotLabels={{ book: t.closing.slotBook, audiobook: t.closing.slotAudiobook }} />
             </div>
@@ -1107,6 +1126,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
                         <Input id={`${fieldId}-subtitle`} value={coverSlide.subtitle} maxLength={80} className={PHONE_TEXT} onChange={(event) => changeSlide({ subtitle: event.target.value }, "subtitle")} />
                       </div>
                       <CoverBandOpacity slide={coverSlide} look={coverStyle(deck, coverSlide)} carousel={deck.style.bandOpacity} onStyle={changeCover} t={t} />
+                      <InstantFields deck={deck} slide={coverSlide} onChange={change} onUploaded={recordUploads} store={store} renderer={renderer} carouselId={carousel.id} fieldId={fieldId} t={t} />
                     </>
                   ) : textSlide ? (
                     <>
