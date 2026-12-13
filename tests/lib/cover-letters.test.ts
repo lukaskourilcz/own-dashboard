@@ -11,11 +11,13 @@ import {
   matchesSearch,
   otherCompanyMentions,
   paragraphGroups,
+  parseTags,
   pluralWord,
   splitParagraphs,
   storedLetters,
   templatize,
   unfilledPlaceholders,
+  validateLetterForm,
   wordOverlap,
   type CoverLetter,
   type LetterSource,
@@ -192,5 +194,19 @@ describe("stored letters and offer letters", () => {
 
   it("collects every known company once", () => {
     expect(knownCompanies([{ company: "A" }], [{ company: "B" }, { company: null }], [{ company: "A" }, { company: " C " }])).toEqual(["A", "B", "C"]);
+  });
+});
+
+describe("the add and edit form", () => {
+  it("parses comma separated tags once each", () => {
+    expect(parseTags(" frontend, React ,, react, fullstack ")).toEqual(["frontend", "React", "fullstack"]);
+  });
+
+  it("asks for a title and a text, refuses a future date, long text and too many tags", () => {
+    const form = { title: " ", company: "", role: "", body: " \n ", sentOn: "2026-12-14", tags: Array.from({ length: 21 }, (_, index) => `t${index}`).join(",") };
+    expect(validateLetterForm(form, "2026-12-13")).toEqual({ title: "missing", body: "missing", sentOn: "future", tags: "many" });
+    expect(validateLetterForm({ ...form, title: "x".repeat(201), body: "y".repeat(20001), sentOn: "2026-12-13", tags: "" }, "2026-12-13"))
+      .toEqual({ title: "long", body: "long" });
+    expect(validateLetterForm({ title: "Example Studio · Frontend", company: "Example Studio", role: "Frontend", body: "Text", sentOn: "", tags: "a" }, "2026-12-13")).toEqual({});
   });
 });

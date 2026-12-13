@@ -392,3 +392,44 @@ export function pluralWord(count: number, lang: LetterLanguage, forms: { one: st
   if (rule === "few" && forms.few) return forms.few;
   return forms.other;
 }
+
+/* The add and edit form ----------------------------------------------------------------------------------------- */
+
+/** Comma separated tags: trimmed, empty ones dropped, each once. */
+export function parseTags(value: string): string[] {
+  const seen = new Set<string>();
+  return value.split(",").map((tag) => tag.trim()).filter((tag) => {
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export type LetterFormErrors = {
+  title?: "missing" | "long";
+  company?: "long";
+  role?: "long";
+  body?: "missing" | "long";
+  sentOn?: "future";
+  tags?: "many";
+};
+
+/** The form's checks, the same as the database's, so a refused save is rare. `today` is the Prague day. */
+export function validateLetterForm(
+  form: { title: string; company: string; role: string; body: string; sentOn: string; tags: string },
+  today: string,
+): LetterFormErrors {
+  const errors: LetterFormErrors = {};
+  const title = form.title.trim();
+  if (!title) errors.title = "missing";
+  else if (title.length > COVER_LETTER_TITLE_MAX) errors.title = "long";
+  if (form.company.length > COVER_LETTER_FIELD_MAX) errors.company = "long";
+  if (form.role.length > COVER_LETTER_FIELD_MAX) errors.role = "long";
+  const body = form.body.trim();
+  if (!body) errors.body = "missing";
+  else if (body.length > COVER_LETTER_BODY_MAX) errors.body = "long";
+  if (form.sentOn && (!/^\d{4}-\d{2}-\d{2}$/.test(form.sentOn) || form.sentOn > today)) errors.sentOn = "future";
+  if (parseTags(form.tags).length > COVER_LETTER_TAGS_MAX) errors.tags = "many";
+  return errors;
+}
