@@ -70,6 +70,39 @@ for (const lang of ["en", "cs"] as const) {
     await editor.getByRole("button", { name: cs ? "Zpět (Cmd/Ctrl + Z)" : "Undo (Cmd/Ctrl + Z)" }).click();
     await expect(body).toHaveValue("Vlak stál v lese a sníh padal na střechy vagonů.");
 
+    // The shortcuts sheet and the slide at full size open and close.
+    await editor.getByRole("button", { name: cs ? "Klávesové zkratky" : "Keyboard shortcuts" }).click();
+    const sheet = page.getByTestId("carousel-shortcuts-dialog");
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await editor.getByRole("button", { name: cs ? "Zvětšit" : "Full size", exact: true }).click();
+    const proof = page.getByTestId("carousel-proof-dialog");
+    await expect(proof).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(proof).toBeHidden();
+
+    // All slides as a grid: still one item per slide, and back to the strip.
+    await editor.getByRole("button", { name: cs ? "Všechny slidy v mřížce" : "All slides as a grid" }).click();
+    await expect(slides).toHaveCount(3);
+    await editor.getByRole("button", { name: cs ? "Slidy v pásu" : "Slides in a strip" }).click();
+    await expect(body).toBeVisible();
+
+    // The outline holds every slide's text in one column.
+    await editor.getByRole("button", { name: cs ? "Osnova" : "Outline", exact: true }).click();
+    await expect(editor.getByTestId("carousel-outline").locator("textarea")).toHaveCount(2);
+    await editor.getByRole("button", { name: cs ? "Jeden slide" : "One slide", exact: true }).click();
+    await expect(body).toBeVisible();
+
+    // A ready-made look takes one click, and Undo brings the old look back.
+    await editor.getByRole("tab", { name: cs ? "Vzhled" : "Look" }).click();
+    const looks = editor.getByTestId("carousel-looks");
+    await looks.locator('[data-look="paper"]').click();
+    await expect(looks.locator('[data-look="paper"]')).toHaveAttribute("aria-pressed", "true");
+    await editor.getByRole("button", { name: cs ? "Zpět (Cmd/Ctrl + Z)" : "Undo (Cmd/Ctrl + Z)" }).click();
+    await expect(looks.locator('[data-look="paper"]')).toHaveAttribute("aria-pressed", "false");
+    await editor.getByRole("tab", { name: "Text", exact: true }).click();
+
     // Tick slides 2 and 3, add a photo and put it on the ticked slides only.
     await slides.nth(1).getByRole("checkbox").click();
     await slides.nth(2).getByRole("checkbox").click();
@@ -101,8 +134,17 @@ for (const lang of ["en", "cs"] as const) {
     // An open dialog switches pointer events off for the page, which hides touch targets from the scan.
     await expect(exporter).toBeHidden();
 
-    const scan = await new AxeBuilder({ page: page as unknown as AxePage }).include('[data-testid="design-studio-panel"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
-    expect(scan.violations.map((violation) => violation.id)).toEqual([]);
+    // The failing elements are named, so a failure says which control to fix. The bar of the ticked slides floats
+    // over the page, where its buttons would count as covering whatever lies under them, so it is scanned on its own
+    // and the page is scanned once the ticks are cleared.
+    const scan = async (include: string) => {
+      const result = await new AxeBuilder({ page: page as unknown as AxePage }).include(include).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+      return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(" | ")}`);
+    };
+    expect(await scan('[data-testid="carousel-bulk-bar"]')).toEqual([]);
+    await bulk.getByRole("button", { name: cs ? "Zrušit výběr" : "Clear selection" }).click();
+    await expect(bulk).toHaveCount(0);
+    expect(await scan('[data-testid="design-studio-panel"]')).toEqual([]);
 
     await editor.getByRole("button", { name: cs ? "Všechny karusely" : "All carousels" }).click();
     await panel.getByRole("button", { name: cs ? "Nový karusel" : "New carousel" }).first().click();
@@ -110,6 +152,8 @@ for (const lang of ["en", "cs"] as const) {
     await expect(dialog).toBeVisible();
     await dialog.getByLabel(cs ? "Titulek na úvodním slidu" : "Cover title").fill("Jezero");
     await dialog.getByLabel(cs ? "Příběh" : "Story").fill(STORY);
+    // The split shows before the carousel exists: two text slides at the default size.
+    await expect(dialog.getByTestId("new-carousel-split-status")).toContainText(/^2 .*36 px/);
     await dialog.getByRole("button", { name: cs ? "Rozdělit do slidů" : "Split into slides" }).click();
     await expect(dialog).toBeHidden();
     const created = panel.getByTestId("carousel-editor");
