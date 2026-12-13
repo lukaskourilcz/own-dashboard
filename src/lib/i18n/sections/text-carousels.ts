@@ -413,6 +413,7 @@ const en = {
     fields: { title: "title", subtitle: "subtitle", body: "text", quote: "pull quote" },
     replaceAll: "Replace all",
     replaced: (count: number) => (count === 1 ? "Replaced 1 match." : `Replaced ${count} matches.`),
+    skipped: (count: number) => (count === 1 ? "1 match was left as it was. The text would be too long." : `${count} matches were left as they were. The text would be too long.`),
     close: "Close",
   },
 
@@ -899,6 +900,7 @@ const cs: typeof en = {
     fields: { title: "titulek", subtitle: "podtitulek", body: "text", quote: "velký citát" },
     replaceAll: "Nahradit vše",
     replaced: (count: number) => (count === 1 ? "Nahrazen 1 výskyt." : `Nahrazeno výskytů: ${count}.`),
+    skipped: (count: number) => (count === 1 ? "1 výskyt zůstal beze změny. Text by byl moc dlouhý." : `Beze změny zůstalo výskytů: ${count}. Text by byl moc dlouhý.`),
     close: "Zavřít",
   },
 

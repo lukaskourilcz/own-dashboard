@@ -20,6 +20,7 @@ import {
   removeFromLibrary,
   removeSlides,
   replaceInDeck,
+  replaceInDeckCounted,
   resplitDeck,
   shiftSentence,
   splitSlideAt,
@@ -209,6 +210,36 @@ describe("slides", () => {
     expect(texts(swapped)[0].body).toBe("První odstavec o rychlíku.");
     expect(cover(replaceInDeck({ ...deck, slides: [{ ...cover(deck), title: "VLAK" }, ...deck.slides.slice(1)] }, "vlak", "rychlík")).title).toBe("RYCHLÍK");
     expect(cover(replaceInDeck(deck, "Vlak", "rychlík", true)).title).toBe("rychlík");
+  });
+
+  it("leaves a field as it was when the replacement would make it longer than the field holds", () => {
+    const deck = story();
+    const [first, second] = texts(deck);
+    // 1,769 characters with 30 matches: with the longer word the body would hold 2,039.
+    const source = Array.from({ length: 30 }, (_, index) => `Vlak ${index + 10} projel údolím a zastavil u malé stanice pod lesem.`).join(" ");
+    const title = "Jak jsme jeli vlakem přes hory a doly až k moři a potom zase zpátky domů";
+    const quote = `${"Vlak jede dál a dál. ".repeat(9)}Vlak jede.`;
+    expect([source.length, title.length, quote.length]).toEqual([1769, 72, 199]);
+    const long = updateSlide(updateSlide(updateSlide(deck, first.id, { body: source }), deck.slides[0].id, { title }), second.id, { quote });
+    const replaced = replaceInDeck(long, "vlak", "noční rychlík");
+    // Before, the three fields came back cut at 2,000, 80 and 200 characters, their ends gone.
+    expect(texts(replaced)[0].body).toBe(source);
+    expect((replaced.slides[0] as Extract<Deck["slides"][number], { kind: "cover" }>).title).toBe(title);
+    expect(texts(replaced)[1].quote).toBe(quote);
+    // Fields with room are still replaced, also on a slide where another field was left alone.
+    expect(texts(replaced)[0].quote).toBe("");
+    const mixed = replaceInDeckCounted(updateSlide(long, second.id, { body: "Druhý odstavec o vlaku." }), "vlak", "noční rychlík");
+    expect(bodies(mixed.deck)[1]).toBe("Druhý odstavec o noční rychlíku.");
+    expect(texts(mixed.deck)[1].quote).toBe(quote);
+    // The counts say what was done: one match replaced, 30 in the body, 10 in the quote and 1 in the title left.
+    expect({ replaced: mixed.replaced, skipped: mixed.skipped }).toEqual({ replaced: 1, skipped: 41 });
+    expect(replaceInDeckCounted(deck, "odstavec", "kus")).toMatchObject({ replaced: 4, skipped: 0 });
+    expect(replaceInDeckCounted(deck, "", "kus")).toEqual({ deck, replaced: 0, skipped: 0 });
+    expect(DeckSchema.safeParse(replaced).success).toBe(true);
+    // A replacement that fits to the last character is made.
+    const exact = updateSlide(deck, first.id, { body: `${"a".repeat(MAX_BODY_CHARS - 5)} vlak` });
+    expect(texts(replaceInDeck(exact, "vlak", "trať"))[0].body.endsWith(" trať")).toBe(true);
+    expect(texts(replaceInDeck(exact, "vlak", "vlaky"))[0].body.endsWith(" vlak")).toBe(true);
   });
 });
 

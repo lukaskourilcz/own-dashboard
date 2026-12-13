@@ -661,11 +661,25 @@ export function findInDeck(deck: Deck, query: string, matchCase = false): Match[
   return matches;
 }
 
-/** Replaces a text everywhere in the carousel's slides (or only in the listed slides). */
+/** A cover's title and subtitle and a text slide's pull quote hold this many characters; a body holds `MAX_BODY_CHARS`. */
+const MAX_TITLE_CHARS = 80;
+const MAX_QUOTE_CHARS = 200;
+
+/** Replaces a text everywhere in the carousel's slides (or only in the listed slides); see `replaceInDeckCounted`. */
 export function replaceInDeck(deck: Deck, query: string, replacement: string, matchCase = false, ids?: ReadonlyArray<string>): Deck {
+  return replaceInDeckCounted(deck, query, replacement, matchCase, ids).deck;
+}
+
+/**
+ * Replaces a text everywhere in the carousel's slides (or only in the listed slides) and counts the matches.
+ * A field the replacement would make longer than it may be is left as it was, so no text is cut off at its end:
+ * `skipped` counts the matches in such fields and `replaced` the ones that were replaced.
+ */
+export function replaceInDeckCounted(deck: Deck, query: string, replacement: string, matchCase = false, ids?: ReadonlyArray<string>): { deck: Deck; replaced: number; skipped: number } {
   const pattern = finder(query, matchCase);
-  if (!pattern) return deck;
+  if (!pattern) return { deck, replaced: 0, skipped: 0 };
   const set = ids ? new Set(ids) : null;
+  const counts = { replaced: 0, skipped: 0 };
   // Without "match case" the replacement follows the found word's case: "vlak" for "Vlak" becomes "Rychlík", for
   // "VLAK" it becomes "RYCHLÍK".
   const cased = (found: string) => {
@@ -676,13 +690,20 @@ export function replaceInDeck(deck: Deck, query: string, replacement: string, ma
     if (first !== first.toLocaleLowerCase("cs")) return replacement.charAt(0).toLocaleUpperCase("cs") + replacement.slice(1);
     return replacement;
   };
-  const swap = (value: string, max: number) => value.replace(pattern, (found) => cased(found)).slice(0, max);
-  return {
-    ...deck,
-    slides: deck.slides.map((slide) => {
-      if (set && !set.has(slide.id)) return slide;
-      if (slide.kind === "cover") return { ...slide, title: swap(slide.title, 80), subtitle: swap(slide.subtitle, 80) } satisfies CoverSlide;
-      return { ...slide, body: swap(slide.body, 2_000), quote: swap(slide.quote, 200) } satisfies TextSlide;
-    }),
+  const swap = (value: string, max: number) => {
+    let matches = 0;
+    const next = value.replace(pattern, (found) => {
+      matches += 1;
+      return cased(found);
+    });
+    const fits = next.length <= max;
+    counts[fits ? "replaced" : "skipped"] += matches;
+    return fits ? next : value;
   };
+  const slides = deck.slides.map((slide) => {
+    if (set && !set.has(slide.id)) return slide;
+    if (slide.kind === "cover") return { ...slide, title: swap(slide.title, MAX_TITLE_CHARS), subtitle: swap(slide.subtitle, MAX_TITLE_CHARS) } satisfies CoverSlide;
+    return { ...slide, body: swap(slide.body, MAX_BODY_CHARS), quote: swap(slide.quote, MAX_QUOTE_CHARS) } satisfies TextSlide;
+  });
+  return { deck: { ...deck, slides }, ...counts };
 }
