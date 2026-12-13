@@ -246,19 +246,36 @@ const GENERIC_COMPANY_WORDS = new Set([
   "praha", "prague", "europe", "holding", "media", "works", "apps", "platform",
 ]);
 
-/** The word that identifies a company in a letter: its longest specific word of four or more letters. */
-export function distinctiveWord(company: string): string | null {
-  const words = foldName(company).split(" ").filter((word) => word.length >= 4 && /[a-z]/.test(word));
-  if (words.length === 0) return null;
-  const specific = words.filter((word) => !GENERIC_COMPANY_WORDS.has(word));
-  const pool = specific.length > 0 ? specific : words;
-  return pool.reduce((longest, word) => (word.length > longest.length ? word : longest));
-}
+/**
+ * Ordinary words a letter uses that are also the specific part of some company names. Measured on the 199 public
+ * company names in `src/lib/jobs` (Alma Career, Air Bank, Home Credit, Make, O2 Czech Republic, Prusa Research and
+ * others), plus Software Mind.
+ */
+const COMMON_LETTER_WORDS = new Set([
+  "career", "bank", "banka", "home", "credit", "make", "mind", "center", "republic", "republika", "czechia", "partners",
+  "research", "interactive", "entertainment", "scientific", "algorithmic", "soft", "link", "linear", "student",
+  "heroes", "brands", "holdings", "recruiter", "operator", "integrator", "phrase", "ruby", "technologie",
+]);
 
 /**
- * Other companies a composed letter still names: the distinctive word of every known company, as the start of a
- * word (so "Northwindu" counts for Northwind Labs), except the target company. One entry per company, with the
- * first paragraph (1-based) that names it.
+ * The word that identifies a company in a letter: its longest specific word of four or more letters. Null when the
+ * name has only generic or ordinary words (Gen Digital), so such a company is never flagged.
+ */
+export function distinctiveWord(company: string): string | null {
+  const specific = foldName(company)
+    .split(" ")
+    .filter((word) => word.length >= 4 && /[a-z]/.test(word) && !GENERIC_COMPANY_WORDS.has(word) && !COMMON_LETTER_WORDS.has(word));
+  if (specific.length === 0) return null;
+  return specific.reduce((longest, word) => (word.length > longest.length ? word : longest));
+}
+
+/** Czech case endings after a company name, folded: Northwindu, Northwindem, Northwindě, Northwindovi. */
+const CZECH_NAME_ENDINGS = "(?:a|u|e|i|y|em|ou|ovi|ech|um|ami)?";
+
+/**
+ * Other companies a composed letter still names: the distinctive word of every known company as a whole word, also
+ * with a Czech case ending (so "Northwindu" counts for Northwind Labs), except the target company. One entry per
+ * company, with the first paragraph (1-based) that names it.
  */
 export function otherCompanyMentions(paragraphs: readonly string[], companies: readonly string[], target: string): { name: string; paragraph: number }[] {
   const targetFolded = foldName(target);
@@ -272,7 +289,7 @@ export function otherCompanyMentions(paragraphs: readonly string[], companies: r
     const word = distinctiveWord(name);
     if (!name || !word || seen.has(key) || (targetFolded && (key === targetFolded || targetWords.has(word)))) continue;
     seen.add(key);
-    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${word}`, "u");
+    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${word}${CZECH_NAME_ENDINGS}(?![\\p{L}\\p{N}])`, "u");
     const index = folded.findIndex((paragraph) => pattern.test(paragraph));
     if (index >= 0) hits.push({ name, paragraph: index + 1 });
   }

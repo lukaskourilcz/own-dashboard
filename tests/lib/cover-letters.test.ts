@@ -115,9 +115,23 @@ describe("otherCompanyMentions", () => {
   it("does not flag a generic word alone", () => {
     expect(distinctiveWord("Harbor Analytics")).toBe("harbor");
     expect(distinctiveWord("Pine Systems")).toBe("pine");
-    expect(distinctiveWord("Labs Studio")).toBe("studio");
+    expect(distinctiveWord("Labs Studio")).toBeNull();
     expect(distinctiveWord("AB s.r.o.")).toBeNull();
     expect(otherCompanyMentions(["Our analytics work"], ["Harbor Analytics"], "")).toEqual([]);
+  });
+
+  it("does not flag ordinary words that some company names are made of", () => {
+    expect(distinctiveWord("Gen Digital")).toBeNull();
+    expect(distinctiveWord("Software Mind")).toBeNull();
+    expect(distinctiveWord("Alma Career")).toBe("alma");
+    const paragraphs = ["I enjoy building digital products.", "That mindset helps me.", "My career started in an agency."];
+    expect(otherCompanyMentions(paragraphs, ["Gen Digital", "Software Mind", "Alma Career"], "Example Studio")).toEqual([]);
+  });
+
+  it("matches the whole word with a Czech case ending, not the start of a longer word", () => {
+    const hits = (text: string) => otherCompanyMentions([text], ["Northwind Labs", "Pine Systems"], "Example Studio").length;
+    expect(["Northwind", "v Northwindu", "s Northwindem", "o Northwindě", "Northwindovi", "Pine"].map(hits)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(hits("Pineapple and pinecones, a northwindish breeze.")).toBe(0);
   });
 });
 
