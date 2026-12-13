@@ -1,10 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createDeck, duplicateSlide, insertTextSlide, moveOverflow, moveSlide, removeSlide, resplitDeck, updateSlide } from "@/lib/text-carousels/deck";
+import { createDeck, duplicateSlide, insertTextSlide, mergeWithNext, moveOverflow, moveSlide, moveSlideTo, removeSlide, removeSlides, resplitDeck, splitSlideAt, updateSlide } from "@/lib/text-carousels/deck";
 import { bodyHeight, CONTENT_MAX, layoutSlide, setBody, SPLIT_HEIGHT, TEXT_BAND, TEXT_WIDTH, type DrawOp } from "@/lib/text-carousels/layout";
 import { figtreeMeasureFor } from "@/lib/text-carousels/metrics";
-import { DeckSchema, MAX_SLIDES, parseDeck, PhotoSchema, SLIDE_HEIGHT, SLIDE_WIDTH, slidePhoto, slideText, uploadPaths, type Deck, type TextSlide } from "@/lib/text-carousels/model";
+import { DeckSchema, FORMATS, MAX_BODY_CHARS, MAX_SLIDES, parseDeck, PhotoSchema, SLIDE_HEIGHT, SLIDE_WIDTH, slidePhoto, slideText, uploadPaths, type Deck, type Format, type TextSlide } from "@/lib/text-carousels/model";
 import { normalizeStoryText } from "@/lib/text-carousels/normalize";
-import { paginateStory, splitOverflow } from "@/lib/text-carousels/paginate";
+import { paginateStory, sentences, splitOverflow } from "@/lib/text-carousels/paginate";
 import { pexelsPhoto } from "@/lib/text-carousels/pexels";
 
 const measureFor = figtreeMeasureFor;
@@ -230,5 +232,255 @@ describe("layout", () => {
     const slide = textSlides(deck)[0];
     const empty = updateSlide(deck, slide.id, { body: "  ", quote: "" });
     expect(layoutSlide(empty.slides[1], empty, measureFor).warnings).toEqual([{ kind: "empty" }]);
+  });
+});
+
+describe("a paragraph that runs over several slides", () => {
+  const read = (name: string) => fs.readFileSync(path.join(__dirname, "../fixtures/text-carousels", name), "utf8").trim();
+  const STORY = read("hike-story.txt");
+  const BAKERY = read("bakery-paragraph.txt");
+  /** Seven paragraphs of the story and the bakery paragraph: eight in all. */
+  const BOTH = `${STORY}\n\n${BAKERY}`;
+  /** The first 13 sentences of the bakery paragraph: one paragraph of 1,458 characters, short enough for one body. */
+  const SHORT = BAKERY.split(/(?<=\.) /).slice(0, 13).join(" ");
+  /** Sentences that have nothing in common with the two stories. */
+  const STRANGERS = normalizeStoryText(read("trip-numbers.txt")).flatMap(sentences);
+  const make = (text: string, format: Format = "4:5") => createDeck({ text, title: "Zkouška", subtitle: "", format }, measureFor).deck;
+  const bodies = (deck: Deck) => textSlides(deck).map((slide) => slide.body);
+  const flags = (deck: Deck) => textSlides(deck).map((slide) => slide.continues === true);
+  /** Paragraphs of the deck's text, a slide that continues a paragraph read as one with the slide before it. */
+  const paragraphCount = (deck: Deck) => textSlides(deck).reduce((sum, slide) => sum + slide.body.split("\n").length - (slide.continues ? 1 : 0), 0);
+  const mergeAll = (deck: Deck) => {
+    let merged = deck;
+    for (let left = textSlides(deck).length; left > 1; left -= 1) merged = mergeWithNext(merged, textSlides(merged)[0].id);
+    return merged;
+  };
+
+  it("marks the slides that start inside a paragraph, and only those", () => {
+    const paragraphs = normalizeStoryText(BOTH);
+    for (const format of FORMATS) {
+      const deck = make(BOTH, format);
+      for (const slide of textSlides(deck)) {
+        const startsParagraph = paragraphs.some((paragraph) => paragraph.startsWith(slide.body.split("\n")[0]));
+        expect(slide.continues).toBe(startsParagraph ? undefined : true);
+      }
+      expect(flags(deck).filter(Boolean).length).toBeGreaterThan(2);
+      expect(paragraphCount(deck)).toBe(8);
+      expect(DeckSchema.safeParse(deck).success).toBe(true);
+      expect(parseDeck(JSON.parse(JSON.stringify(deck)))).toEqual(deck);
+    }
+  });
+
+  it("still reads a deck saved without the flag, and joins its slides as paragraphs", () => {
+    const deck = make(SHORT);
+    const old: Deck = { ...deck, slides: deck.slides.map((slide) => (slide.kind === "text" ? { id: slide.id, kind: slide.kind, body: slide.body, quote: slide.quote, size: slide.size, band: slide.band } : slide)) };
+    expect(parseDeck(JSON.parse(JSON.stringify(old)))).toEqual(old);
+    expect(bodies(mergeAll(old))).toEqual([bodies(old).join("\n")]);
+  });
+
+  it("gives a one-paragraph story back when its slides are merged, and the same slides when it is split again", () => {
+    // Before, the merged body had a paragraph break at every old slide end: 2, 2 and 3 paragraphs in the three formats.
+    for (const format of FORMATS) {
+      const deck = make(SHORT, format);
+      expect(textSlides(deck).length).toBeGreaterThan(1);
+      const merged = mergeAll(deck);
+      expect(bodies(merged)).toEqual([SHORT]);
+      const again = resplitDeck(merged, measureFor).deck;
+      expect(bodies(again)).toEqual(bodies(deck));
+      expect(flags(again)).toEqual(flags(deck));
+      expect(paragraphCount(again)).toBe(1);
+      expect(bodies(resplitDeck(deck, measureFor).deck)).toEqual(bodies(deck));
+    }
+  });
+
+  it("keeps a story's paragraphs when the size changes and the text is split again", () => {
+    // Before, every slide end became a paragraph end for good: 8 paragraphs were 16 to 18 after 28 px and back.
+    for (const format of FORMATS) {
+      const deck = make(BOTH, format);
+      const small = resplitDeck({ ...deck, bodySize: 28 }, measureFor).deck;
+      expect(textSlides(small).length).toBeLessThan(textSlides(deck).length);
+      expect(paragraphCount(small)).toBe(8);
+      const back = resplitDeck({ ...small, bodySize: 36 }, measureFor).deck;
+      expect(bodies(back)).toEqual(bodies(deck));
+      expect(paragraphCount(back)).toBe(8);
+    }
+  });
+
+  it("makes cut formatting one run again", () => {
+    const deck = make(`**${SHORT}**`);
+    expect(textSlides(deck).length).toBeGreaterThan(1);
+    expect(bodies(deck).every((body) => body.startsWith("**") && body.endsWith("**"))).toBe(true);
+    expect(bodies(mergeAll(deck))).toEqual([`**${SHORT}**`]);
+    expect(bodies(resplitDeck(deck, measureFor).deck)).toEqual(bodies(deck));
+  });
+
+  it("gives the paragraph back after a split at any space, whatever formatting is open there", () => {
+    const body = "Ráno bylo **velmi chladné** *a jasné*, tak jsme __vyrazili **hned po snídani** a šli__ ~~pomalu~~ ==k řece==, kde *stál* **starý** *mlýn* a za ním **dlouhá *lipová* alej**.";
+    const deck = make(body);
+    const [slide] = textSlides(deck);
+    expect(slide.body).toBe(body);
+    let splits = 0;
+    for (let offset = 0; offset < body.length; offset += 1) {
+      if (body[offset] !== " ") continue;
+      const split = splitSlideAt(deck, slide.id, offset);
+      expect(flags(split.deck)).toEqual([false, true]);
+      expect(bodies(mergeWithNext(split.deck, slide.id))).toEqual([body]);
+      splits += 1;
+    }
+    expect(splits).toBe(26);
+    // Bold that ends at the cut and italics that start after it are two runs, and stay two.
+    const between = splitSlideAt(deck, slide.id, body.indexOf(" *a jasné*"));
+    expect(bodies(between.deck)).toEqual(["Ráno bylo **velmi chladné**", body.slice(body.indexOf("*a jasné*"))]);
+    // Bold cut in the middle is closed on one slide and opened on the next.
+    const inside = splitSlideAt(deck, slide.id, body.indexOf(" chladné"));
+    expect(bodies(inside.deck)[0]).toBe("Ráno bylo **velmi**");
+    expect(bodies(inside.deck)[1].startsWith("**chladné** *a jasné*")).toBe(true);
+  });
+
+  it("marks a slide split inside a paragraph and not one split between paragraphs", () => {
+    const deck = make("První odstavec má dvě věty. Tady je ta druhá.\n\nDruhý odstavec má jednu.");
+    const [slide] = textSlides(deck);
+    const inside = splitSlideAt(deck, slide.id, slide.body.indexOf(" Tady"));
+    expect(flags(inside.deck)).toEqual([false, true]);
+    expect(bodies(mergeWithNext(inside.deck, slide.id))).toEqual([slide.body]);
+    const between = splitSlideAt(deck, slide.id, slide.body.indexOf("\n"));
+    expect(flags(between.deck)).toEqual([false, false]);
+    expect(bodies(mergeWithNext(between.deck, slide.id))).toEqual([slide.body]);
+    // The slide that followed still continues the text that is now on the new slide.
+    const three = make(BAKERY);
+    const head = textSlides(three)[0];
+    const parted = splitSlideAt(three, head.id, head.body.indexOf(" ", 200));
+    expect(flags(parted.deck)).toEqual([false, true, ...flags(three).slice(1)]);
+    expect(bodies(parted.deck).join(" ")).toBe(BAKERY);
+  });
+
+  it("keeps the flag through edits of the paragraph and drops it when the paragraph is replaced", () => {
+    const counts = { pairs: 0, sameParagraph: 0, kept: 0, otherParagraph: 0, dropped: 0 };
+    for (const format of FORMATS) {
+      const deck = make(BOTH, format);
+      const slides = textSlides(deck);
+      slides.forEach((slide, index) => {
+        if (!slide.continues) return;
+        counts.pairs += 1;
+        const flagAfter = (id: string, body: string) => textSlides(updateSlide(deck, id, { body })).find((item) => item.id === slide.id)?.continues === true;
+        const tally = (id: string, same: string[], other: string[]) => {
+          for (const body of same) {
+            counts.sameParagraph += 1;
+            if (flagAfter(id, body)) counts.kept += 1;
+          }
+          for (const body of other) {
+            counts.otherParagraph += 1;
+            if (!flagAfter(id, body)) counts.dropped += 1;
+          }
+        };
+        const fixed = (line: string) => `${line.slice(0, line.length >> 1)}x${line.slice((line.length >> 1) + 1)}`;
+
+        // The slide's own first paragraph.
+        const [first, ...below] = slide.body.split("\n");
+        const rest = below.map((line) => `\n${line}`).join("");
+        const words = first.split(" ");
+        tally(
+          slide.id,
+          [
+            `Potom ${first}${rest}`,
+            `${first} A ještě něco.${rest}`,
+            `${words.slice(1).join(" ")}${rest}`,
+            `${words.slice(0, -1).join(" ")}${rest}`,
+            `${fixed(first)}${rest}`,
+            `\n${slide.body}\n`,
+            `${first}${rest.replace("\n", " ")}`,
+            // The paragraph divided in two at every word.
+            ...words.slice(1).map((_, at) => `${words.slice(0, at + 1).join(" ")}\n${words.slice(at + 1).join(" ")}${rest}`),
+          ],
+          ["", "  \n ", below.length ? below.join("\n") : "Nový text.", ...STRANGERS.map((sentence) => `${sentence}\n${slide.body}`), ...STRANGERS.map((sentence) => `${sentence}${rest}`)],
+        );
+
+        // The last paragraph of the slide before it.
+        const before = slides[index - 1];
+        const above = before.body.split("\n");
+        const last = above.pop() ?? "";
+        const lead = above.map((line) => `${line}\n`).join("");
+        const lastWords = last.split(" ");
+        tally(
+          before.id,
+          [
+            `${lead}${last} a ještě`,
+            `${lead}Potom ${last}`,
+            `${lead}${lastWords.slice(1).join(" ")}`,
+            `${lead}${lastWords.slice(0, -1).join(" ")}`,
+            `${lead}${fixed(last)}`,
+            `${before.body}\n`,
+            // The paragraph divided in two at every word.
+            ...lastWords.slice(1).map((_, at) => `${lead}${lastWords.slice(0, at + 1).join(" ")}\n${lastWords.slice(at + 1).join(" ")}`),
+          ],
+          ["", above.length ? above.join("\n") : "Nový text.", ...STRANGERS.map((sentence) => `${before.body}\n${sentence}`), ...STRANGERS.map((sentence) => `${lead}${sentence}`)],
+        );
+      });
+    }
+    // 18 cut paragraphs in the three decks. Every edit of the paragraph kept the flag and every new paragraph dropped it.
+    expect(counts).toEqual({ pairs: 18, sameParagraph: 3015, kept: 3015, otherParagraph: 1458, dropped: 1458 });
+  });
+
+  it("drops the flag when the slide before is no longer the one that holds the start of the paragraph", () => {
+    const deck = make(BAKERY);
+    const [a, b, , d] = textSlides(deck);
+    expect(flags(deck)).toEqual([false, true, true, true]);
+    expect(flags(moveSlide(deck, b.id, 1))).toEqual([false, false, false, false]);
+    expect(flags(moveSlideTo(deck, d.id, 1))).toEqual([false, false, true, true]);
+    expect(flags(removeSlide(deck, b.id))).toEqual([false, false, true]);
+    expect(flags(removeSlides(deck, new Set([a.id])))).toEqual([false, true, true]);
+    expect(flags(insertTextSlide(deck, a.id).deck)).toEqual([false, false, false, true, true]);
+    expect(flags(duplicateSlide(deck, b.id).deck)).toEqual([false, true, false, false, true]);
+    // An edit that leaves the text alone, and one that sets the flag by hand.
+    expect(flags(updateSlide(deck, b.id, { quote: "Citát" }))).toEqual(flags(deck));
+    expect(flags(updateSlide(deck, b.id, { body: "Nový text.", continues: true }))).toEqual([false, true, false, true]);
+    expect(flags(updateSlide(deck, b.id, { body: "Nový text." }))).toEqual([false, false, false, true]);
+  });
+
+  it("moves overflow in front of a slide that continues it as one paragraph", () => {
+    // Before, the moved text and the next slide's text were two paragraphs: a break in the middle of a sentence.
+    const deck = make(BAKERY);
+    const [first] = textSlides(deck);
+    const crowded = mergeWithNext(deck, first.id);
+    expect(textSlides(crowded)).toHaveLength(3);
+    const moved = moveOverflow({ ...crowded, bodySize: 44 }, first.id, measureFor);
+    expect(textSlides(moved)).toHaveLength(3);
+    expect(textSlides(moved)[0].body.length).toBeLessThan(textSlides(crowded)[0].body.length);
+    expect(bodies(moved).join(" ")).toBe(BAKERY);
+    expect(flags(moved)).toEqual([false, true, true]);
+  });
+
+  it("marks a new slide made of overflow by where the cut fell", () => {
+    const one = (text: string) => {
+      const deck = make("Krátký text.");
+      const [slide] = textSlides(deck);
+      return moveOverflow({ ...updateSlide(deck, slide.id, { body: text }), bodySize: 44 }, slide.id, measureFor);
+    };
+    const inside = one(SHORT);
+    expect(textSlides(inside)).toHaveLength(2);
+    expect(flags(inside)).toEqual([false, true]);
+    expect(bodies(inside).join(" ")).toBe(SHORT);
+    const sentencesOfShort = SHORT.split(/(?<=\.) /);
+    // Six sentences fill the slide at 44 px, so the cut falls at the paragraph end.
+    const paragraphs = [sentencesOfShort.slice(0, 6).join(" "), sentencesOfShort.slice(6).join(" ")];
+    const between = one(paragraphs.join("\n"));
+    expect(bodies(between)).toEqual(paragraphs);
+    expect(flags(between)).toEqual([false, false]);
+  });
+
+  it("never makes a body longer than a slide may hold", () => {
+    const long = (count: number) => BAKERY.split(/(?<=\.) /).slice(0, count).join(" ");
+    const deck = make("Krátký text.");
+    const [slide] = textSlides(deck);
+    const two = insertTextSlide(updateSlide(deck, slide.id, { body: long(13) }), slide.id, long(13));
+    expect(long(13).length * 2).toBeGreaterThan(MAX_BODY_CHARS);
+    expect(mergeWithNext(two.deck, slide.id)).toBe(two.deck);
+    // Overflow that the next slide cannot take goes to a slide of its own.
+    const moved = moveOverflow({ ...two.deck, bodySize: 44 }, slide.id, measureFor);
+    expect(textSlides(moved)).toHaveLength(3);
+    expect(bodies(moved)[2]).toBe(long(13));
+    expect(`${bodies(moved)[0]} ${bodies(moved)[1]}`).toBe(long(13));
+    expect(bodies(moved).every((body) => body.length <= MAX_BODY_CHARS)).toBe(true);
+    expect(DeckSchema.safeParse(moved).success).toBe(true);
   });
 });
