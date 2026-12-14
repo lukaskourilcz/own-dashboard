@@ -123,6 +123,23 @@ describe("templatize", () => {
     expect(templatize("Northwind Labs builds tools.\nNorthwind Labs makes", { company: "Northwind Labs", role: "" }, "en")).toBe("{company} builds tools.\n{company} makes");
   });
 
+  it("keeps a common-word company after a closing quote or bracket, a lettered item, a dash, a dot bullet or a quote after a colon", () => {
+    const make = (text: string) => templatize(text, { company: "Make", role: "" }, "en");
+    const verbs = [
+      "My lead said \"ship it.\" Make sure you test.",
+      "(I did.) Make sure you test.",
+      "a) Make it simple.\nb. Make it fast.",
+      "\u2014 Make it simple.\n● Make it simple.\n▪ Make it simple.",
+      "I said: \"Make it simple.\"",
+      "Make 3 changes.",
+    ];
+    for (const text of verbs) expect(make(text), text).toBe(text);
+    expect(templatize("Řekl jsem „hotovo.“ Seznam úkolů je prázdný.", { company: "Seznam", role: "" }, "cs"))
+      .toBe("Řekl jsem „hotovo.“ Seznam úkolů je prázdný.");
+    // Written as a name there, it is still the company.
+    expect(make("She said \"Make is next.\" (Make, the platform.)\n● Make's API")).toBe("She said \"{company} is next.\" ({company}, the platform.)\n● {company}'s API");
+  });
+
   it("then fills from the target", () => {
     const added = fillPlaceholders(templatize("Dear Atlas Retail team", { company: "Atlas Retail", role: "" }, "en"), { company: "Example Studio", role: "" });
     expect(added).toBe("Dear Example Studio team");

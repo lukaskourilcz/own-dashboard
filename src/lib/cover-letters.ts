@@ -222,10 +222,17 @@ function wholeWordRanges(text: string, needle: string): [number, number][] {
 /** A company name used as a name: capitalised, or written exactly as the company writes it ("iQuest"). */
 const isNameUse = (found: string, name: string) => /^\p{Lu}/u.test(found) || found.replace(/\s+/g, " ") === name.replace(/\s+/g, " ");
 
-/** Text before a position where any word is capitalised: the start of the text, a sentence, a line or a bullet. */
-const STARTS_SENTENCE = /(?:^|[.!?…]\s+|\n)[ \t]*(?:(?:[-*•\u2013]|\d+[.)])[ \t]+)?["'“„‘‚«(]*$/u;
-/** Text after a word that reads as a name: a possessive, anything but a lower-case word, or "is", "has", "je", "má". */
-const CONTINUES_AS_NAME = /^(?:['’]s(?![\p{L}\p{N}])|\s*(?:$|[^\s\p{Ll}])|\s+(?:is|was|has|je|má|byl|byla|bylo)(?![\p{L}\p{N}]))/u;
+/**
+ * Text before a position where any word is capitalised: the start of the text or a line, a sentence (also after a
+ * closing quote or bracket, as in `"ship it." Make` or `(I did.) Make`), a quote opened after a colon or semicolon, a
+ * bullet or dash, or a numbered or lettered item ("1.", "a)").
+ */
+const STARTS_SENTENCE = /(?:^|[.!?…]["'“”‘’»)\]]*\s+|[:;]\s+["'“„‚«]|\n)[ \t]*(?:(?:[-*•●▪◦‣\u2013\u2014]|\d+[.)]|[a-z][.)])[ \t]+)?["'“„‘‚«(]*$/u;
+/**
+ * Text after a word that reads as a name: a possessive, anything but a lower-case word or a number ("Make 3 changes"
+ * is a verb), or "is", "has", "je", "má".
+ */
+const CONTINUES_AS_NAME = /^(?:['’]s(?![\p{L}\p{N}])|\s*(?:$|[^\s\p{Ll}\p{N}])|\s+(?:is|was|has|je|má|byl|byla|bylo)(?![\p{L}\p{N}]))/u;
 
 /**
  * Whether a hit of the company in a letter is the company. A capitalised ordinary word at the start of a sentence, a
