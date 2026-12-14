@@ -82,13 +82,15 @@ export function careerPositionKey(url: string | null | undefined): string {
 }
 
 /** Company and title folded for comparison: case, diacritics, legal suffixes
- * ("s.r.o.", "a.s.", "(agency)") and punctuation do not count. */
+ * ("s.r.o.", "a.s.", "k.s.", "s.p.", "S.A.", "(agency)"), a trailing web
+ * domain ("Seznam.cz", "Kiwi.com") and punctuation do not count. */
 export function foldName(value: string | null | undefined): string {
   return (value ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/\((?:agency|agentura)\)|\b(?:s\.?\s?r\.?\s?o|a\.?\s?s|inc|ltd|gmbh)\b\.?/g, " ")
+    .replace(/\((?:agency|agentura)\)|\b(?:s\.?\s?r\.?\s?o|a\.?\s?s|k\.\s?s|s\.\s?[pa]|inc|ltd|gmbh)\b\.?/g, " ")
+    .replace(/([a-z0-9])\.(?:cz|com|ai|gg|io|eu|sk|net|org)(?=[^a-z0-9]*$)/, "$1")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }

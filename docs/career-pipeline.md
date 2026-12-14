@@ -1,16 +1,16 @@
 # Career applications
 
-Updated 13 December 2026. Dev jobs records the applications the owner sends and follows them until an answer. The company directory, the atomic sent transition, the Update dialog and the response metrics are described here. Dev jobs itself is in [Dev jobs](career-workspace.md), letters and CVs in [Cover letters and CV](career-letters-and-cv.md). Both languages are supported.
+Updated 14 December 2026. Dev jobs records the applications the owner sends and follows them until an answer. The company directory, the atomic sent transition, the Update dialog and the response metrics are described here. Dev jobs itself is in [Dev jobs](career-workspace.md), letters and CVs in [Cover letters and CV](career-letters-and-cv.md). Both languages are supported.
 
 ## Mark as applied
 
 The owner applies through the employer's own site, then presses **Mark as applied / Označit jako odeslanou** on the offer. This records an action he has already taken; nothing contacts an employer. The dialog asks for:
 
-- **Sent on**: today by default, never in the future. Today is the Prague day, but `record_job_application` checks the UTC day, so from midnight to 1 a.m. (2 a.m. in summer) the latest day is yesterday (`latestApplicationDay` in `src/lib/jobs/offers.ts`).
-- **Letter you sent**: his letters from Cover letters come first, the ones linked to this offer before the ones for the same company, newest first, at most 20 (`fetchLettersForOffer` in `src/lib/cover-letters.ts`). The same company ignores case, accents and legal suffixes such as s.r.o., so the dialog reads the ids and company names of up to 500 letters, matches them in the browser and then reads only the matching letters. Then come the Google Drive link, the letter stored with the offer when there is one, and No letter. A letter linked to this offer is chosen by default, else the Drive link. A letter for the same company may be for another role, so the owner picks it himself. Typing a Drive link chooses it.
-- **Note (optional)**.
+- **Sent on**: today by default, never in the future. Today is the Prague day (`pragueToday` in `src/lib/jobs/offers.ts`), the same day `record_job_application` checks since `20261213235224_job_applications_prague_day.sql`, so an application sent just after midnight is dated that day.
+- **Letter you sent**: his letters from Cover letters come first, the ones linked to this offer before the ones for the same company, newest first, at most 20 (`fetchLettersForOffer` in `src/lib/cover-letters.ts`). The same company ignores case, accents, legal forms (s.r.o., a.s., k.s., s.p., S.A.) and a trailing web domain ("Seznam.cz" is Seznam, "Kiwi.com" is Kiwi; `foldName` in `src/lib/jobs/research.ts`), so the dialog reads the ids and company names of up to 500 letters, matches them in the browser and then reads only the matching letters. Then come the Google Drive link, the letter stored with the offer when there is one, and No letter. A letter linked to this offer is chosen by default, else the Drive link. A letter for the same company may be for another role, so the owner picks it himself. Typing a Drive link chooses it.
+- **Note (optional)**: it starts from the offer's score and notes, because the save removes the saved offer. Notes that already start with "NN% match." stay as they are; otherwise a score kept only in `match_score` goes in front of them as "NN% match." (`applicationNoteFromOffer` in `src/lib/jobs/offers.ts`).
 
-Saving calls `record_job_application`, which records the application, adds its first history row and removes the saved offer in one transaction. A library letter goes with the application as its text (`cover_letter`), with `{company}`, `{firma}`, `{role}` and `{pozice}` filled from the offer; a Drive letter as its link (`cover_letter_url`); with neither key the function keeps the letter stored with the offer. After the function succeeds, a chosen library letter gets its `sent_on` date in a second write, only when it has none, so an earlier send date stays. When only that second write fails, the application stands and the owner is told the letter could not be marked as sent. Removing the saved offer clears the `saved_position_id` of its letters, because the foreign key is `on delete set null`.
+Saving calls `record_job_application`, which records the application, adds its first history row and removes the saved offer in one transaction. A library letter goes with the application as its text (`cover_letter`), with `{company}`, `{firma}`, `{role}` and `{pozice}` filled from the offer. When the offer has no company and the chosen letter still holds `{company}` or `{firma}`, the dialog names the placeholders left and shows a **Company** field; Save waits until the company is typed or another letter is picked, and the typed company goes with the application too. A Drive letter goes as its link (`cover_letter_url`); with neither key the function keeps the letter stored with the offer. After the function succeeds, a chosen library letter gets its `sent_on` date in a second write, only when it has none, so an earlier send date stays. When only that second write fails, the application stands and the owner is told the letter could not be marked as sent. Removing the saved offer clears the `saved_position_id` of its letters, because the foreign key is `on delete set null`.
 
 Focus then moves to the offer that took the place of the recorded one.
 
@@ -19,7 +19,7 @@ Focus then moves to the offer that took the place of the recorded one.
 Every sent application has **Update / Upravit**, which opens one dialog:
 
 - the stage: applied, interviewing, offer, rejected or withdrawn;
-- the first substantive response and its date; an automated receipt does not count;
+- the first substantive response and its date, at the latest today in Prague; an automated receipt does not count;
 - the follow-up date;
 - the contact at the company, name and e-mail;
 - notes and the next step;
@@ -29,7 +29,7 @@ Every sent application has **Update / Upravit**, which opens one dialog:
 
 Saving calls `update_job_application_progress` with the stage, response and follow-up together and adds history only when a value changed. The contact is a separate own-only update and is reported separately when it fails.
 
-There is no stage board any more. A stage filter above Sent applications narrows the list, with the count of each stage.
+There is no stage board any more. A stage filter above Sent applications narrows the list, with the count of each stage. When a save moves an application out of the chosen stage, or Delete removes it, focus moves to the Sent applications heading; otherwise it returns to the Update button.
 
 ## Follow-ups outside Career
 
@@ -69,6 +69,7 @@ A direct link is sufficient for this workflow and creates no extra background AP
 - `job_applications` adds the letter URL, idempotent request ID, first-response date and response kind. Existing status and follow-up columns remain authoritative. A later migration adds the contact pair; the progress RPC does not take it, so the contact is a separate own-only update guarded by the same RLS policies and reported separately when it fails.
 - `record_job_application` records the application, adds its initial event and consumes the saved position in one transaction. An owner/request unique key and transaction lock make retries return the original record. A manually saved position retains a null listing foreign key instead of incorrectly using its saved-row UUID.
 - `update_job_application_progress` updates the stage, response and follow-up together, adding history only when values change. Response dates cannot precede sending or lie in the future through the RPC.
+- Both functions take today as the Prague day, `(now() at time zone 'Europe/Prague')::date`, since `20261213235224_job_applications_prague_day.sql`; before it they used the UTC day and refused today from midnight to 1 a.m. (2 a.m. in summer). That migration must be applied before the app that offers the Prague day.
 
 The functions use `SECURITY INVOKER`, an empty search path and explicit owner checks, following [Supabase's function guidance](https://supabase.com/docs/guides/database/functions). Directory access has explicit authenticated grants and [own-only RLS policies](https://supabase.com/docs/guides/database/postgres/row-level-security). [PostgreSQL transaction and row locks](https://www.postgresql.org/docs/current/explicit-locking.html) keep the sent transition atomic. Anonymous callers cannot read the directory or execute these functions.
 

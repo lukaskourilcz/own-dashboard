@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  applicationNoteFromOffer,
   companyLogoSources,
   dismissedOffers,
   formatScorePercent,
   isPlaceholderFavicon,
-  latestApplicationDay,
   offerNote,
   offerScore,
   parseNotesScore,
@@ -74,6 +74,11 @@ describe("unanswered offers", () => {
     expect(unansweredOffers(rows, apps).map((row) => row.id)).toEqual(["keep"]);
   });
 
+  it("counts an application to the same company written with its web domain", () => {
+    const rows = [offer("domain", { company: "Northwind", title: "Frontend Engineer" }), offer("other-role", { company: "Northwind", title: "Data Engineer" })];
+    expect(unansweredOffers(rows, [application({ company: "Northwind.cz", title: "Frontend Engineer" })]).map((row) => row.id)).toEqual(["other-role"]);
+  });
+
   it("sorts by score, rows without a score last, then newest, then id", () => {
     const rows = [
       offer("none-new", { saved_at: "2026-12-10T00:00:00Z" }),
@@ -128,14 +133,30 @@ describe("company logo sources", () => {
   });
 });
 
+describe("the note Mark as applied starts from", () => {
+  it("keeps notes that already start with the score sentence", () => {
+    expect(applicationNoteFromOffer({ match_score: 90, notes: "74% match. Lead with the design system work." })).toBe("74% match. Lead with the design system work.");
+    expect(applicationNoteFromOffer({ match_score: null, notes: "74% match." })).toBe("74% match.");
+  });
+
+  it("puts a score that lives only in match_score in front of the notes", () => {
+    expect(applicationNoteFromOffer({ match_score: 60, notes: "Lead with the booking product." })).toBe("60% match. Lead with the booking product.");
+    expect(applicationNoteFromOffer({ match_score: 88, notes: null })).toBe("88% match.");
+    expect(applicationNoteFromOffer({ match_score: 0, notes: "  " })).toBe("0% match.");
+  });
+
+  it("leaves the notes alone without a valid score", () => {
+    expect(applicationNoteFromOffer({ match_score: null, notes: "Strong match, 80%." })).toBe("Strong match, 80%.");
+    expect(applicationNoteFromOffer({ match_score: 120, notes: null })).toBe("");
+  });
+});
+
 describe("the latest day an application can be sent on", () => {
-  it("is today in Prague, but never after the UTC day the database checks", () => {
-    const afterMidnight = new Date("2026-12-13T23:30:00Z");
-    expect(pragueToday(afterMidnight)).toBe("2026-12-14");
-    expect(latestApplicationDay(afterMidnight)).toBe("2026-12-13");
-    expect(latestApplicationDay(new Date("2026-12-13T10:00:00Z"))).toBe("2026-12-13");
+  it("is today in Prague, also between midnight and the UTC day change", () => {
+    expect(pragueToday(new Date("2026-12-13T23:30:00Z"))).toBe("2026-12-14");
+    expect(pragueToday(new Date("2026-12-13T10:00:00Z"))).toBe("2026-12-13");
     // Summer time: 01:30 in Prague is 23:30 UTC the day before.
-    expect(latestApplicationDay(new Date("2026-07-01T23:30:00Z"))).toBe("2026-07-01");
-    expect(latestApplicationDay(new Date("2026-07-02T00:30:00Z"))).toBe("2026-07-02");
+    expect(pragueToday(new Date("2026-07-01T23:30:00Z"))).toBe("2026-07-02");
+    expect(pragueToday(new Date("2026-07-01T21:30:00Z"))).toBe("2026-07-01");
   });
 });

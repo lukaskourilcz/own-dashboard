@@ -12,6 +12,8 @@ let failNext = false;
 // Rows a read of `cover_letters` returns (synthetic).
 let letterRows: Record<string, unknown>[] = [];
 let failLetterUpdate = false;
+// The row `update_job_application_progress` answers with, built from its arguments (synthetic).
+let progressRow: ((args: Record<string, unknown>) => unknown) | null = null;
 const toastApi = vi.hoisted(() => ({ ok: vi.fn(), err: vi.fn(), info: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toastApi }));
 
@@ -73,6 +75,7 @@ vi.mock("@/lib/supabase/client", () => ({
     rpc: (name: string, args: Record<string, unknown>) => {
       const call: Call = { rpc: name, payload: args, filters: [] };
       calls.push(call);
+      if (name === "update_job_application_progress") return Promise.resolve(outcome(progressRow?.(args) ?? null)());
       const body = args.p_payload as Record<string, unknown>;
       return Promise.resolve(outcome({ ...body, id: "sent-new", user_id: "u1", request_id: args.p_request_id, status: "applied", cover_letter: body.cover_letter ?? "", created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z" })());
     },
@@ -95,7 +98,7 @@ import { OfferList } from "@/components/career/offer-list";
 import { MarkAppliedDialog } from "@/components/career/mark-applied-dialog";
 import { SentApplications } from "@/components/career/sent-applications";
 import { AddOfferView, DismissedOffersView } from "@/components/career/dev-jobs-more";
-import { formatOfferDate, latestApplicationDay, unansweredOffers } from "@/lib/jobs/offers";
+import { formatOfferDate, pragueToday, unansweredOffers } from "@/lib/jobs/offers";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -186,6 +189,7 @@ beforeEach(() => {
   failNext = false;
   letterRows = [];
   failLetterUpdate = false;
+  progressRow = null;
   toastApi.ok.mockClear();
   toastApi.err.mockClear();
   document.documentElement.lang = "en";
@@ -340,8 +344,8 @@ describe("Mark as applied", () => {
   it("asks for the Drive link by default and records the offer id as the request", async () => {
     const handlers = open(LUMEN);
     expect(dialog()?.textContent).toContain("AI Product Engineer at Lumen Labs. The offer moves to Sent applications.");
-    expect(field("Sent on").value).toBe(latestApplicationDay());
-    expect(field("Sent on").getAttribute("max")).toBe(latestApplicationDay());
+    expect(field("Sent on").value).toBe(pragueToday());
+    expect(field("Sent on").getAttribute("max")).toBe(pragueToday());
     const form = dialog()!.querySelector("form")!;
     await submit(form);
     expect(dialog()?.textContent).toContain("Enter a Google Drive document link.");
@@ -359,7 +363,7 @@ describe("Mark as applied", () => {
       title: "AI Product Engineer",
       company: "Lumen Labs",
       url: "https://jobs.example/b",
-      applied_on: latestApplicationDay(),
+      applied_on: pragueToday(),
       notes: "Sent through the careers page.",
       cover_letter_url: "https://docs.google.com/document/d/preview-letter-111111111/edit",
     });
@@ -371,13 +375,13 @@ describe("Mark as applied", () => {
     expect(nextSaved([EXAMPLE, LUMEN]).map((row) => row.id)).toEqual(["a"]);
   });
 
-  it("offers the database's day after midnight in Prague, so the default date saves", () => {
-    // 00:30 in Prague is still the previous day in UTC, the day `record_job_application` checks against.
+  it("offers today in Prague after midnight, while it is still the day before in UTC", () => {
+    // 00:30 in Prague is 23:30 UTC the day before; `record_job_application` checks the Prague day.
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-13T23:30:00Z") });
     try {
       open(QUIET);
-      expect(field("Sent on").value).toBe("2026-12-13");
-      expect(field("Sent on").getAttribute("max")).toBe("2026-12-13");
+      expect(field("Sent on").value).toBe("2026-12-14");
+      expect(field("Sent on").getAttribute("max")).toBe("2026-12-14");
     } finally {
       vi.useRealTimers();
     }
@@ -416,7 +420,7 @@ describe("Mark as applied", () => {
     // Only after the application is saved, the letter gets the same day as sent.
     const sent = calls.find((call) => call.table === "cover_letters")!;
     expect(calls.indexOf(sent)).toBeGreaterThan(calls.indexOf(rpc));
-    expect(sent.payload).toEqual({ sent_on: latestApplicationDay() });
+    expect(sent.payload).toEqual({ sent_on: pragueToday() });
     expect(sent.filters).toEqual([["id", "lib-1"], ["is:sent_on", null]]);
     expect(toastApi.ok).toHaveBeenCalledWith("Moved to Sent applications.");
   });
@@ -454,6 +458,43 @@ describe("Mark as applied", () => {
     expect(payload.cover_letter).toBe("Dobrý den,\n\nrád bych se ucházel o pozici AI Product Engineer ve firmě Lumen Labs. Lumen Labs and AI Product Engineer.");
   });
 
+  it("asks for the company and holds Save while the chosen letter still has a company placeholder", async () => {
+    // An offer saved without a company, with its own letter (synthetic).
+    letterRows = [{ ...LIBRARY_LETTER, id: "lib-nc", company: "", saved_position_id: "nc", body: "Dear {company} team,\n\nI would like to join {firma} as {role}." }];
+    const handlers = open(offer("nc", { title: "Frontend Engineer", company: null }));
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    expect(dialog()!.querySelector("select")!.value).toBe("letter:lib-nc");
+    const warning = "The letter still has {company}, {firma}. Enter the company or pick another letter.";
+    expect(dialog()?.textContent).toContain(warning);
+    await submit(dialog()!.querySelector("form")!);
+    expect(calls).toHaveLength(0);
+    expect(document.activeElement).toBe(field("Company"));
+    expect(field("Company").getAttribute("aria-invalid")).toBe("true");
+
+    act(() => setValue(field("Company"), "Example Studio"));
+    expect(dialog()?.textContent).not.toContain(warning);
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.company).toBe("Example Studio");
+    expect(payload.cover_letter).toBe("Dear Example Studio team,\n\nI would like to join Example Studio as Frontend Engineer.");
+  });
+
+  it("lets another letter be picked instead of adding the company, in Czech too", async () => {
+    document.documentElement.lang = "cs";
+    letterRows = [{ ...LIBRARY_LETTER, id: "lib-nc", company: "", language: "cs", saved_position_id: "nc", body: "Dobrý den, rád bych nastoupil do {firma}." }];
+    open(offer("nc", { title: "Frontend Engineer", company: null }));
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    expect(dialog()?.textContent).toContain("V dopise zůstává {firma}. Doplň firmu, nebo vyber jiný dopis.");
+    act(() => setValue(dialog()!.querySelector("select")!, "none"));
+    expect(dialog()?.textContent).not.toContain("V dopise zůstává");
+    expect(dialog()?.textContent).not.toContain("Firma");
+    await submit(dialog()!.querySelector("form")!);
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.company).toBeNull();
+    expect(payload.cover_letter).toBe("");
+  });
+
   it("does not preselect a letter written for another role and never moves its earlier send date", async () => {
     // A letter for the same company, written for another role and sent before (synthetic).
     letterRows = [{ ...LIBRARY_LETTER, id: "old-1", title: "Lumen Labs · Backend Engineer", role: "Backend Engineer", saved_position_id: null, sent_on: "2026-09-01" }];
@@ -487,6 +528,18 @@ describe("Mark as applied", () => {
     expect(payload.notes).toBe("74% match. Lead with the design system work.");
   });
 
+  it("keeps a score that lives only in match_score in the note", async () => {
+    open({ ...QUIET, match_score: 61, notes: "Lead with the booking product." });
+    expect(field("Note (optional)").value).toBe("61% match. Lead with the booking product.");
+    act(() => root.unmount());
+    root = createRoot(container);
+    open(EXAMPLE);
+    expect(field("Note (optional)").value).toBe("88% match.");
+    act(() => setValue(field("Google Drive link"), EXAMPLE.cover_letter_url!));
+    await submit(dialog()!.querySelector("form")!);
+    expect((calls[0].payload as { p_payload: Record<string, unknown> }).p_payload.notes).toBe("88% match.");
+  });
+
   it("sends an empty letter and no link for No letter", async () => {
     open(QUIET);
     act(() => setValue(dialog()!.querySelector("select")!, "none"));
@@ -505,7 +558,7 @@ describe("Mark as applied", () => {
     expect(dialog()?.textContent).toContain("Pick a date that is not in the future.");
     expect(calls).toHaveLength(0);
 
-    act(() => setValue(field("Sent on"), latestApplicationDay()));
+    act(() => setValue(field("Sent on"), pragueToday()));
     failNext = true;
     await submit(dialog()!.querySelector("form")!);
     expect(dialog()?.querySelector("[role='alert']")?.textContent).toBe("The application could not be saved. Nothing changed.");
@@ -579,6 +632,42 @@ describe("Sent applications", () => {
     await until(() => !dialog());
     await settle();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("moves focus to the heading when a save moves the row out of the stage filter", async () => {
+    progressRow = (args) => ({ ...sent.find((app) => app.id === args.p_id), status: args.p_status });
+    function Harness() {
+      const [apps, setApps] = useState(sent);
+      return <SentApplications applications={apps} setApplications={setApps} status={READY} previewEvents={[]} />;
+    }
+    render(<Harness />);
+    act(() => setValue(container.querySelector("select")!, "applied"));
+    expect(titles()).toEqual(["Product Engineer"]);
+    const opener = button(container, "Update Product Engineer")!;
+    opener.focus();
+    act(() => opener.click());
+    await until(() => !!dialog());
+    act(() => setValue(dialog()!.querySelector<HTMLSelectElement>("select[aria-label='Stage']")!, "interviewing"));
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => !dialog());
+    await settle();
+    expect(calls.map((call) => call.rpc)).toEqual(["update_job_application_progress"]);
+    expect(container.textContent).toContain("No application in this stage.");
+    expect(document.activeElement).toBe(container.querySelector("h2"));
+  });
+
+  it("lets a first answer be dated today in Prague after midnight", async () => {
+    // 00:30 in Prague is 23:30 UTC the day before; `update_job_application_progress` checks the Prague day.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-13T23:30:00Z") });
+    try {
+      render(<SentApplications applications={sent} setApplications={() => undefined} status={READY} previewEvents={[]} />);
+      act(() => button(container, "Update Web Engineer")!.click());
+      await until(() => !!dialog());
+      act(() => setValue(dialog()!.querySelector<HTMLSelectElement>("select[aria-label='First substantive response']")!, "positive"));
+      expect(dialog()!.querySelector("#response-date")?.getAttribute("max")).toBe("2026-12-14");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says when nothing was sent yet", () => {

@@ -17,11 +17,22 @@ export function parseNotesScore(notes: string | null | undefined): number | null
   return value >= 0 && value <= 100 ? value : null;
 }
 
+const isScore = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100;
+
 /** The offer's chance, 0 to 100: the column when set, else the notes. Null when neither holds one. */
 export function offerScore(row: Pick<SavedJobPosition, "match_score" | "notes">): number | null {
-  const stored = row.match_score;
-  if (typeof stored === "number" && Number.isInteger(stored) && stored >= 0 && stored <= 100) return stored;
-  return parseNotesScore(row.notes);
+  return isScore(row.match_score) ? row.match_score : parseNotesScore(row.notes);
+}
+
+/**
+ * The note Mark as applied starts from, so the score survives the saved row: the notes as they are when they
+ * already start with "NN% match.", else the `match_score` as that sentence in front of the notes, else the notes.
+ */
+export function applicationNoteFromOffer(row: Pick<SavedJobPosition, "match_score" | "notes">): string {
+  const notes = row.notes ?? "";
+  if (NOTES_SCORE.test(notes) || !isScore(row.match_score)) return notes;
+  const score = `${row.match_score}% match.`;
+  return notes.trim() ? `${score} ${notes.trimStart()}` : score;
 }
 
 /** The agents' advice without the leading score sentence, or an empty string. */
@@ -93,19 +104,12 @@ export function isPlaceholderFavicon(src: string, naturalWidth: number): boolean
   return src.startsWith(FAVICON_SERVICE) && naturalWidth <= 16;
 }
 
-/** Today in Prague as YYYY-MM-DD. */
+/**
+ * Today in Prague as YYYY-MM-DD: the latest day an application can be sent on or answered, the same day
+ * `record_job_application` and `update_job_application_progress` check against.
+ */
 export function pragueToday(now: Date = new Date()): string {
   return now.toLocaleDateString("en-CA", { timeZone: "Europe/Prague" });
-}
-
-/**
- * The latest day an application can be sent on: today in Prague, but never after today in UTC, the day
- * `record_job_application` checks against. From midnight to 1 a.m. (2 a.m. in summer) Prague time that is yesterday.
- */
-export function latestApplicationDay(now: Date = new Date()): string {
-  const prague = pragueToday(now);
-  const utc = now.toISOString().slice(0, 10);
-  return prague < utc ? prague : utc;
 }
 
 /** A whole number from 0 to 100 typed by the owner, null for an empty field, undefined when it is not valid. */

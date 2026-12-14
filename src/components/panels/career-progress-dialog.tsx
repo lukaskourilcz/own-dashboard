@@ -12,19 +12,22 @@ import { SimpleSelect } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useDict, useLang } from "@/lib/i18n";
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
-import { formatOfferDate } from "@/lib/jobs/offers";
+import { formatOfferDate, pragueToday } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl, progressEventLabel } from "@/lib/jobs/pipeline";
 import { fetchJobApplicationEventsFor } from "@/lib/queries/fetchers";
 import { createClient } from "@/lib/supabase/client";
 import { qk } from "@/lib/queries/keys";
 import type { JobApplication, JobApplicationEvent, JobApplicationStatus, Updater } from "@/lib/types";
 
-export function CareerProgressDialog({ app, onClose, setApplications, previewEvents, onDeleted }: {
+export function CareerProgressDialog({ app, onClose, setApplications, previewEvents, onRowGone }: {
   app: JobApplication; onClose: () => void; setApplications: Updater<JobApplication[]>;
   /** /dev-preview only: the fixture history, so the preview reads no network. */
   previewEvents?: JobApplicationEvent[];
-  /** Called after a delete, when the dialog closes, so the list can place focus; the row is gone. */
-  onDeleted?: () => void;
+  /**
+   * Called when the dialog closes and the row's Update button is gone: after a delete, or after a save that moved
+   * the row out of the stage filter. The list places focus instead.
+   */
+  onRowGone?: () => void;
 }) {
   const t = useDict();
   const { lang } = useLang();
@@ -47,7 +50,8 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
   const deleted = useRef(false);
   // The dialog has no Radix trigger to return focus to, so it remembers the button that opened it.
   const [opener] = useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
-  const today = new Date().toLocaleDateString("en-CA", {timeZone:"Europe/Prague"});
+  // The Prague day, the one update_job_application_progress checks a first answer against.
+  const [today] = useState(() => pragueToday());
   // One application's history, read when the dialog opens: newest first, at most 100 events.
   const history = useQuery({
     queryKey: [...qk.jobApplicationEventsFor, app.id],
@@ -128,8 +132,8 @@ export function CareerProgressDialog({ app, onClose, setApplications, previewEve
   return <Dialog open onOpenChange={open => !open && !busy && onClose()}><DialogContent className="max-w-xl"
     onCloseAutoFocus={event => {
       event.preventDefault();
-      if (deleted.current) onDeleted?.();
-      else if (opener?.isConnected) opener.focus();
+      if (!deleted.current && opener?.isConnected) opener.focus();
+      else onRowGone?.();
     }}>
     <DialogTitle>{d.progressTitle}</DialogTitle>
     <DialogDescription className="text-sm break-words">{[app.company, app.title].filter(Boolean).join(" · ")}</DialogDescription>

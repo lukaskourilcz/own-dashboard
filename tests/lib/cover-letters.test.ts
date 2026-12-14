@@ -22,6 +22,10 @@ import {
   type CoverLetter,
   type LetterSource,
 } from "@/lib/cover-letters";
+import { CZECH_COMPANIES } from "@/lib/jobs/czech-companies";
+import { CURATED_JOBS } from "@/lib/jobs/curated";
+import { EMPLOYER_BOARDS } from "@/lib/jobs/employer-sources";
+import { RESEARCH_JOBS } from "@/lib/jobs/research";
 
 // Synthetic companies and letters only.
 const letter = (fields: Partial<CoverLetter> & Pick<CoverLetter, "id">): CoverLetter => ({
@@ -105,6 +109,37 @@ describe("templatize", () => {
     expect(templatize("At iQuest and n8n I built tools.", { company: "iQuest", role: "" }, "en")).toBe("At {company} and n8n I built tools.");
   });
 
+  it("keeps a common-word company that starts a sentence, a line or a bullet unless the text goes on like a name", () => {
+    const make = (text: string) => templatize(text, { company: "Make", role: "" }, "en");
+    expect(make("Make no mistake, I want to join Make.")).toBe("Make no mistake, I want to join {company}.");
+    const verbs = "Hello.\nMake sure to read it.\n- Make it simple.\n1. Make tests. “Make room,” I said.";
+    expect(make(verbs)).toBe(verbs);
+    expect(make("Make's tools are great. Make is where I want to work. Make, the automation platform.\n- Make\nMake Academy"))
+      .toBe("{company}'s tools are great. {company} is where I want to work. {company}, the automation platform.\n- {company}\n{company} Academy");
+    const seznam = (text: string) => templatize(text, { company: "Seznam", role: "" }, "cs");
+    expect(seznam("Seznam vašich požadavků splňuji.\n- Seznam je jednička ve vyhledávání. Chci do firmy Seznam."))
+      .toBe("Seznam vašich požadavků splňuji.\n- {firma} je jednička ve vyhledávání. Chci do firmy {firma}.");
+    // A specific name starts a sentence as a name.
+    expect(templatize("Northwind Labs builds tools.\nNorthwind Labs makes", { company: "Northwind Labs", role: "" }, "en")).toBe("{company} builds tools.\n{company} makes");
+  });
+
+  it("keeps a common-word company after a closing quote or bracket, a lettered item, a dash, a dot bullet or a quote after a colon", () => {
+    const make = (text: string) => templatize(text, { company: "Make", role: "" }, "en");
+    const verbs = [
+      "My lead said \"ship it.\" Make sure you test.",
+      "(I did.) Make sure you test.",
+      "a) Make it simple.\nb. Make it fast.",
+      "\u2014 Make it simple.\n● Make it simple.\n▪ Make it simple.",
+      "I said: \"Make it simple.\"",
+      "Make 3 changes.",
+    ];
+    for (const text of verbs) expect(make(text), text).toBe(text);
+    expect(templatize("Řekl jsem „hotovo.“ Seznam úkolů je prázdný.", { company: "Seznam", role: "" }, "cs"))
+      .toBe("Řekl jsem „hotovo.“ Seznam úkolů je prázdný.");
+    // Written as a name there, it is still the company.
+    expect(make("She said \"Make is next.\" (Make, the platform.)\n● Make's API")).toBe("She said \"{company} is next.\" ({company}, the platform.)\n● {company}'s API");
+  });
+
   it("then fills from the target", () => {
     const added = fillPlaceholders(templatize("Dear Atlas Retail team", { company: "Atlas Retail", role: "" }, "en"), { company: "Example Studio", role: "" });
     expect(added).toBe("Dear Example Studio team");
@@ -114,7 +149,7 @@ describe("templatize", () => {
 describe("otherCompanyMentions", () => {
   it("finds another company by its distinctive word, also in a declined form, and ignores the target", () => {
     const paragraphs = ["Dear Example Studio team,", "At Northwindu I learned a lot.", "Pine Systems uses design systems."];
-    const hits = otherCompanyMentions(paragraphs, ["Northwind Labs", "Example Studio", "Pine Systems", "Atlas Retail"], "Example Studio");
+    const hits = otherCompanyMentions(paragraphs, ["Northwind Labs", "Example Studio", "Pine Systems", "Atlas Retail"], "Example Studio", "cs");
     expect(hits).toEqual([{ name: "Northwind Labs", paragraph: 2 }, { name: "Pine Systems", paragraph: 3 }]);
   });
 
@@ -123,7 +158,7 @@ describe("otherCompanyMentions", () => {
     expect(distinctiveWord("Pine Systems")).toBe("pine");
     expect(distinctiveWord("Labs Studio")).toBeNull();
     expect(distinctiveWord("AB s.r.o.")).toBeNull();
-    expect(otherCompanyMentions(["Our analytics work"], ["Harbor Analytics"], "")).toEqual([]);
+    expect(otherCompanyMentions(["Our analytics work"], ["Harbor Analytics"], "", "en")).toEqual([]);
   });
 
   it("does not flag ordinary words that some company names are made of", () => {
@@ -131,13 +166,149 @@ describe("otherCompanyMentions", () => {
     expect(distinctiveWord("Software Mind")).toBeNull();
     expect(distinctiveWord("Alma Career")).toBe("alma");
     const paragraphs = ["I enjoy building digital products.", "That mindset helps me.", "My career started in an agency."];
-    expect(otherCompanyMentions(paragraphs, ["Gen Digital", "Software Mind", "Alma Career"], "Example Studio")).toEqual([]);
+    expect(otherCompanyMentions(paragraphs, ["Gen Digital", "Software Mind", "Alma Career"], "Example Studio", "en")).toEqual([]);
   });
 
   it("matches the whole word with a Czech case ending, not the start of a longer word", () => {
-    const hits = (text: string) => otherCompanyMentions([text], ["Northwind Labs", "Pine Systems"], "Example Studio").length;
+    const hits = (text: string) => otherCompanyMentions([text], ["Northwind Labs", "Pine Systems"], "Example Studio", "cs").length;
     expect(["Northwind", "v Northwindu", "s Northwindem", "o Northwindě", "Northwindovi", "Pine"].map(hits)).toEqual([1, 1, 1, 1, 1, 1]);
     expect(hits("Pineapple and pinecones, a northwindish breeze.")).toBe(0);
+  });
+
+  it("matches the Czech possessive and adjective forms", () => {
+    const hits = (text: string) => otherCompanyMentions([text], ["Northwind Labs"], "Example Studio", "cs").length;
+    expect(["Northwindův tým", "s Northwindovou knihovnou", "Northwindové produkty", "z Northwindových nástrojů", "Northwindovým klientům"].map(hits))
+      .toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it("matches the declined forms of a name that ends in a vowel, without the bare stem", () => {
+    const companies = ["Alza", "Notino", "Keboola", "Twisto", "MONETA Money Bank", "Packeta (Zásilkovna)", "Economia", "Lipka"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio", "cs").map((hit) => hit.name);
+    expect(hits("Pracoval jsem v Alze.")).toEqual(["Alza"]);
+    expect(hits("Nastoupil jsem do Alzy.")).toEqual(["Alza"]);
+    expect(hits("V Notinu jsem vedl frontend.")).toEqual(["Notino"]);
+    expect(hits("Data jsem zpracovával s Keboolou.")).toEqual(["Keboola"]);
+    expect(hits("V Twistu jsem psal platby.")).toEqual(["Twisto"]);
+    expect(hits("V Monetě jsem dělal internetové bankovnictví.")).toEqual(["MONETA Money Bank"]);
+    expect(hits("Aplikace Zásilkovny mě bavila.")).toEqual(["Packeta (Zásilkovna)"]);
+    expect(hits("Články v Economii.")).toEqual(["Economia"]);
+    expect(hits("Práce v Lipce.")).toEqual(["Lipka"]);
+    // The names as written still count; the stems alone are ordinary words.
+    expect(hits("Alza, Notino, Twisto")).toEqual(["Alza", "Notino", "Twisto"]);
+    expect(hits("A twist in a growing economy, painted by Monet.")).toEqual([]);
+  });
+
+  it("looks for the name as written in an English letter and for its Czech forms in a Czech one", () => {
+    const companies = ["Fortuna Entertainment Group", "Avenga", "Česká televize"];
+    const hits = (text: string, language: "en" | "cs") => otherCompanyMentions([text], companies, "Example Studio", language).map((hit) => hit.name);
+    expect(hits("I had the good fortune to work with Fortune 500 clients.", "en")).toEqual([]);
+    expect(hits("I avenge every flaky test.", "en")).toEqual([]);
+    expect(hits("At Fortuna I built betting tools, then joined Avenga's QA guild.", "en")).toEqual(["Fortuna Entertainment Group", "Avenga"]);
+    expect(hits("Ve Fortuně jsem vedl frontend, v Avenze testy.", "cs")).toEqual(["Fortuna Entertainment Group", "Avenga"]);
+    // "televize" is an ordinary Czech word: only the whole name written as a name is the company.
+    expect(hits("V televizi jsem viděl reportáž.", "cs")).toEqual([]);
+    expect(hits("V České televizi jsem dělal web.", "cs")).toEqual(["Česká televize"]);
+  });
+
+  it("checks a name made only of common words as the whole name, written as a name", () => {
+    const companies = ["Air Bank a.s.", "Home Credit", "Software Mind", "Fio banka", "Y Soft", "DX Heroes", "Link Group", "O2 Czech Republic"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio", "cs").map((hit) => hit.name);
+    expect(hits("At Air Bank I built the mobile app.")).toEqual(["Air Bank a.s."]);
+    expect(hits("Ve Fio bance jsem vedl tým.")).toEqual(["Fio banka"]);
+    expect(hits("V Home Creditu jsem psal API.")).toEqual(["Home Credit"]);
+    expect(hits("Software Mind, Y Softu, DX Heroes, Link Group and O2 taught me a lot.")).toEqual(["Software Mind", "Y Soft", "DX Heroes", "Link Group", "O2 Czech Republic"]);
+    expect(hits("O2 Czech Republic")).toEqual(["O2 Czech Republic"]);
+    // The same words as ordinary words are no company.
+    expect(hits("I credit my home office, soft skills and a link group of services; my mind is on air and bank holidays.")).toEqual([]);
+    expect(hits("home credit and software mind")).toEqual([]);
+    // Nor is the target itself.
+    expect(otherCompanyMentions(["At Air Bank and O2."], companies, "Air Bank", "en")).toEqual([{ name: "O2 Czech Republic", paragraph: 1 }]);
+    expect(otherCompanyMentions(["At O2."], companies, "O2", "en")).toEqual([]);
+  });
+
+  it("chooses no ordinary word and no description in brackets as the name", () => {
+    expect(distinctiveWord("Manpower IT (klient z bankovnictví)")).toBe("manpower");
+    expect(distinctiveWord("acantha, s.r.o. (klient: systémový integrátor)")).toBe("acantha");
+    expect(distinctiveWord("BENU Česká republika s.r.o.")).toBe("benu");
+    expect(distinctiveWord("ČSOB Československá obchodní banka, a. s.")).toBe("csob");
+    expect(distinctiveWord("Generali Česká pojišťovna")).toBe("generali");
+    for (const name of ["T-Mobile Czech Republic", "STUDENT AGENCY k.s.", "CNC (Czech News Center)", "Košík.cz s.r.o.", "Seznam.cz", "Digitální a informační agentura"]) {
+      expect(distinctiveWord(name), name).toBeNull();
+    }
+  });
+
+  it("counts a name made of ordinary words only where it is written as a name", () => {
+    const companies = ["T-Mobile Czech Republic", "STUDENT AGENCY k.s.", "CNC (Czech News Center)", "Košík.cz s.r.o.", "Seznam.cz", "Digitální a informační agentura", "Česká národní banka", "Manpower IT (klient z bankovnictví)"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio", "cs").map((hit) => hit.name);
+    expect(hits("Mobile apps for a news agency: seznam funkcí, nákupní košík, internetové bankovnictví, informační systém a národní banka.")).toEqual([]);
+    expect(hits("V T-Mobilu, ve Student Agency, v CNC, v Košíku a v Seznamu.")).toEqual(["T-Mobile Czech Republic", "STUDENT AGENCY k.s.", "CNC (Czech News Center)", "Košík.cz s.r.o.", "Seznam.cz"]);
+    expect(hits("At Czech News Center.")).toEqual(["CNC (Czech News Center)"]);
+    expect(hits("Pro Digitální a informační agenturu.")).toEqual(["Digitální a informační agentura"]);
+    expect(hits("V České národní bance.")).toEqual(["Česká národní banka"]);
+    expect(hits("Přes Manpower.")).toEqual(["Manpower IT (klient z bankovnictví)"]);
+  });
+
+  it("checks every name of a company with several, alone and declined", () => {
+    const companies = ["Packeta (Zásilkovna)", "AAA Auto (AURES Holdings a.s.)", "Microsoft (GitHub)", "Popron Systems · Veolia group", "ABUGO (Smartsupp, Reservio, Shopsys)", "Everpure (Pure Storage)"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio", "cs").map((hit) => hit.name);
+    expect(hits("I built the tracking app at Packeta.")).toEqual(["Packeta (Zásilkovna)"]);
+    expect(hits("V Packetě jsem vedl frontend.")).toEqual(["Packeta (Zásilkovna)"]);
+    expect(hits("I worked at AAA Auto for two years.")).toEqual(["AAA Auto (AURES Holdings a.s.)"]);
+    expect(hits("V AAA Autu jsem psal katalog.")).toEqual(["AAA Auto (AURES Holdings a.s.)"]);
+    expect(hits("At GitHub I built Actions.")).toEqual(["Microsoft (GitHub)"]);
+    expect(hits("V GitHubu jsem psal Actions.")).toEqual(["Microsoft (GitHub)"]);
+    expect(hits("Veolia was my last client.")).toEqual(["Popron Systems · Veolia group"]);
+    expect(hits("Pro Veolii jsem dělal portál.")).toEqual(["Popron Systems · Veolia group"]);
+    expect(hits("V Reserviu jsem psal rezervace.")).toEqual(["ABUGO (Smartsupp, Reservio, Shopsys)"]);
+    expect(hits("Shopsys was my first platform.")).toEqual(["ABUGO (Smartsupp, Reservio, Shopsys)"]);
+    expect(hits("V Shopsysu jsem vedl tým.")).toEqual(["ABUGO (Smartsupp, Reservio, Shopsys)"]);
+    expect(hits("At ABUGO I led the team.")).toEqual(["ABUGO (Smartsupp, Reservio, Shopsys)"]);
+    expect(hits("At Pure Storage I built dashboards.")).toEqual(["Everpure (Pure Storage)"]);
+    // The ordinary words in those names stay ordinary words.
+    expect(hits("Pure functions, cloud storage, auto-scaling and my auto.")).toEqual([]);
+    // A letter to one of the names does not flag the other names of the same company.
+    expect(otherCompanyMentions(["V Zásilkovně a v Packetě."], companies, "Packeta", "cs")).toEqual([]);
+    expect(otherCompanyMentions(["At GitHub and Microsoft."], companies, "GitHub", "en")).toEqual([]);
+    // A place in brackets is no name of its own.
+    expect(otherCompanyMentions(["I live in Praha.", "Northwind taught me a lot."], ["Northwind (Praha)"], "Example Studio", "en")).toEqual([{ name: "Northwind (Praha)", paragraph: 2 }]);
+    expect(otherCompanyMentions(["Labs Studio is next."], ["Labs Studio (Praha)"], "Example Studio", "en")).toEqual([{ name: "Labs Studio (Praha)", paragraph: 1 }]);
+  });
+
+  it("finds a short brand in capitals written without the generic words after it", () => {
+    const companies = ["DHL IT Services", "SCS Software", "EI SERVICES s.r.o.", "Gen Digital", "Ruby Labs", "UX Studio", "Link Group"];
+    const hits = (text: string, language: "en" | "cs") => otherCompanyMentions([text], companies, "Example Studio", language).map((hit) => hit.name);
+    expect(hits("V DHL jsem vedl tým.", "cs")).toEqual(["DHL IT Services"]);
+    expect(hits("At SCS I built the editor.", "en")).toEqual(["SCS Software"]);
+    expect(hits("Pro EI jsem psal API.", "cs")).toEqual(["EI SERVICES s.r.o."]);
+    expect(hits("DHL IT Services, SCS Software, EI Services, Gen Digital, Ruby Labs, UX Studio and Link Group.", "en")).toEqual(companies);
+    // Only in the company's own capitals; a short word that is not in capitals, or a common abbreviation, stays a word.
+    expect(hits("Dhl and scs folders, Gen Z users, Ruby on Rails, UX research. Link to my work.", "en")).toEqual([]);
+    expect(otherCompanyMentions(["V DHL."], companies, "DHL", "cs")).toEqual([]);
+  });
+
+  it("counts a name of ordinary words written in lower case as its web domain", () => {
+    const companies = ["Seznam.cz", "Košík.cz s.r.o.", "Mapy.com", "T-Mobile Czech Republic"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio", "cs").map((hit) => hit.name);
+    expect(hits("Na seznam.cz jsem psal vyhledávání.")).toEqual(["Seznam.cz"]);
+    expect(hits("Pracoval jsem pro kosik.cz.")).toEqual(["Košík.cz s.r.o."]);
+    expect(hits("Nakupuji na košík.cz.")).toEqual(["Košík.cz s.r.o."]);
+    expect(hits("Vedl jsem frontend na mapy.cz.")).toEqual(["Mapy.com"]);
+    expect(hits("Na mapy.com jsem kreslil vrstvy.")).toEqual(["Mapy.com"]);
+    expect(hits("Na t-mobile.cz jsem dělal e-shop.")).toEqual(["T-Mobile Czech Republic"]);
+    // The words alone, or followed by a full stop and another word, stay ordinary words.
+    expect(hits("Mám seznam funkcí a nákupní košík. Cz a mapy.czech jsou jinde.")).toEqual([]);
+  });
+
+  it("finds every public company name in a letter that writes it as it is written", () => {
+    const names = [...new Set([
+      ...CZECH_COMPANIES.map((company) => company.name), ...RESEARCH_JOBS.map((job) => job.company),
+      ...CURATED_JOBS.map((job) => job.company ?? ""), ...EMPLOYER_BOARDS.map((board) => board.name),
+    ].map((name) => name.trim()).filter(Boolean))];
+    expect(names.length).toBeGreaterThan(150);
+    const missed = names.filter((name) => otherCompanyMentions([`Dva roky jsem pracoval pro ${name}.`], [name], "Example Studio", "cs").length !== 1);
+    expect(missed).toEqual([]);
+    const missedInEnglish = names.filter((name) => otherCompanyMentions([`I worked for ${name} for two years.`], [name], "Example Studio", "en").length !== 1);
+    expect(missedInEnglish).toEqual([]);
   });
 });
 
@@ -210,6 +381,28 @@ describe("stored letters and offer letters", () => {
       letter({ id: "3", company: "Unrelated", updated_at: "2026-12-12T00:00:00Z" }),
     ];
     expect(lettersForOffer([...letters, letters[1]], { id: "offer", company: "Example Studio" }).map((item) => item.id)).toEqual(["2", "1"]);
+  });
+
+  it("matches a company written with its web domain", () => {
+    const letters = [
+      letter({ id: "cz", company: "Seznam.cz", updated_at: "2026-12-10T00:00:00Z" }),
+      letter({ id: "com", company: "Kiwi.com s.r.o.", updated_at: "2026-12-09T00:00:00Z" }),
+      letter({ id: "plain", company: "Northwind", updated_at: "2026-12-08T00:00:00Z" }),
+      letter({ id: "longer", company: "Seznamka.cz", updated_at: "2026-12-07T00:00:00Z" }),
+    ];
+    expect(lettersForOffer(letters, { id: "o", company: "Seznam" }).map((item) => item.id)).toEqual(["cz"]);
+    expect(lettersForOffer(letters, { id: "o", company: "Kiwi" }).map((item) => item.id)).toEqual(["com"]);
+    expect(lettersForOffer(letters, { id: "o", company: "Northwind.io" }).map((item) => item.id)).toEqual(["plain"]);
+  });
+
+  it("ignores the k.s., s.p. and S.A. legal forms like s.r.o.", () => {
+    const letters = [
+      letter({ id: "ks", company: "Northwind k.s.", updated_at: "2026-12-10T00:00:00Z" }),
+      letter({ id: "sp", company: "Northwind, s. p.", updated_at: "2026-12-09T00:00:00Z" }),
+      letter({ id: "sa", company: "Northwind S.A.", updated_at: "2026-12-08T00:00:00Z" }),
+      letter({ id: "spa", company: "Northwind Spa", updated_at: "2026-12-07T00:00:00Z" }),
+    ];
+    expect(lettersForOffer(letters, { id: "o", company: "Northwind" }).map((item) => item.id)).toEqual(["ks", "sp", "sa"]);
   });
 
   it("collects every known company once", () => {

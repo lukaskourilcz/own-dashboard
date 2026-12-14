@@ -12,9 +12,9 @@ import { useToast } from "@/components/ui/toast";
 import { useLang } from "@/lib/i18n";
 import { coverLetters as letterStrings } from "@/lib/i18n/sections/cover-letters";
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
-import { fetchLettersForOffer, fillPlaceholders, lettersForOffer, markLetterSent, type CoverLetter } from "@/lib/cover-letters";
+import { fetchLettersForOffer, fillPlaceholders, lettersForOffer, markLetterSent, unfilledPlaceholders, type CoverLetter } from "@/lib/cover-letters";
 import { previewCoverLetters } from "@/lib/demo/career-letters-demo";
-import { formatOfferDate, latestApplicationDay } from "@/lib/jobs/offers";
+import { applicationNoteFromOffer, formatOfferDate, pragueToday } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
 import { qk } from "@/lib/queries/keys";
 import { createClient } from "@/lib/supabase/client";
@@ -50,7 +50,7 @@ export function MarkAppliedDialog({
   const toast = useToast();
   const qc = useQueryClient();
   const ids = useId();
-  const [today] = useState(() => latestApplicationDay());
+  const [today] = useState(() => pragueToday());
   const hasStoredLetter = !!offer.cover_letter?.trim();
   const [date, setDate] = useState(today);
   // The letters for this offer, read when the dialog opens: linked to it, or to the same company (at most 20).
@@ -69,9 +69,18 @@ export function MarkAppliedDialog({
   const linkedLetter = libraryLetters.find((item) => item.saved_position_id === offer.id);
   const letter = picked ?? (linkedLetter ? `letter:${linkedLetter.id}` : "drive");
   const chosenLetter = letter.startsWith("letter:") ? libraryLetters.find((item) => `letter:${item.id}` === letter) : undefined;
+  // An offer saved without a company cannot fill {company} or {firma}: the dialog asks for it, and the application
+  // gets it too. Save waits until no placeholder is left.
+  const offerCompany = offer.company?.trim() ?? "";
+  const asksCompany = !offerCompany && !!chosenLetter && /\{(?:company|firma)\}/i.test(chosenLetter.body);
+  const [typedCompany, setTypedCompany] = useState("");
+  const company = asksCompany ? typedCompany.trim() : offerCompany;
+  const letterText = chosenLetter ? fillPlaceholders(chosenLetter.body, { company, role: offer.title }) : "";
+  const placeholdersLeft = chosenLetter ? unfilledPlaceholders(letterText) : [];
+  const companyRef = useRef<HTMLInputElement>(null);
   const [link, setLink] = useState(offer.cover_letter_url ?? "");
-  // The save deletes the saved row, so its notes (the agents' score and advice) start the application's note.
-  const [note, setNote] = useState(offer.notes ?? "");
+  // The save deletes the saved row, so its score and notes start the application's note.
+  const [note, setNote] = useState(() => applicationNoteFromOffer(offer));
   const [attempted, setAttempted] = useState(false);
   // A ref, not state: the dialog unmounts in the same render that would show a saved state.
   const saved = useRef(false);
@@ -85,7 +94,7 @@ export function MarkAppliedDialog({
     mutationFn: async () => {
       const payload: Record<string, string | null> = {
         title: offer.title,
-        company: offer.company,
+        company: asksCompany ? company : offer.company,
         url: offer.url,
         listing_id: offer.listing_id,
         source: offer.source,
@@ -97,7 +106,7 @@ export function MarkAppliedDialog({
       if (letter === "drive") payload.cover_letter_url = link.trim();
       if (letter === "none") payload.cover_letter = "";
       // A saved letter can still hold {company} or {pozice}; the application gets them filled from the offer.
-      if (chosenLetter) payload.cover_letter = fillPlaceholders(chosenLetter.body, { company: offer.company ?? "", role: offer.title });
+      if (chosenLetter) payload.cover_letter = letterText;
       const { data, error } = await createClient().rpc("record_job_application", {
         p_request_id: offer.id,
         p_saved_id: offer.id,
@@ -166,7 +175,8 @@ export function MarkAppliedDialog({
           onSubmit={(event) => {
             event.preventDefault();
             setAttempted(true);
-            if (dateInvalid || linkInvalid || save.isPending) return;
+            if (placeholdersLeft.length > 0) companyRef.current?.focus();
+            if (dateInvalid || linkInvalid || placeholdersLeft.length > 0 || save.isPending) return;
             save.mutate();
           }}
         >
@@ -194,9 +204,29 @@ export function MarkAppliedDialog({
               value={letter}
               onValueChange={setPicked}
               options={options}
+              aria-describedby={placeholdersLeft.length > 0 ? `${ids}-placeholders` : undefined}
               className="text-base md:text-[13px]"
             />
+            {placeholdersLeft.length > 0 && (
+              <p id={`${ids}-placeholders`} className="text-xs text-destructive">{t.placeholdersLeft(placeholdersLeft.join(", "))}</p>
+            )}
           </div>
+          {asksCompany && (
+            <div className="space-y-1.5">
+              <Label htmlFor={`${ids}-company`}>{t.applyCompany}</Label>
+              <Input
+                ref={companyRef}
+                id={`${ids}-company`}
+                autoComplete="organization"
+                maxLength={200}
+                value={typedCompany}
+                onChange={(event) => setTypedCompany(event.target.value)}
+                aria-invalid={attempted && placeholdersLeft.length > 0}
+                aria-describedby={placeholdersLeft.length > 0 ? `${ids}-placeholders` : undefined}
+                className="text-base md:text-[13px]"
+              />
+            </div>
+          )}
           {letter === "drive" && (
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-link`}>{t.driveLink}</Label>

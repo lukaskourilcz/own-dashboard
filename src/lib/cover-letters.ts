@@ -223,10 +223,32 @@ function wholeWordRanges(text: string, needle: string): [number, number][] {
 const isNameUse = (found: string, name: string) => /^\p{Lu}/u.test(found) || found.replace(/\s+/g, " ") === name.replace(/\s+/g, " ");
 
 /**
+ * Text before a position where any word is capitalised: the start of the text or a line, a sentence (also after a
+ * closing quote or bracket, as in `"ship it." Make` or `(I did.) Make`), a quote opened after a colon or semicolon, a
+ * bullet or dash, or a numbered or lettered item ("1.", "a)").
+ */
+const STARTS_SENTENCE = /(?:^|[.!?…]["'“”‘’»)\]]*\s+|[:;]\s+["'“„‚«]|\n)[ \t]*(?:(?:[-*•●▪◦‣\u2013\u2014]|\d+[.)]|[a-z][.)])[ \t]+)?["'“„‘‚«(]*$/u;
+/**
+ * Text after a word that reads as a name: a possessive, anything but a lower-case word or a number ("Make 3 changes"
+ * is a verb), or "is", "has", "je", "má".
+ */
+const CONTINUES_AS_NAME = /^(?:['’]s(?![\p{L}\p{N}])|\s*(?:$|[^\s\p{Ll}\p{N}])|\s+(?:is|was|has|je|má|byl|byla|bylo)(?![\p{L}\p{N}]))/u;
+
+/**
+ * Whether a hit of the company in a letter is the company. A capitalised ordinary word at the start of a sentence, a
+ * line or a bullet ("Make no mistake") is a name only when the text goes on like one ("Make is", "Make's", "Make,").
+ */
+function isCompanyUse(text: string, [start, end]: [number, number], company: string): boolean {
+  if (!isNameUse(text.slice(start, end), company)) return false;
+  if (distinctiveWord(company) !== null || !STARTS_SENTENCE.test(text.slice(0, start))) return true;
+  return CONTINUES_AS_NAME.test(text.slice(end));
+}
+
+/**
  * The source letter's own company and role as placeholders, so a paragraph taken from an old letter names the new
  * company. Only exact whole words, accents ignored. The role matches in any case; the company only where it is
- * written as a name, so "make" stays a verb in a letter to Make. Declined Czech forms ("Clipsteru") stay, and the
- * other-company check finds them.
+ * written as a name, so "make" stays a verb in a letter to Make, and "Make no mistake" keeps its first word. Declined
+ * Czech forms ("Clipsteru") stay, and the other-company check finds them.
  */
 export function templatize(text: string, source: PlaceholderValues, language: LetterLanguage): string {
   const names = { company: language === "cs" ? "{firma}" : "{company}", role: language === "cs" ? "{pozice}" : "{role}" };
@@ -238,7 +260,7 @@ export function templatize(text: string, source: PlaceholderValues, language: Le
   let result = text;
   for (const needle of needles) {
     const ranges = wholeWordRanges(result, needle.value)
-      .filter(([start, end]) => needle.kind === "role" || isNameUse(result.slice(start, end), needle.value));
+      .filter((range) => needle.kind === "role" || isCompanyUse(result, range, needle.value));
     for (const [start, end] of ranges.reverse()) result = result.slice(0, start) + needle.placeholder + result.slice(end);
   }
   return result;
@@ -248,54 +270,176 @@ export function templatize(text: string, source: PlaceholderValues, language: Le
 const GENERIC_COMPANY_WORDS = new Set([
   "labs", "studio", "studios", "systems", "software", "solutions", "technologies", "technology", "tech", "group",
   "digital", "consulting", "services", "international", "global", "company", "analytics", "data", "cloud", "czech",
-  "praha", "prague", "europe", "holding", "media", "works", "apps", "platform",
+  "praha", "prague", "europe", "holding", "media", "works", "apps", "platform", "it",
 ]);
 
 /**
- * Ordinary words a letter uses that are also the specific part of some company names. Measured on the 199 public
- * company names in `src/lib/jobs` (Alma Career, Air Bank, Home Credit, Make, O2 Czech Republic, Prusa Research and
- * others), plus Software Mind.
+ * Ordinary English and Czech words a letter uses that are also the specific part of some company names. Measured on
+ * the 199 public company names in `src/lib/jobs` (Alma Career, Air Bank, T-Mobile, Seznam.cz, Košík.cz, Česká národní
+ * banka, Digitální a informační agentura and others), plus Software Mind. A name made only of such words is checked
+ * as the whole name written as a name.
  */
 const COMMON_LETTER_WORDS = new Set([
   "career", "bank", "banka", "home", "credit", "make", "mind", "center", "republic", "republika", "czechia", "partners",
   "research", "interactive", "entertainment", "scientific", "algorithmic", "soft", "link", "linear", "student",
   "heroes", "brands", "holdings", "recruiter", "operator", "integrator", "phrase", "ruby", "technologie",
+  "mobile", "agency", "agentura", "news", "kosik", "seznam", "mapy", "ceska", "ceske", "cesko", "narodni", "komercni",
+  "ceskoslovenska", "obchodni", "pojistovna", "digitalni", "informacni", "direct", "nice", "resistant", "outreach",
+  "auto", "pure", "storage", "televize",
 ]);
 
+/** A company name without a description in brackets that starts in lower case: "Manpower IT (klient z bankovnictví)". */
+const withoutDescription = (company: string) => company.replace(/\(\s*\p{Ll}[^)]*\)/gu, " ");
+
 /**
- * The word that identifies a company in a letter: its longest specific word of four or more letters. Null when the
- * name has only generic or ordinary words (Gen Digital), so such a company is never flagged.
+ * The word that identifies a company in a letter: its longest specific word of four or more letters, leaving out a
+ * description in brackets. Null when the name has only generic or ordinary words (Gen Digital); the check then looks
+ * for the whole name instead.
  */
 export function distinctiveWord(company: string): string | null {
-  const specific = foldName(company)
+  const specific = foldName(withoutDescription(company))
     .split(" ")
     .filter((word) => word.length >= 4 && /[a-z]/.test(word) && !GENERIC_COMPANY_WORDS.has(word) && !COMMON_LETTER_WORDS.has(word));
   if (specific.length === 0) return null;
   return specific.reduce((longest, word) => (word.length > longest.length ? word : longest));
 }
 
-/** Czech case endings after a company name, folded: Northwindu, Northwindem, Northwindě, Northwindovi. */
-const CZECH_NAME_ENDINGS = "(?:a|u|e|i|y|em|ou|ovi|ech|um|ami)?";
+/**
+ * Czech endings after a company name, folded: the cases (Northwindu, Northwindem, Northwindě, Northwindovi) and the
+ * possessive and adjective forms (Northwindův, Northwindovou, Northwindové, Northwindových).
+ */
+const CZECH_NAME_ENDINGS = "(?:a|u|e|i|y|em|ou|ovi|ech|um|ami|uv|ova|ovo|ovu|ovou|ove|ovy|ovych|ovym|ovymi|ovem)?";
+/** After the stem of a name ending in -a (Alza): Alza, Alzy, Alze, Alzu, Alzou. After -ia (Economia): Economie, Economii. */
+const FEMININE_ENDINGS = "a|y|e|u|ou|o";
+const SOFT_FEMININE_ENDINGS = "a|e|i|u|o";
+/** After the stem of a name ending in -o or -e (Notino, Oracle): Notinu, Notina, Notinem, Oraclu, Notinův, Notinova. */
+const NEUTER_ENDINGS = "o|e|a|u|i|em|ovi|uv|ova|ovo|ovu|ovou|ove|ovy|ovych|ovym|ovymi|ovem";
 
 /**
- * Other companies a composed letter still names: the distinctive word of every known company as a whole word, also
- * with a Czech case ending (so "Northwindu" counts for Northwind Labs), except the target company. One entry per
- * company, with the first paragraph (1-based) that names it.
+ * A folded word of a company name with the Czech endings a Czech letter gives it. A name ending in -a, -o or -e drops
+ * that vowel and needs an ending, so Alza matches "Alze" and "Alzy" and Twisto matches "Twistu", while "twist" alone
+ * does not. A stem ending in k, g or h also takes -ce or -ze, as "banka" becomes "bance". An English letter has the
+ * name as written ("Fortune 500" is not Fortuna); its possessive ("Alza's") matches too, as the name ends before "'s".
  */
-export function otherCompanyMentions(paragraphs: readonly string[], companies: readonly string[], target: string): { name: string; paragraph: number }[] {
+function wordPattern(word: string, language: LetterLanguage): string {
+  if (language === "en" || word.length < 3) return word;
+  const stem = word.slice(0, -1);
+  const last = word.at(-1);
+  if (word.length >= 4 && last === "a") {
+    const softened = /[kg]$|[^c]h$/.test(stem) ? `|${stem.slice(0, -1)}${stem.endsWith("k") ? "c" : "z"}e` : "";
+    return `(?:${stem}(?:${stem.endsWith("i") ? SOFT_FEMININE_ENDINGS : FEMININE_ENDINGS})${softened})`;
+  }
+  if (word.length >= 4 && (last === "o" || last === "e")) return `${stem}(?:${NEUTER_ENDINGS})`;
+  return `${word}${CZECH_NAME_ENDINGS}`;
+}
+
+/** Country words after a brand: a letter names "O2" or "T-Mobile" without "Czech Republic". */
+const COUNTRY_WORDS = new Set(["czech", "republic", "republika", "czechia", "cesko", "ceska", "cz"]);
+
+/**
+ * What the check looks for in a letter: folded words in a row, whether they count only when written as a name, and
+ * the capitals a short brand must be written in ("DHL").
+ */
+type CompanyNeedle = { words: string[]; asName: boolean; exact?: string };
+
+/** Abbreviations a developer's letter uses on their own, so never a short brand: "UX" of UX Studio, "AI" of AI Labs. */
+const COMMON_ABBREVIATIONS = new Set(["ai", "api", "app", "bi", "crm", "dev", "erp", "hr", "it", "ml", "qa", "seo", "sql", "ui", "ux", "web"]);
+
+/**
+ * A name without the generic words at its end, as a letter shortens it: "Air Bank" of Air Bank Group, "DHL" of DHL IT
+ * Services, "SCS" of SCS Software. A single word counts only as a brand of up to three letters written in capitals,
+ * and only in those capitals, so "Gen" of Gen Digital, "Ruby" of Ruby Labs and "UX" of UX Studio stay words.
+ */
+function shorterName(part: string, words: readonly string[]): CompanyNeedle | null {
+  const shorter = [...words];
+  const isGeneric = (word: string) => GENERIC_COMPANY_WORDS.has(word) || COUNTRY_WORDS.has(word);
+  while (shorter.length > 1 && isGeneric(shorter[shorter.length - 1])) shorter.pop();
+  if (shorter.length === words.length) return null;
+  if (shorter.length > 1) return { words: shorter, asName: true };
+  const written = part.match(/[\p{L}\p{N}]+/gu)?.find((word) => foldText(word) === shorter[0]);
+  if (!written || written.length > 3 || /\p{Ll}/u.test(written) || !/\p{Lu}/u.test(written) || COMMON_ABBREVIATIONS.has(shorter[0])) return null;
+  return { words: shorter, asName: true, exact: written };
+}
+
+/**
+ * The names one company goes by: the name, every name in brackets and every name around a "·". "Packeta (Zásilkovna)"
+ * is Packeta and Zásilkovna, "ABUGO (Smartsupp, Reservio)" is ABUGO, Smartsupp and Reservio.
+ */
+function companyNames(company: string): string[] {
+  return withoutDescription(company)
+    .split(/[()]/)
+    .flatMap((part, index) => (index % 2 === 1 ? part.split(",") : [part]))
+    .flatMap((part) => part.split("·"));
+}
+
+/** Whether every folded word is a generic word or a country, as in "(Praha)" or "(Czech Republic)". */
+const onlyGenericWords = (words: readonly string[]) => words.every((word) => GENERIC_COMPANY_WORDS.has(word) || COUNTRY_WORDS.has(word));
+
+/**
+ * For every name of the company, its distinctive word, in any case. A name made only of generic and ordinary words
+ * (Air Bank, Home Credit, Seznam.cz) is looked for as the whole name instead, without country words at its end, and
+ * counts only where it is written as a name, so "my home office" is not Home Credit and "seznam" is a list. So CNC
+ * (Czech News Center) is "CNC" or "Czech News Center", and Microsoft (GitHub) is "Microsoft" or "GitHub". Such a
+ * name also counts without its generic words at the end ("DHL" of DHL IT Services). A name of generic words and
+ * places only ("Northwind (Praha)") is left out when the company has another name.
+ */
+function companyNeedles(company: string): CompanyNeedle[] {
+  const needles = companyNames(company).flatMap((part): (CompanyNeedle & { generic: boolean })[] => {
+    const word = distinctiveWord(part);
+    if (word) return [{ words: [word], asName: false, generic: false }];
+    const words = foldName(part).split(" ").filter(Boolean);
+    while (words.length > 1 && COUNTRY_WORDS.has(words[words.length - 1])) words.pop();
+    if (words.join("").length < 2) return [];
+    const shorter = shorterName(part, words);
+    return [{ words, asName: true, generic: onlyGenericWords(words) }, ...(shorter ? [{ ...shorter, generic: false }] : [])];
+  });
+  const specific = needles.filter((needle) => !needle.generic);
+  return (specific.length > 0 ? specific : needles).map(({ words, asName, exact }) => ({ words, asName, exact }));
+}
+
+/** Whether `inner` appears in `outer` as whole words, both folded and space separated. */
+const hasWords = (outer: string, inner: string) => ` ${outer} `.includes(` ${inner} `);
+
+/** A web domain right after a name, as in "seznam.cz" or "t-mobile.cz": the name in lower case is still the company. */
+const WEB_DOMAIN_AFTER = /^\.(?:cz|com|ai|gg|io|eu|sk|net|org)(?![\p{L}\p{N}])/iu;
+
+/**
+ * Other companies a composed letter still names, except the target company: the distinctive word of every known
+ * company as a whole word, in a Czech letter also with a Czech ending (so "Northwindu" counts for Northwind Labs and
+ * "Alze" for Alza), or the whole name of a company made of common words, written as a name or as its web domain
+ * ("seznam.cz"). One entry per company, with the first paragraph (1-based) that names it.
+ */
+export function otherCompanyMentions(
+  paragraphs: readonly string[],
+  companies: readonly string[],
+  target: string,
+  language: LetterLanguage,
+): { name: string; paragraph: number }[] {
   const targetFolded = foldName(target);
-  const targetWords = new Set(targetFolded.split(" ").filter(Boolean));
-  const folded = paragraphs.map((paragraph) => foldText(paragraph));
+  const texts = paragraphs.map((paragraph) => ({ paragraph, ...foldWithMap(paragraph) }));
   const seen = new Set<string>();
   const hits: { name: string; paragraph: number }[] = [];
   for (const company of companies) {
     const name = company.trim();
     const key = foldName(name);
-    const word = distinctiveWord(name);
-    if (!name || !word || seen.has(key) || (targetFolded && (key === targetFolded || targetWords.has(word)))) continue;
+    if (!key || seen.has(key) || key === targetFolded) continue;
     seen.add(key);
-    const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${word}${CZECH_NAME_ENDINGS}(?![\\p{L}\\p{N}])`, "u");
-    const index = folded.findIndex((paragraph) => pattern.test(paragraph));
+    const needles = companyNeedles(name);
+    // A target that is one of the company's names is the company: "Zásilkovna" in a letter to Packeta is no other company.
+    if (targetFolded && needles.some(({ words }) => hasWords(targetFolded, words.join(" ")) || hasWords(words.join(" "), targetFolded))) continue;
+    const checks = needles
+      .map(({ words, asName, exact }) => ({
+        asName,
+        exact,
+        pattern: new RegExp(`(?<![\\p{L}\\p{N}])${words.map((word) => wordPattern(word, language)).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "gu"),
+      }));
+    const index = texts.findIndex(({ paragraph, folded, map }) => checks.some(({ asName, exact, pattern }) =>
+      [...folded.matchAll(pattern)].some((match) => {
+        if (!asName) return true;
+        const end = map[match.index + match[0].length - 1] + 1;
+        const found = paragraph.slice(map[match.index], end);
+        return (exact ? found.startsWith(exact) : isNameUse(found, name)) || WEB_DOMAIN_AFTER.test(paragraph.slice(end));
+      })));
     if (index >= 0) hits.push({ name, paragraph: index + 1 });
   }
   return hits;
