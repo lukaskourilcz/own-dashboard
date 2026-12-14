@@ -62,13 +62,13 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         title: "Dev jobs shows Fullstack, Frontend or AI offers",
         summary:
-          "A toggle above the offers switches between three tracks: Fullstack, Frontend and AI, each with its number of offers. The list keeps its order, an empty track says so, and the dashboard remembers your choice. The track is read from the title: AI, ML, LLM or agent roles are AI, React, Vue or frontend roles are Frontend, and the rest, backend roles too, are Fullstack. A title that only uses AI as a way of working, such as \"AI-assisted Frontend Developer\", stays with its role. When the guess is wrong, the Track select on the offer moves it, and a line above the list says where it went. Home still shows the first five offers of all tracks.",
+          "A toggle above the offers switches between three tracks: Fullstack, Frontend and AI, each with its number of offers. The list keeps its order, an empty track says so, and the dashboard remembers your choice. The track is read from the title: AI, ML, LLM or agent roles are AI, React, Vue or frontend roles are Frontend, and the rest, backend roles and React or Vue next to Node too, are Fullstack. A title that only uses AI as a way of working, such as \"AI-assisted Frontend Developer\", stays with its role. When the guess is wrong, the Track select on the offer moves it, and a line above the list says where it went. Home still shows the first five offers of all tracks.",
         media: null,
       },
       {
         title: "Three universal letters, in English and Czech",
         summary:
-          "Cover letters opens with a Universal letters block: one letter for Fullstack, one for Frontend and one for AI, each in English and Czech. Open, copy or edit each one, or create it when it is missing; the editor starts with the track and language set. Write {company} and {role} (or {firma} and {pozice}) where they go. When you compose a letter or mark an offer as applied, the universal letter of the offer's track comes first, named \"Universal: AI\", with the company and role filled in. It never counts as a sent letter, so it stays ready for the next offer.",
+          "Cover letters opens with a Universal letters block: one letter for Fullstack, one for Frontend and one for AI, each in English and Czech, put together from the letters you sent. Open, copy or edit each one, or create it when it is missing; the editor starts with the track and language set. Write {company} and {role} (or {firma} and {pozice}) where they go. When you compose a letter or mark an offer as applied, the universal letter of the offer's track comes first (a letter saved with the offer still wins in Mark as applied), named \"Universal: AI\", with the company and role filled in. It never counts as a sent letter, so it stays ready for the next offer.",
         media: null,
       },
       {
