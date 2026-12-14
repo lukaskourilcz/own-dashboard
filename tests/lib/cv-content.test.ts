@@ -143,6 +143,21 @@ describe("readCvContent", () => {
     ]);
   });
 
+  it("accepts the Google Docs spacing overrides in range and refuses the rest", () => {
+    const content = copy();
+    content.sections[3].style = { titleSizePt: 11, titleSpaceBeforePt: 13.11, titleLineHeight: 1.072 };
+    job(content).style = { bulletSpaceAfterPt: 1 };
+    expect(readCvContent(content)).toEqual({ ok: true, content });
+    content.sections[3].style = { titleSpaceBeforePt: 41 };
+    job(content).style = { bulletSpaceAfterPt: -1 };
+    (content.sections[1].blocks[1] as unknown as { style: unknown }).style = { bulletSpaceBeforePt: 1 };
+    expect(issues(content)).toEqual([
+      { path: "sections.1.blocks.0.style.bulletSpaceAfterPt", code: "style" },
+      { path: "sections.1.blocks.1.style.bulletSpaceBeforePt", code: "unknownKey" },
+      { path: "sections.3.style.titleSpaceBeforePt", code: "style" },
+    ]);
+  });
+
   it("refuses an unknown block type and wrong value types", () => {
     const content = copy() as unknown as { header: Record<string, unknown>; sections: { blocks: Record<string, unknown>[] }[] };
     content.header.phone = 42;

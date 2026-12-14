@@ -214,7 +214,8 @@ function sectionBlocks(section: CvSection, sectionIndex: number, measure: CvMeas
   if (has(section.title)) {
     const size = section.style?.titleSizePt ?? HEADING_SIZE;
     const style = headingStyle(size);
-    block(SPACING.heading, flowLines([{ text: section.title!.trim(), style }], COLUMN_LEFT, COLUMN_WIDTH, false, measure, `${base}.title`, size, section.style?.titleLineHeight ?? 1), true);
+    const spacing = { before: section.style?.titleSpaceBeforePt ?? SPACING.heading.before, after: SPACING.heading.after };
+    block(spacing, flowLines([{ text: section.title!.trim(), style }], COLUMN_LEFT, COLUMN_WIDTH, false, measure, `${base}.title`, size, section.style?.titleLineHeight ?? 1), true);
   }
 
   section.blocks.forEach((entry, blockIndex) => {
@@ -267,7 +268,7 @@ function sectionBlocks(section: CvSection, sectionIndex: number, measure: CvMeas
           const field = `${path}.bullets.${bullet.index}`;
           const lines = flowLines(inlineRuns(bullet.text, TEXT_STYLES.bullet, field), BULLET.textX, BULLET.width, false, measure, field, BODY_SIZE);
           lines[0].texts.unshift(textItem(BULLET.dash, TEXT_STYLES.bullet, BULLET.dashX, measure, { field }));
-          block(SPACING.bullet, lines);
+          block({ before: SPACING.bullet.before, after: entry.style?.bulletSpaceAfterPt ?? SPACING.bullet.after }, lines);
         }
         return;
       }

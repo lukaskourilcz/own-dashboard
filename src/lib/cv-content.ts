@@ -44,6 +44,8 @@ export type CvExperienceEntry = {
   dates: string;
   /** One string per bullet; wrapped lines hang at 36 pt. */
   bullets: string[];
+  /** Fidelity override: space after every bullet of this entry (Google Docs "space after"); omit for 0. */
+  style?: { bulletSpaceAfterPt?: number };
 };
 
 /** Bold title with the dates flush right, then one light description line. */
@@ -62,8 +64,8 @@ export type CvSection = {
   /** Printed exactly as typed. null: no heading. */
   title: string | null;
   blocks: CvBlock[];
-  /** Fidelity overrides; omit for the template default (12 pt, single line box). */
-  style?: { titleSizePt?: number; titleLineHeight?: number };
+  /** Fidelity overrides; omit for the template default (12 pt, single line box, 10 pt space before). */
+  style?: { titleSizePt?: number; titleLineHeight?: number; titleSpaceBeforePt?: number };
 };
 
 export type CvContentV1 = { schemaVersion: 1; header: CvHeader; sections: CvSection[] };
@@ -105,7 +107,9 @@ export const CV_LIMITS = {
 export const CV_STYLE_RANGES = {
   titleSizePt: [8, 16],
   titleLineHeight: [1, 2],
+  titleSpaceBeforePt: [0, 40],
   fontSizePt: [7, 10],
+  bulletSpaceAfterPt: [0, 12],
 } as const;
 
 export type CvIssueCode =
@@ -293,15 +297,21 @@ const block = (value: unknown, path: string, ctx: Ctx) => {
       strictObject(value, path, ctx, { type: literal("paragraph"), id, text: text(CV_LIMITS.paragraph, { ...body, multiline: true }) });
       return;
     case "experience":
-      strictObject(value, path, ctx, {
-        type: literal("experience"),
-        id,
-        organisation: text(CV_LIMITS.jobField),
-        role: text(CV_LIMITS.jobField),
-        location: text(CV_LIMITS.jobField),
-        dates: text(CV_LIMITS.dates),
-        bullets: list(CV_LIMITS.bullets, text(CV_LIMITS.bullet, body)),
-      });
+      strictObject(
+        value,
+        path,
+        ctx,
+        {
+          type: literal("experience"),
+          id,
+          organisation: text(CV_LIMITS.jobField),
+          role: text(CV_LIMITS.jobField),
+          location: text(CV_LIMITS.jobField),
+          dates: text(CV_LIMITS.dates),
+          bullets: list(CV_LIMITS.bullets, text(CV_LIMITS.bullet, body)),
+        },
+        { style: (style, stylePath) => strictObject(style, stylePath, ctx, {}, { bulletSpaceAfterPt: styleNumber(CV_STYLE_RANGES.bulletSpaceAfterPt) }) },
+      );
       return;
     case "education":
       strictObject(value, path, ctx, {
@@ -342,6 +352,7 @@ const section = (value: unknown, path: string, ctx: Ctx) => {
         strictObject(style, stylePath, ctx, {}, {
           titleSizePt: styleNumber(CV_STYLE_RANGES.titleSizePt),
           titleLineHeight: styleNumber(CV_STYLE_RANGES.titleLineHeight),
+          titleSpaceBeforePt: styleNumber(CV_STYLE_RANGES.titleSpaceBeforePt),
         }),
     },
   );

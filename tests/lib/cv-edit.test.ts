@@ -32,6 +32,17 @@ describe("edit content", () => {
     expect(canonicalJson(fromEditContent(toEditContent(sampleCvCs)))).toBe(canonicalJson(sampleCvCs));
   });
 
+  it("keeps the spacing overrides of a heading and a job through an edit", () => {
+    const content = structuredClone(sampleCvCs);
+    content.sections[3].style = { ...content.sections[3].style, titleSpaceBeforePt: 13.11, titleLineHeight: 1.072 };
+    (content.sections[1].blocks[0] as Extract<(typeof content.sections)[number]["blocks"][number], { type: "experience" }>).style = { bulletSpaceAfterPt: 1 };
+    const state = toEditContent(content);
+    const moved = cvReducer(state, { type: "moveBullet", blockId: state.sections[1].blocks[0].id, key: (state.sections[1].blocks[0] as CvEditExperience).bullets[0].key, delta: 1 });
+    const saved = fromEditContent(moved);
+    expect(saved.sections[3].style).toEqual(content.sections[3].style);
+    expect(saved.sections[1].blocks[0]).toMatchObject({ style: { bulletSpaceAfterPt: 1 } });
+  });
+
   it("gives bullets and skill groups keys that survive a move", () => {
     const state = edit();
     const [first, second] = firstJob(state).bullets;

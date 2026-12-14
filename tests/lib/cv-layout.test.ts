@@ -168,6 +168,26 @@ describe("layoutCv (1 pt per character)", () => {
     expect(layout.fit.missingGlyphs).toEqual(["\u{1F600}"]);
   });
 
+  it("applies the Google Docs spacing overrides: space before a heading and after every bullet of a job", () => {
+    const sections = (overrides: boolean): CvContent["sections"] => [
+      { id: "work", title: "WORK", blocks: [
+        { type: "experience", id: "j1", organisation: "Org", role: "", location: "", dates: "", bullets: ["One", "Two", "Three"], ...(overrides ? { style: { bulletSpaceAfterPt: 1 } } : {}) },
+        { type: "experience", id: "j2", organisation: "Next", role: "", location: "", dates: "", bullets: [] },
+      ] },
+      { id: "skills", title: "SKILLS", style: overrides ? { titleSpaceBeforePt: 13.11, titleLineHeight: 1.072 } : undefined, blocks: [
+        { type: "skills", id: "k", groups: [{ label: "A", items: "b" }] },
+      ] },
+    ];
+    const plain = layoutCv(content(sections(false)), fake);
+    const spaced = layoutCv(content(sections(true)), fake);
+    const shift = (text: string) => baselineOf(spaced, text)! - baselineOf(plain, text)!;
+    // 1 pt after each bullet; after the last one it folds into the next job's 5 pt.
+    expect([shift("One"), shift("Two"), shift("Three"), shift("Next:")].map((value) => Number(value.toFixed(2)))).toEqual([0, 1, 2, 2]);
+    // 3.11 pt more before the heading, and its box 7.2 % taller below the baseline.
+    expect(shift("SKILLS")).toBeCloseTo(2 + 3.11, 2);
+    expect(shift("A:")).toBeCloseTo(2 + 3.11 + 1.16113 * 12 * 0.072, 2);
+  });
+
   it("keeps the separator after a skill group that ends with a no-break space, as Google Docs does", () => {
     // "A: " + 470 + "Postman" ends at 480 of 481.9; the separator does not fit after it.
     const skills = (end: string) =>
