@@ -2,6 +2,8 @@
  * Dev jobs, the first section of the Career group (owner request, 13 December 2026): the offers the owner has not
  * applied for, best chance first, then the sent applications, and everything else under More.
  */
+import type { OfferTrack } from "@/lib/jobs/tracks";
+
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 const en = {
@@ -37,6 +39,17 @@ const en = {
   loading: "Loading offers…",
   loadFailed: "Offers could not be loaded.",
   retry: "Try again",
+
+  // Tracks (owner request, 14 December 2026)
+  tracks: { fullstack: "Fullstack", frontend: "Frontend", ai: "AI" } as Record<OfferTrack, string>,
+  trackChoice: "Track",
+  trackOffers: (count: number) => `${count} ${plural(count, "offer", "offers")}`,
+  trackEmpty: (track: string) => `No ${track} offers. Switch to another track.`,
+  trackLabel: "Track",
+  // Starts with the visible label (WCAG 2.5.3).
+  trackSelectLabel: (title: string) => `Track: ${title}`,
+  trackMoved: (title: string, track: string) => `${title} moved to ${track}.`,
+  trackFailed: "The offer could not be moved.",
 
   // Mark as applied
   applyTitle: "Mark as applied",
@@ -190,6 +203,15 @@ const cs: typeof en = {
   loading: "Načítám nabídky…",
   loadFailed: "Nabídky se nepodařilo načíst.",
   retry: "Zkusit znovu",
+
+  tracks: { fullstack: "Fullstack", frontend: "Frontend", ai: "AI" },
+  trackChoice: "Stopa",
+  trackOffers: (count) => `${count} ${count === 1 ? "nabídka" : count >= 2 && count <= 4 ? "nabídky" : "nabídek"}`,
+  trackEmpty: (track) => `Žádné ${track} nabídky. Přepni na jinou stopu.`,
+  trackLabel: "Stopa",
+  trackSelectLabel: (title) => `Stopa: ${title}`,
+  trackMoved: (title, track) => `${title}: přesunuto do stopy ${track}.`,
+  trackFailed: "Nabídku se nepodařilo přesunout.",
 
   applyTitle: "Označit jako odeslanou",
   applyDescription: (title, company) => `${company ? `${title} ve firmě ${company}` : title}. Nabídka se přesune do odeslaných přihlášek.`,

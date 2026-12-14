@@ -89,7 +89,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onValueChange(option.value)}
             onKeyDown={(event) => move(event, index)}
             className={cn(
-              "focus-ring inline-flex min-h-11 min-w-0 flex-1 basis-0 items-center justify-center gap-1.5 rounded border px-2.5 text-sm transition-colors duration-150 motion-reduce:transition-none sm:min-w-24 sm:flex-none sm:basis-auto md:min-h-8 md:text-[13px]",
+              "focus-ring inline-flex min-h-11 min-w-0 flex-1 basis-0 items-center justify-center gap-1 rounded border px-1 text-sm transition-colors duration-150 motion-reduce:transition-none sm:min-w-24 sm:flex-none sm:basis-auto sm:gap-1.5 sm:px-2.5 md:min-h-8 md:text-[13px]",
               checked
                 ? "border-border-strong bg-surface font-semibold text-foreground shadow-soft"
                 : "border-transparent font-medium text-foreground-muted hover:text-foreground",
