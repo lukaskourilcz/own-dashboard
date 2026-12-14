@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
-import { checkCvPhoto, cvAssetKeys, loadCvAssets, uploadCvPhoto } from "@/components/career/cv-pdf/assets";
+import { checkCvPhoto, cvAssetKeys, loadCvAssets, missingCvAssets, uploadCvPhoto, type CvAssetKind } from "@/components/career/cv-pdf/assets";
 import type { CvAssets } from "@/components/career/cv-pdf/cv-pdf-document";
 import { downloadCvPdf, prepareCvFonts, renderCvPdf } from "@/components/career/cv-pdf/render";
 import { cvFileName, readCvContent, type CvContent, type CvIssue } from "@/lib/cv-content";
@@ -214,6 +214,13 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
     setAlert(null);
     try {
       const loaded = await loadCvAssets(content, isPreview);
+      // A PDF with an empty photo box or icon place is never made without asking; Download PDF again retries.
+      const absent = missingCvAssets(content, loaded.missing);
+      if (absent.length > 0) {
+        setMissing(loaded.missing);
+        const anyway = await confirm({ title: t.assetsMissingTitle, description: t.assetsMissing(absent.map((kind) => t.assetName[kind]).join(", ")), confirmLabel: t.downloadAnyway, cancelLabel: t.cancel });
+        if (!anyway) return;
+      }
       await downloadCvPdf({ content, assets: loaded.assets, language: current.language, role: current.role }, cvFileName(current.role, current.language));
     } catch {
       setAlert("downloadFailed");
@@ -262,7 +269,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
   const languageName = tc.languageNames[current.language];
   const docsUrl = cvEditUrl(current.doc_url);
   const photoKey = content?.header.photo?.storageKey ?? null;
-  const photoMissing = !!photoKey && missing.includes(photoKey);
+  const absentAssets = useMemo(() => (content ? missingCvAssets(content, missing) : []), [content, missing]);
   const defaultIcons = useMemo(() => ({ linkedin: profileIconKey(versions.map((row) => row.content), "linkedin"), github: profileIconKey(versions.map((row) => row.content), "github") }), [versions]);
   const ready = !!measurer && !!edit && !!content && !!renderInput && !!layout;
 
@@ -406,7 +413,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
             </div>
             {edit && <div className="hidden lg:block">{toolbar("header")}</div>}
           </div>
-          {layout && <CvFitStatus fit={layout.fit} photoMissing={photoMissing} t={t} />}
+          {layout && <CvFitStatus fit={layout.fit} absent={absentAssets} t={t} />}
           {draft && !(initial && !initial.ok) && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-information/30 bg-information-soft px-3 py-2 text-sm" role="status">
               <span className="mr-auto">{t.draftFound}</span>
@@ -467,12 +474,12 @@ const HEADER_FIELD_LABEL: Record<CvHeaderField, (t: CvEditorStrings) => string> 
 };
 
 /** Whether the page fits and what would print badly, with an icon and words, never colour alone. */
-function CvFitStatus({ fit, photoMissing, t }: { fit: CvFit; photoMissing: boolean; t: CvEditorStrings }) {
+function CvFitStatus({ fit, absent, t }: { fit: CvFit; absent: readonly CvAssetKind[]; t: CvEditorStrings }) {
   const warnings = [
     ...fit.headerTooWide.map((field) => t.headerTooWide(HEADER_FIELD_LABEL[field](t))),
     ...fit.rowsTooWide.map((row) => t.rowTooWide(row.name)),
     ...(fit.missingGlyphs.length > 0 ? [t.missingGlyphs(fit.missingGlyphs.join(" "))] : []),
-    ...(photoMissing ? [t.photoMissing] : []),
+    ...absent.map((kind) => (kind === "photo" ? t.photoMissing : t.iconMissing(t[kind]))),
   ];
   return (
     <div role="status" aria-live="polite" className="space-y-1.5 text-sm" data-testid="cv-fit">

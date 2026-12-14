@@ -22,10 +22,11 @@ vi.mock("@/components/career/cv-pdf/render", () => ({
   },
 }));
 vi.mock("@/components/career/cv-editor/pdfjs", () => ({ drawPdfPages: async () => [document.createElement("canvas")] }));
-vi.mock("@/components/career/cv-pdf/assets", () => ({
-  CV_PHOTO_TYPES: ["image/jpeg", "image/png", "image/webp"],
-  cvAssetKeys: () => [],
-  loadCvAssets: async () => ({ assets: {}, missing: [] }),
+// Keys the storage stand-in fails to load, as after a network blip or a key with no file.
+let missingKeys: string[] = [];
+vi.mock("@/components/career/cv-pdf/assets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/career/cv-pdf/assets")>()),
+  loadCvAssets: async () => ({ assets: {}, missing: missingKeys }),
   checkCvPhoto: () => null,
   uploadCvPhoto: async () => "00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000009.jpg",
 }));
@@ -42,7 +43,7 @@ vi.mock("@/components/ui/select", () => ({
 import CvEditorDialog from "@/components/career/cv-editor/cv-editor-dialog";
 import { ConfirmationProvider } from "@/components/ui/confirmation-dialog";
 import { CvSaveConflict } from "@/lib/cv-versions";
-import { sampleCvCs, sampleCvEn } from "@/lib/demo/cv-sample";
+import { SAMPLE_LINKEDIN_ICON_KEY, sampleCvCs, sampleCvEn } from "@/lib/demo/cv-sample";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -119,6 +120,7 @@ beforeEach(() => {
   renders.length = 0;
   downloads.length = 0;
   toasts.length = 0;
+  missingKeys = [];
   saves = [];
   creates = [];
   saveResult = "ok";
@@ -267,6 +269,20 @@ describe("CV editor", () => {
     expect(downloads).toHaveLength(1);
     expect(downloads[0].fileName).toBe("CV - Frontend Engineer - EN.pdf");
     expect(downloads[0].content.header.name).toBe("Alex Downloaded");
+  });
+
+  it("names a header icon that did not load and asks before downloading without it", async () => {
+    missingKeys = [SAMPLE_LINKEDIN_ICON_KEY];
+    await open(FRONTEND_EN);
+    expect(document.body.querySelector("[data-testid='cv-fit']")?.textContent).toContain("The LinkedIn icon could not be loaded, so its place stays empty.");
+    await click(button("Download PDF"));
+    expect(downloads).toHaveLength(0);
+    expect(dialogs().at(-1)!.textContent).toContain("These could not be loaded: the LinkedIn icon.");
+    await click(button("Cancel", dialogs().at(-1)!));
+    expect(downloads).toHaveLength(0);
+    await click(button("Download PDF"));
+    await click(button("Download anyway"));
+    expect(downloads).toHaveLength(1);
   });
 
   it("saves as a new version, refusing a role that already has that language", async () => {

@@ -81,7 +81,12 @@ vi.mock("@/components/career/cv-pdf/render", () => ({
     return {};
   },
 }));
-vi.mock("@/components/career/cv-pdf/assets", () => ({ loadCvAssets: async () => ({ assets: {}, missing: [] }) }));
+// Keys the storage stand-in fails to load, as after a network blip or a key with no file.
+let missingKeys: string[] = [];
+vi.mock("@/components/career/cv-pdf/assets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/career/cv-pdf/assets")>()),
+  loadCvAssets: async () => ({ assets: {}, missing: missingKeys }),
+}));
 
 // The old Settings links, as the preference store would hold them.
 const settingsLinks = { cs: "", en: "" };
@@ -93,7 +98,7 @@ vi.mock("@/lib/use-prefs", async (importOriginal) => ({
 import { ConfirmationProvider } from "@/components/ui/confirmation-dialog";
 import { CvPanel } from "@/components/panels/cv-panel";
 import { emptyCvContent } from "@/lib/cv-edit";
-import { sampleCvCs, sampleCvEn } from "@/lib/demo/cv-sample";
+import { SAMPLE_GITHUB_ICON_KEY, SAMPLE_PHOTO_KEY, sampleCvCs, sampleCvEn } from "@/lib/demo/cv-sample";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -142,6 +147,7 @@ const radio = (label: string) => [...dialog()!.querySelectorAll("label")].find((
 beforeEach(() => {
   calls.length = 0;
   downloads.length = 0;
+  missingKeys = [];
   rows = [FRONTEND_EN, FRONTEND_CS, AI_EN];
   failRead = false;
   failWrite = null;
@@ -198,6 +204,21 @@ describe("CV section", () => {
     expect(downloads).toHaveLength(1);
     expect(downloads[0].fileName).toBe("CV - Frontend Engineer - CZ.pdf");
     expect(downloads[0].input).toMatchObject({ language: "cs", role: "Frontend Engineer", content: sampleCvCs });
+  });
+
+  it("asks before downloading a PDF whose photo or icons did not load", async () => {
+    missingKeys = [SAMPLE_PHOTO_KEY, SAMPLE_GITHUB_ICON_KEY];
+    await render();
+    await click(byLabel("Download PDF: Frontend Engineer, English"));
+    expect(downloads).toHaveLength(0);
+    expect(dialog()!.textContent).toContain("Some pictures did not load");
+    expect(dialog()!.textContent).toContain("These could not be loaded: the photo, the GitHub icon.");
+    await click([...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Cancel"));
+    expect(downloads).toHaveLength(0);
+    await click(byLabel("Download PDF: Frontend Engineer, English"));
+    await click([...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Download anyway"));
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0].fileName).toBe("CV - Frontend Engineer - EN.pdf");
   });
 
   it("says when a stored CV cannot be read, and only lets it be opened", async () => {

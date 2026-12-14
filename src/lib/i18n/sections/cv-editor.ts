@@ -80,6 +80,11 @@ const en = {
   rowTooWide: (name: string) => `The line for ${name} runs into its dates.`,
   missingGlyphs: (chars: string) => `The CV font has no ${chars}. These characters would print as empty boxes.`,
   photoMissing: "The photo could not be loaded, so its box stays empty.",
+  iconMissing: (what: string) => `The ${what} icon could not be loaded, so its place stays empty.`,
+  assetsMissingTitle: "Some pictures did not load",
+  assetsMissing: (names: string) => `These could not be loaded: ${names}. The PDF would have an empty place for each. Try again in a moment, or download it anyway.`,
+  assetName: { photo: "the photo", linkedin: "the LinkedIn icon", github: "the GitHub icon" },
+  downloadAnyway: "Download anyway",
 
   previewLabel: (page: number, pages: number) => `Preview, page ${page} of ${pages}`,
   pageLabel: (page: number) => `Page ${page}`,
@@ -249,6 +254,11 @@ const cs: typeof en = {
   rowTooWide: (name) => `Řádek položky ${name} zasahuje do období vpravo.`,
   missingGlyphs: (chars) => `Písmo životopisu nemá znaky ${chars}. Vytiskly by se jako prázdné čtverečky.`,
   photoMissing: "Fotku se nepodařilo načíst, její místo zůstane prázdné.",
+  iconMissing: (what) => `Ikonu ${what} se nepodařilo načíst, její místo zůstane prázdné.`,
+  assetsMissingTitle: "Některé obrázky se nenačetly",
+  assetsMissing: (names) => `Nepodařilo se načíst: ${names}. V PDF by po nich zůstalo prázdné místo. Zkus to za chvíli znovu, nebo ho stáhni i tak.`,
+  assetName: { photo: "fotku", linkedin: "ikonu LinkedInu", github: "ikonu GitHubu" },
+  downloadAnyway: "Stáhnout i tak",
 
   previewLabel: (page, pages) => `Náhled, stránka ${page} z ${pages}`,
   pageLabel: (page) => `Stránka ${page}`,

@@ -99,8 +99,19 @@ export function CvPanel({ isPreview = false }: { isPreview?: boolean }) {
     if (!read?.ok || preparing) return;
     setPreparing(version.id);
     try {
-      const [{ downloadCvPdf }, { loadCvAssets }] = await Promise.all([import("@/components/career/cv-pdf/render"), import("@/components/career/cv-pdf/assets")]);
-      const { assets } = await loadCvAssets(read.content, isPreview);
+      const [{ downloadCvPdf }, { loadCvAssets, missingCvAssets }] = await Promise.all([import("@/components/career/cv-pdf/render"), import("@/components/career/cv-pdf/assets")]);
+      const { assets, missing } = await loadCvAssets(read.content, isPreview);
+      // A PDF with an empty photo box is never made without asking; pressing Download PDF again retries the load.
+      const absent = missingCvAssets(read.content, missing);
+      if (absent.length > 0) {
+        const anyway = await confirm({
+          title: te.assetsMissingTitle,
+          description: te.assetsMissing(absent.map((kind) => te.assetName[kind]).join(", ")),
+          confirmLabel: te.downloadAnyway,
+          cancelLabel: t.cancel,
+        });
+        if (!anyway) return;
+      }
       await downloadCvPdf({ content: read.content, assets, language: version.language, role: version.role }, cvFileName(version.role, version.language));
     } catch {
       toast.err(t.pdfFailed);

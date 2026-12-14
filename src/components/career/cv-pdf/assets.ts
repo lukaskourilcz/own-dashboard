@@ -24,6 +24,15 @@ export function cvAssetKeys(content: CvContent): string[] {
   return [photo?.storageKey, linkedin?.iconKey, github?.iconKey].filter((key): key is string => !!key);
 }
 
+export type CvAssetKind = "photo" | "linkedin" | "github";
+
+/** Which of the content's pictures a load left out, in header order, so the owner can be told before a download. */
+export function missingCvAssets(content: CvContent, missing: readonly string[]): CvAssetKind[] {
+  const { photo, linkedin, github } = content.header;
+  const slots: [CvAssetKind, string | null | undefined][] = [["photo", photo?.storageKey], ["linkedin", linkedin?.iconKey], ["github", github?.iconKey]];
+  return slots.filter(([, key]) => !!key && missing.includes(key)).map(([kind]) => kind);
+}
+
 /** Loads what the content needs. A key that fails is left out and reported, so its box stays empty. */
 export async function loadCvAssets(content: CvContent, isPreview: boolean): Promise<{ assets: CvAssets; missing: string[] }> {
   const assets: CvAssets = {};
