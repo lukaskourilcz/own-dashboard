@@ -229,6 +229,14 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
     }
   }
 
+  /** A new version is created from the editor's content, so it has to pass the same check as Save. */
+  function openSaveAs() {
+    if (!content) return;
+    const check = readCvContent(content);
+    if (!check.ok) return showProblems(check.issues);
+    setSaveAsOpen(true);
+  }
+
   async function changePhoto(file: File | null) {
     if (!file) {
       dispatch({ type: "setPhoto", key: null });
@@ -282,7 +290,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
         {downloading ? t.downloading : t.download}
       </Button>
       {where === "header" && (
-        <Button type="button" variant="ghost" onClick={() => setSaveAsOpen(true)} disabled={!ready || saving}>
+        <Button type="button" variant="ghost" onClick={openSaveAs} disabled={!ready || saving}>
           {t.saveAs}
         </Button>
       )}
@@ -356,7 +364,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
             <CvFormContext.Provider value={api}>
               <CvEditorForm content={edit} language={current.language} photo={{ ...photo, url: photoKey ? assets[photoKey] ?? null : null }} onPhoto={(file) => void changePhoto(file)} defaultIcons={defaultIcons} />
             </CvFormContext.Provider>
-            <Button type="button" variant="ghost" className="mt-4 lg:hidden" onClick={() => setSaveAsOpen(true)} disabled={saving}>
+            <Button type="button" variant="ghost" className="mt-4 lg:hidden" onClick={openSaveAs} disabled={saving}>
               {t.saveAs}
             </Button>
           </div>

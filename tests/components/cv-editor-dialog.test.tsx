@@ -261,6 +261,16 @@ describe("CV editor", () => {
     expect(saves).toHaveLength(1);
   });
 
+  it("marks an invalid field instead of opening Save as new version", async () => {
+    await open(FRONTEND_EN);
+    await type(input("Website: address"), "notaurl");
+    await click(button("Save as new version…"));
+    expect(dialogs()).toHaveLength(1);
+    expect(editorDialog().querySelector("[role='alert']")?.textContent).toContain("Fix the marked fields first.");
+    expect(document.activeElement).toBe(input("Website: address"));
+    expect(creates).toHaveLength(0);
+  });
+
   it("names the section that runs onto page 2", async () => {
     const long: CvContent = structuredClone(sampleCvEn);
     const job = long.sections[1].blocks[0] as { bullets: string[] };
