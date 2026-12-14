@@ -1226,3 +1226,15 @@ Rolling back, only after a backup: `drop table public.cover_letters, public.cv_v
 Ship order: apply it before deploying the app that comes with it. That app offers the Prague day as the default and the latest send day, which the old functions refuse in that hour after midnight. Apply it after a backup. To verify, `select proname from pg_proc where proname in ('record_job_application','update_job_application_progress') and prosrc like '%Europe/Prague%';` must list both functions.
 
 Rolling back: run the two `create function` blocks of `20260911080040_career_directory_and_application_pipeline.sql` again as `create or replace function`, with their `revoke` and `grant` lines. That only brings back the UTC day.
+
+## CV content, 14 December 2026 (unapplied)
+
+`20261214144505_cv_versions_content.sql` lets a CV version hold the CV itself. The CV section edits it in a dialog and makes the PDF in the browser; no Google API and no model is called.
+
+- `cv_versions.content jsonb`, nullable. A check accepts only an object with a numeric `schemaVersion` whose `jsonb::text` is at most 200,000 bytes, the same size check `design_carousels.deck` uses. The app validates the full format (`readCvContent` in `src/lib/cv-content.ts`) before every write and refuses anything above 100,000 bytes of JSON.
+- `doc_url` loses its `not null`. Its old check still applies to any link that is stored, so a link is still a `docs.google.com/document/d/<id>/` address. A new check, `cv_versions_link_or_content`, refuses a row with neither a link nor content.
+- The private bucket `cv-assets` (JPEG and PNG, at most 5 MiB a file) holds the photo and the two header icons under `<owner>/<file>`. The signed-in owner may read and add files in his own folder only; restrictive guards keep anon out and keep the bucket own-only next to broader policies of other features. There is no update or delete policy: the app never overwrites or deletes a file, and Remove photo only clears the reference.
+
+It only adds and relaxes. The six existing rows have a link and no content, so they pass the new check unchanged; the table policies stay own-only and cover the new column. Ship order: apply it after a backup and before deploying the app that comes with it, which reads `content`. To verify, `select column_name, is_nullable from information_schema.columns where table_name = 'cv_versions' and column_name in ('content','doc_url');` must show `YES` twice, and `select public from storage.buckets where id = 'cv-assets';` must show `false`.
+
+Rolling back: `alter table public.cv_versions drop constraint cv_versions_link_or_content;` and, only when every row has a link again, `alter table public.cv_versions alter column doc_url set not null;`. Dropping the `content` column would delete the owner's CVs; take a backup of the column first.
