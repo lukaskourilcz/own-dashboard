@@ -6,7 +6,7 @@ import type { CvContent, CvExperienceEntry } from "@/lib/cv-content";
 import type { CvLayout } from "@/lib/cv-layout/layout";
 import { PAGE_HEIGHT } from "@/lib/cv-layout/template";
 import { SAMPLE_GITHUB_ICON_KEY, SAMPLE_LINKEDIN_ICON_KEY, SAMPLE_PHOTO_KEY, sampleCvCs, sampleCvEn } from "@/lib/demo/cv-sample";
-import { pngDataUrl, solidPng } from "../helpers/png";
+import { pngDataUrl, rgbaPng, solidPng } from "../helpers/png";
 
 // The PDF exactly as it downloads, read back with pdf.js. Synthetic CVs and images made in code only.
 const assets: CvAssets = {
@@ -96,6 +96,54 @@ describe("CV PDF", () => {
       ["https://github.com/alex-example", "https://www.example.com/", "https://www.example.com/work", "https://www.linkedin.com/in/alex-example", "mailto:alex@example.com"].sort(),
     );
     expect(back.raw.match(/\/Subtype \/Image/g)).toHaveLength(3);
+  });
+
+  it("draws an uploaded icon with a transparent background over the white page, filling its 15 pt box", async () => {
+    // A blue disc on a fully transparent 256 px square, as the editor stores a logo: the transparent pixels are black
+    // with alpha 0, so a PDF that lost the alpha would print a black square around the disc.
+    const side = 256;
+    const disc = rgbaPng(side, side, (x, y) => (Math.hypot(x + 0.5 - side / 2, y + 0.5 - side / 2) <= side * 0.4 ? [10, 102, 194, 255] : [0, 0, 0, 0]));
+    const key = "00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-0000000000b1.png";
+    const content = structuredClone(sampleCvEn);
+    content.header.linkedin!.iconKey = key;
+    const { blob, layout } = await renderCvPdf({ content, assets: { ...assets, [key]: pngDataUrl(disc) }, language: "en" });
+    const box = layout.pages[0].items.find((item) => item.kind === "image" && item.storageKey === key);
+    expect(box).toMatchObject({ x: 380.7, y: 41.25, w: 15, h: 15, fit: "contain" });
+    const { x, y } = box as { x: number; y: number };
+
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    // The alpha travels as a soft mask beside the colour data.
+    expect(Buffer.from(bytes).toString("latin1")).toMatch(/\/SMask \d+ 0 R/);
+
+    // Only the box and 2 pt around it, at 8 px per point.
+    const scale = 8;
+    const margin = 2;
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = pdfjs.getDocument({ data: bytes.slice(), useSystemFonts: false });
+    const doc = await task.promise;
+    const page = await doc.getPage(1);
+    const viewport = page.getViewport({ scale, offsetX: -(x - margin) * scale, offsetY: -(y - margin) * scale });
+    const size = Math.round((15 + 2 * margin) * scale);
+    const { canvas, context } = (doc.canvasFactory as { create: (w: number, h: number) => { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } }).create(size, size);
+    await page.render({ canvas, viewport }).promise;
+    const pixels = context.getImageData(0, 0, size, size).data;
+    await task.destroy();
+    /** The colour at a point given in PDF points from the box's top left corner. */
+    const at = (dx: number, dy: number) => {
+      const index = (Math.floor((margin + dy) * scale) * size + Math.floor((margin + dx) * scale)) * 4;
+      return [pixels[index], pixels[index + 1], pixels[index + 2]];
+    };
+    const isWhite = ([r, g, b]: number[]) => r > 245 && g > 245 && b > 245;
+    const isBlue = ([r, g, b]: number[]) => Math.abs(r - 10) < 12 && Math.abs(g - 102) < 12 && Math.abs(b - 194) < 12;
+
+    expect(at(7.5, 7.5), "centre").toSatisfy(isBlue);
+    for (const [dx, dy] of [[0.5, 0.5], [14.5, 0.5], [0.5, 14.5], [14.5, 14.5]]) expect(at(dx, dy), `corner ${dx},${dy}`).toSatisfy(isWhite);
+    // The disc is 80% of the picture, so 12 pt of the box's middle row are blue, centred in the box.
+    const row = Array.from({ length: 15 * scale }, (_, column) => isBlue(at(column / scale + 0.5 / scale, 7.5)));
+    const first = row.indexOf(true);
+    const last = row.lastIndexOf(true);
+    expect((last - first + 1) / scale).toBeCloseTo(12, 0);
+    expect((first + last + 1) / 2 / scale).toBeCloseTo(7.5, 0);
   });
 
   it("names the person in the metadata and nothing else", async () => {
