@@ -187,7 +187,8 @@ function strictObject(value: unknown, path: string, ctx: Ctx, required: Shape, o
     return false;
   }
   for (const key of Object.keys(value)) {
-    if (!(key in required) && !(key in optional)) ctx.issues.push({ path: join(path, key), code: "unknownKey" });
+    // Own keys only: `in` would also find "constructor" or "toString" on Object.prototype and let them through.
+    if (!Object.hasOwn(required, key) && !Object.hasOwn(optional, key)) ctx.issues.push({ path: join(path, key), code: "unknownKey" });
   }
   for (const [key, check] of Object.entries(required)) check(value[key], join(path, key), ctx);
   for (const [key, check] of Object.entries(optional)) if (value[key] !== undefined) check(value[key], join(path, key), ctx);

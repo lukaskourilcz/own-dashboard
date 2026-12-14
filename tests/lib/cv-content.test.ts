@@ -39,6 +39,15 @@ describe("readCvContent", () => {
     ]);
   });
 
+  it("refuses keys named after Object.prototype members, also __proto__ from JSON", () => {
+    for (const key of ["constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf"]) {
+      expect(issues({ ...copy(), [key]: "x" })).toEqual([{ path: key, code: "unknownKey" }]);
+      expect(issues({ ...copy(), header: { ...copy().header, [key]: "x" } })).toEqual([{ path: `header.${key}`, code: "unknownKey" }]);
+    }
+    const stored = JSON.parse(JSON.stringify(copy()).replace('"header":{', '"header":{"__proto__":{"x":1},'));
+    expect(issues(stored)).toEqual([{ path: "header.__proto__", code: "unknownKey" }]);
+  });
+
   it("allows every length at its limit and refuses one character more", () => {
     const cases: [string, (content: CvContent, text: string) => void, number][] = [
       ["header.name", (c, t) => { c.header.name = t; }, CV_LIMITS.name],
