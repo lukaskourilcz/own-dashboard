@@ -73,7 +73,7 @@ import { CvPanel } from "@/components/panels/cv-panel";
 
 const doc = (id: string) => `https://docs.google.com/document/d/${id}/edit`;
 const version = (fields: Partial<CvVersion> & Pick<CvVersion, "id" | "role" | "language">): CvVersion => ({
-  doc_url: doc(`preview-${fields.id}-000000000000000`), note: "", sort_order: 0, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", ...fields,
+  doc_url: doc(`preview-${fields.id}-000000000000000`), content: null, note: "", sort_order: 0, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", ...fields,
 });
 const FRONTEND_EN = version({ id: "fe-en", role: "Frontend Engineer", language: "en" });
 const FRONTEND_CS = version({ id: "fe-cs", role: "Frontend Engineer", language: "cs", note: "Synthetic Czech note." });

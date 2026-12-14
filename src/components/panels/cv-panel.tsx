@@ -130,13 +130,13 @@ function CvRoleCard({
                 <>
                   <div className="flex flex-wrap gap-2">
                     <Button asChild variant="outline" size="sm">
-                      <a href={cvEditUrl(version.doc_url) ?? version.doc_url} target="_blank" rel="noreferrer" aria-label={t.openLabel(group.role, languageName)}>
+                      <a href={cvEditUrl(version.doc_url) ?? undefined} target="_blank" rel="noreferrer" aria-label={t.openLabel(group.role, languageName)}>
                         <ExternalLink aria-hidden />
                         {t.open}
                       </a>
                     </Button>
                     <Button asChild variant="outline" size="sm">
-                      <a href={cvPdfUrl(version.doc_url) ?? version.doc_url} target="_blank" rel="noreferrer" aria-label={t.pdfLabel(group.role, languageName)}>
+                      <a href={cvPdfUrl(version.doc_url) ?? undefined} target="_blank" rel="noreferrer" aria-label={t.pdfLabel(group.role, languageName)}>
                         <Download aria-hidden />
                         {t.pdf}
                       </a>

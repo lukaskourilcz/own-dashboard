@@ -72,7 +72,7 @@ export const previewCoverLetters: CoverLetter[] = [
 const doc = (id: string) => `https://docs.google.com/document/d/${id}/edit`;
 
 export const previewCvVersions: CvVersion[] = [
-  { id: "00000000-0000-4000-8000-0000000d0001", role: "Frontend Engineer", language: "en", doc_url: doc("preview-frontend-en-000000000"), note: "", sort_order: 0, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
-  { id: "00000000-0000-4000-8000-0000000d0002", role: "Frontend Engineer", language: "cs", doc_url: doc("preview-frontend-cs-000000000"), note: "Česká verze s praxí v Praze.", sort_order: 0, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
-  { id: "00000000-0000-4000-8000-0000000d0003", role: "AI-native Software Engineer", language: "en", doc_url: doc("preview-ai-native-en-0000000"), note: "", sort_order: 1, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
+  { id: "00000000-0000-4000-8000-0000000d0001", role: "Frontend Engineer", language: "en", doc_url: doc("preview-frontend-en-000000000"), content: null, note: "", sort_order: 0, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
+  { id: "00000000-0000-4000-8000-0000000d0002", role: "Frontend Engineer", language: "cs", doc_url: doc("preview-frontend-cs-000000000"), content: null, note: "Česká verze s praxí v Praze.", sort_order: 0, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
+  { id: "00000000-0000-4000-8000-0000000d0003", role: "AI-native Software Engineer", language: "en", doc_url: doc("preview-ai-native-en-0000000"), content: null, note: "", sort_order: 1, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
 ];

@@ -1,5 +1,32 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sampleCvEn } from "@/lib/demo/cv-sample";
+
+// The only network edge: the Supabase client on `cv_versions`. Each call records its payload and filters.
+type Call = { op: string; payload?: unknown; filters: [string, unknown][] };
+const calls: Call[] = [];
+let result: { data: unknown; error: unknown } = { data: null, error: null };
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({
+    from: () => {
+      const start = (op: string, payload?: unknown) => {
+        const call: Call = { op, payload, filters: [] };
+        calls.push(call);
+        const self: Record<string, unknown> = {};
+        self.eq = (column: string, value: unknown) => { call.filters.push([column, value]); return self; };
+        self.select = () => self;
+        self.single = self.maybeSingle = () => Promise.resolve(result);
+        return self;
+      };
+      return { insert: (payload: unknown) => start("insert", payload), update: (payload: unknown) => start("update", payload) };
+    },
+  }),
+}));
+
 import {
+  CvInvalidContent,
+  CvSaveConflict,
+  createCvVersion,
+  saveCvContent,
   cvCopyUrl,
   cvEditUrl,
   cvPdfUrl,
@@ -16,6 +43,7 @@ import {
 const ID = "preview-frontend-en-000000000";
 const version = (fields: Partial<CvVersion> & Pick<CvVersion, "id" | "role" | "language">): CvVersion => ({
   doc_url: `https://docs.google.com/document/d/${ID}/edit`,
+  content: null,
   note: "",
   sort_order: 0,
   created_at: "2026-12-13T10:00:00Z",
@@ -59,6 +87,7 @@ describe("Docs links", () => {
     expect(cvPdfUrl(stored!)).toBe(`https://docs.google.com/document/d/${ID}/export?format=pdf`);
     expect(cvCopyUrl(stored!)).toBe(`https://docs.google.com/document/d/${ID}/copy`);
     expect(cvPdfUrl("https://example.com/cv.pdf")).toBeNull();
+    expect(cvEditUrl(null)).toBeNull();
   });
 });
 
@@ -116,5 +145,35 @@ describe("unusedSettingsCvLinks", () => {
     expect(unusedSettingsCvLinks({ en: `https://docs.google.com/document/d/${ID}/edit?usp=sharing`, cs: `https://docs.google.com/document/d/${other}/edit` }, versions))
       .toEqual([{ language: "cs", url: `https://docs.google.com/document/d/${other}/edit` }]);
     expect(unusedSettingsCvLinks({ en: "https://example.com/cv.pdf", cs: "" }, [])).toEqual([]);
+  });
+});
+
+describe("CV content writes", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    result = { data: { id: "v1", updated_at: "2026-12-14T10:00:01Z" }, error: null };
+  });
+
+  it("creates a version with its content and refuses invalid content before any request", async () => {
+    await createCvVersion({ role: "Frontend", language: "en", doc_url: null, note: "", sort_order: 0, content: sampleCvEn });
+    expect(calls).toEqual([{ op: "insert", payload: { role: "Frontend", language: "en", doc_url: null, note: "", sort_order: 0, content: sampleCvEn }, filters: [] }]);
+    await expect(createCvVersion({ role: "Frontend", language: "en", doc_url: null, note: "", sort_order: 0, content: { ...sampleCvEn, schemaVersion: 2 } as never }))
+      .rejects.toBeInstanceOf(CvInvalidContent);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("saves content only while the row has the loaded updated_at, and says when it changed elsewhere", async () => {
+    await saveCvContent("v1", sampleCvEn, "2026-12-14T10:00:00Z");
+    expect(calls[0]).toEqual({ op: "update", payload: { content: sampleCvEn }, filters: [["id", "v1"], ["updated_at", "2026-12-14T10:00:00Z"]] });
+    result = { data: null, error: null };
+    await expect(saveCvContent("v1", sampleCvEn, "2026-12-14T09:00:00Z")).rejects.toBeInstanceOf(CvSaveConflict);
+    // Save mine over it: no condition on updated_at.
+    result = { data: { id: "v1" }, error: null };
+    await saveCvContent("v1", sampleCvEn, null);
+    expect(calls[2].filters).toEqual([["id", "v1"]]);
+    const broken = structuredClone(sampleCvEn);
+    broken.header.website!.href = "javascript:alert`1`";
+    await expect(saveCvContent("v1", broken, null)).rejects.toBeInstanceOf(CvInvalidContent);
+    expect(calls).toHaveLength(3);
   });
 });
