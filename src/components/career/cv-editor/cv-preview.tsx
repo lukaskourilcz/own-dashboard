@@ -142,7 +142,8 @@ export function CvPreview({ input, render, t }: { input: CvRenderInput; render: 
           }}>{t.retry}</Button>
         </div>
       )}
-      <div ref={scroller} className={cn("min-h-0 flex-1 overflow-auto bg-surface-inset p-4", status === "updating" && "cursor-progress")}>
+      {/* The pages scroll, so the keyboard can reach and scroll them too. */}
+      <div ref={scroller} tabIndex={0} role="region" aria-label={t.tabPreview} className={cn("focus-ring min-h-0 flex-1 overflow-auto bg-surface-inset p-4", status === "updating" && "cursor-progress")}>
         <div ref={pagesRef} className={cn("flex w-max min-w-full flex-col items-center gap-4 transition-opacity", status === "updating" && "opacity-90")} />
       </div>
     </div>
