@@ -192,6 +192,7 @@ describe("Cover letters", () => {
     expect(calls.find((call) => call.op === "insert")?.payload).toEqual({
       title: "Harbour Systems · Backend Engineer", company: "Harbour Systems", role: "Backend Engineer", language: "en",
       body: "Hello Harbour Systems,\n\nI build services.", saved_position_id: null, sent_on: null, tags: ["backend", "go"],
+      universal_track: null,
     });
     expect(container.querySelector("[data-testid='cover-letter-body']")?.textContent).toBe("Hello Harbour Systems,\n\nI build services.");
     expect(sessionStorage.length).toBe(0);
@@ -271,5 +272,74 @@ describe("Cover letters", () => {
     expect(container.querySelector("h1")?.textContent).toBe("Motivační dopis");
     expect(byLabel("Složit nový dopis", container)).toBeDefined();
     expect(container.textContent).toContain("2 dopisy");
+  });
+
+  // Universal letters (synthetic): Fullstack in English only.
+  const UNIVERSAL = letter({
+    id: "u-fs-en", title: "Universal letter: Fullstack, EN", universal_track: "fullstack",
+    body: "Hello {company} team,\n\nI would like to join you as {role}.", updated_at: "2026-12-14T08:00:00Z",
+  });
+  const cell = (track: string, language: string) => container.querySelector<HTMLElement>(`[data-testid='universal-${track}-${language}']`)!;
+
+  it("shows the universal letters by track and language, apart from the written ones", async () => {
+    rows = [NORTHWIND, CZECH, UNIVERSAL];
+    await render();
+    const block = container.querySelector("[data-testid='universal-letters']")!;
+    expect(block.querySelector("h2")?.textContent).toBe("Universal letters");
+    expect([...block.querySelectorAll("[data-testid='universal-track'] h3")].map((item) => item.textContent)).toEqual(["Fullstack", "Frontend", "AI"]);
+    expect(cell("fullstack", "en").textContent).toContain("11 words · updated 14 Dec");
+    expect(cell("fullstack", "en").textContent).toContain("Hello {company} team,");
+    expect(cell("fullstack", "cs").textContent).toContain("Not written yet");
+    expect(byLabel("Create: Fullstack, Czech", cell("fullstack", "cs"))).toBeDefined();
+    expect(block.querySelectorAll("button[aria-label^='Create:']")).toHaveLength(5);
+    // It is not one of the sent or written letters.
+    expect(rowTitles()).toEqual(["Ukázková firma · Vývojář", "Northwind Labs · Frontend Engineer"]);
+    expect(container.textContent).toContain("2 letters");
+
+    await click(byLabel("Copy: Fullstack, English", container));
+    expect(clipboard).toHaveBeenCalledWith(UNIVERSAL.body);
+    await click(byLabel("Open: Fullstack, English", container));
+    expect(container.querySelector("[data-testid='cover-letter-body']")?.textContent).toBe(UNIVERSAL.body);
+    expect(container.textContent).toContain("Universal: Fullstack");
+    expect(container.textContent).not.toContain("Not sent");
+    await click(byLabel("All letters", container));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Open: Fullstack, English");
+  });
+
+  it("creates a missing universal letter with its track and language set, and edits one without a company or date", async () => {
+    rows = [UNIVERSAL];
+    await render();
+    await click(byLabel("Create: AI, Czech", container));
+    expect(container.querySelector("h2")?.textContent).toBe("New universal letter: AI, Czech");
+    expect(field("Title").value).toBe("Universal letter: AI, CZ");
+    expect([...container.querySelectorAll("label")].map((item) => item.textContent)).toEqual(["Title", "Tags (comma separated)", "Text"]);
+    act(() => setValue(field("Text") as unknown as HTMLTextAreaElement, "Dobrý den,\n\nrád bych ve firmě {firma} pracoval jako {pozice}."));
+    await act(async () => { container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await settle();
+    expect(calls.find((call) => call.op === "insert")?.payload).toEqual({
+      title: "Universal letter: AI, CZ", company: "", role: "", language: "cs",
+      body: "Dobrý den,\n\nrád bych ve firmě {firma} pracoval jako {pozice}.", saved_position_id: null, sent_on: null, tags: [],
+      universal_track: "ai",
+    });
+    await click(byLabel("All letters", container));
+    expect(cell("ai", "cs").textContent).not.toContain("Not written yet");
+
+    await click(byLabel("Edit: Fullstack, English", container));
+    expect(container.querySelector("h2")?.textContent).toBe("Edit universal letter: Fullstack, English");
+    act(() => setValue(field("Title"), "Fullstack, short"));
+    await act(async () => { container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await settle();
+    const update = calls.find((call) => call.op === "update")!;
+    expect(update.filters).toEqual([["id", "u-fs-en"]]);
+    expect(update.payload).toMatchObject({ title: "Fullstack, short", company: "", sent_on: null, saved_position_id: null, universal_track: "fullstack", language: "en" });
+  });
+
+  it("names the universal letters in Czech", async () => {
+    document.documentElement.lang = "cs";
+    rows = [UNIVERSAL];
+    await render();
+    expect(container.querySelector("[data-testid='universal-letters'] h2")?.textContent).toBe("Univerzální dopisy");
+    expect(byLabel("Vytvořit: Fullstack, Čeština", container)).toBeDefined();
+    expect(cell("fullstack", "cs").textContent).toContain("Zatím nenapsaný");
   });
 });

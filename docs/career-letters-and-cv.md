@@ -6,6 +6,17 @@ Added 13 December 2026 at the owner's request. Cover letters and CV are the seco
 
 `/cover-letters`, Motivační dopis in Czech. The owner keeps the letters he wrote here and composes new ones from their paragraphs.
 
+### Universal letters
+
+Since 14 December 2026 (owner request) the section opens with **Universal letters / Univerzální dopisy**: one letter for each track of Dev jobs (Fullstack, Frontend, AI) in English and in Czech, six in all. Each shows its language, word count, last change and first lines, with **Open**, **Copy** and **Edit**, or **Create** when it is missing. Create opens the editor with the track and language set and the title filled in ("Universal letter: AI, CZ"). A universal letter has a title, tags and text only: no company, role, offer or sent date, and its language stays fixed. Write `{company}` and `{role}` (or `{firma}` and `{pozice}`) where the company and role go.
+
+A universal letter is never listed among the letters below, never counted in their number and never marked as sent. Where it helps:
+
+- The composer lists the universal letter of the offer's track in the letter's language first and opens it, named "Universal: AI". For another company the typed role picks the track.
+- Mark as applied lists the universal letters of the offer's track first, the one in the offer's language first, as "Universal: AI, EN". It picks one when the offer has no letter in Cover letters, no Drive letter and no letter saved with the offer, sends it with the placeholders filled in from the offer and leaves it unsent, ready for the next offer. The check for another company's name works as for every letter.
+
+The dashboard does not write these letters. The first six were put together from the owner's own sent letters and inserted straight into the database after the migration; he edits them here. Their text is never in the repository, which holds only the synthetic preview letters.
+
 ### The list
 
 The letters show newest change first, each with its title, language, the day it was sent or Not sent, and the offer it was written for. A title made of the company and role is not repeated under itself. Search matches every word in the title, company, role, tags and text, case and accents ignored. A filter shows all letters, English only or Czech only. A letter opens in full with Copy, Edit and Delete; Delete asks first.
@@ -30,7 +41,7 @@ Unfinished work is kept in the browser tab (`sessionStorage`, key `od.coverLette
 
 ### Data
 
-`cover_letters` holds the title, company, role, language (`en` or `cs`), text, sent date, tags and an optional `saved_position_id`. The policies are own-only, and a letter can point only at the owner's own saved offer. When Mark as applied removes a saved offer, its letters keep their text and lose the link (`on delete set null`). Mark as applied writes `sent_on` on the letter that went out, unless the letter already has one. It fills the letter's placeholders from the offer, and when an offer without a company leaves `{company}` or `{firma}` in the letter, it asks for the company before it saves. Dev jobs reads only the ids and offer links of letters, never their text. See [Career pipeline](career-pipeline.md).
+`cover_letters` holds the title, company, role, language (`en` or `cs`), text, sent date, tags, an optional `saved_position_id` and, for a universal letter, `universal_track` (`fullstack`, `frontend` or `ai`). A universal letter has an empty company and no sent date, and the database keeps one per owner, track and language. The policies are own-only, and a letter can point only at the owner's own saved offer. When Mark as applied removes a saved offer, its letters keep their text and lose the link (`on delete set null`). Mark as applied writes `sent_on` on the letter that went out, unless the letter already has one. It fills the letter's placeholders from the offer, and when an offer without a company leaves `{company}` or `{firma}` in the letter, it asks for the company before it saves. Dev jobs reads only the ids and offer links of letters, never their text. See [Career pipeline](career-pipeline.md).
 
 ## CV
 
@@ -81,6 +92,8 @@ The CV links that used to sit in Settings are gone from Settings. When the old p
 `20261213205804_cover_letters_and_cv_versions.sql` adds both tables. It only adds; nothing is dropped or rewritten. Until it is applied, both sections show a load failure with Try again, and Dev jobs works without letter links.
 
 `20261214144505_cv_versions_content.sql` adds `cv_versions.content`, makes the Google Docs link optional (a row needs content or a link) and adds the private `cv-assets` bucket (JPEG and PNG up to 5 MB) with own-only read and upload policies. It only adds and relaxes; no row changes. Apply it before the app that uses it is deployed. See the [migration guide](migration-guide.md).
+
+`20261214190920_career_tracks.sql` adds `saved_job_positions.track` and `cover_letters.universal_track`, each null or one of `fullstack`, `frontend`, `ai`, and a unique index on owner, universal track and language. It only adds; every existing row keeps a null track. The app reads `universal_track` with every letter, so apply it before the app is deployed; until then Cover letters shows a load failure.
 
 ## Exports
 

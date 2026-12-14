@@ -41,6 +41,7 @@ Home and login may breathe. Work, Projects, Opportunities, Career, Money, and In
 - `StatusBadge` is the canonical label/marker/tone presentation for shared project, opportunity, organization, inbox, invoice, and health states.
 - `EntityBadge` shows relationships without pretending they are statuses.
 - `Metric` creates compact border-led measures instead of repeating equal cards.
+- `SegmentedControl` (`src/components/ui/segmented-control.tsx`) picks one of two to five options in a row, such as the Dev jobs track. It is a radio group: arrow keys move and select, Home and End jump, and one Tab stop sits on the selected segment. The selected segment is raised, outlined and bold, so it reads without colour. On phones the segments share the full width with 44 px targets. An optional badge (a count) has its own spoken words.
 - `BrandMark` is the name-independent shell/auth/icon placement contract.
 - Home uses `ExecutionHome`: five active backlog rows and up to five saved Career positions awaiting applications. Its two queues use the established list and card primitives. Daily focus, calendar context and customization are absent from Home. Strategy rows show editable JA / AI execution categories. Project cost details keep recurring estimates, payments, usage periods and credits distinct.
 

@@ -1,19 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { CompanyLogo } from "@/components/career/company-logo";
 import { MarkAppliedDialog } from "@/components/career/mark-applied-dialog";
 import { useCoverLetterLinks } from "@/components/career/use-career-library";
-import { useOfferVisibility } from "@/components/career/use-offer-visibility";
+import { useOfferTrack, useOfferVisibility } from "@/components/career/use-offer-visibility";
+import { useTrackChoice } from "@/components/career/use-track-choice";
 import type { LetterIntent } from "@/components/panels/cover-letters-panel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SimpleSelect } from "@/components/ui/select";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useLang } from "@/lib/i18n";
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import { formatOfferDate, formatScorePercent, offerNote, offerScore } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
+import { OFFER_TRACKS, isOfferTrack, offerTrack, offersOfTrack, trackCounts, type OfferTrack } from "@/lib/jobs/tracks";
 import type { EntityStatus } from "@/lib/queries/entities";
 import type { JobApplication, SavedJobPosition, Updater } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -23,7 +27,8 @@ export const OFFER_PAGE = 10;
 
 /**
  * The first card of Dev jobs: the saved offers the owner has not applied for, best chance first, each with its
- * logo, the ad link, the chance, its letter and the two decisions that remove it from the list.
+ * logo, the ad link, the chance, its letter and the two decisions that remove it from the list. A toggle shows one
+ * track at a time (Fullstack, Frontend or AI, owner request 14 December 2026), and each offer can move to another.
  */
 export function OfferList({
   offers,
@@ -49,6 +54,12 @@ export function OfferList({
   const [expanded, setExpanded] = useState(false);
   const [markFor, setMarkFor] = useState<SavedJobPosition | null>(null);
   const visibility = useOfferVisibility(setSavedPositions);
+  const trackChange = useOfferTrack(setSavedPositions);
+  const [track, setTrack] = useTrackChoice();
+  const counts = useMemo(() => trackCounts(offers), [offers]);
+  const shown = useMemo(() => offersOfTrack(offers, track), [offers, track]);
+  // Where the last moved offer went, said once and shown until the track changes.
+  const [moved, setMoved] = useState("");
   // Only which offers have letters, never the letters' text (owner's letters stay in Cover letters).
   const links = useCoverLetterLinks(isPreview);
   const lettersByOffer = useMemo(() => {
@@ -75,19 +86,41 @@ export function OfferList({
     const links = listRef.current?.querySelectorAll<HTMLElement>("[data-offer-title]");
     const target = links && links.length > 0 ? links[Math.min(index, links.length - 1)] : headingRef.current;
     target?.focus();
-  }, [offers]);
+  }, [shown]);
 
-  const visible = expanded ? offers : offers.slice(0, OFFER_PAGE);
+  const visible = expanded ? shown : shown.slice(0, OFFER_PAGE);
   const loading = !status.ready && !status.failed;
+  const showTracks = status.ready && offers.length > 0;
+
+  function chooseTrack(next: OfferTrack) {
+    setTrack(next);
+    setExpanded(false);
+    setMoved("");
+  }
 
   return (
     <Card>
-      <div className="border-b border-border px-4 py-3 sm:px-[18px]">
-        <h2 id="dev-jobs-offers-title" ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
-          {t.unansweredTitle(status.ready ? offers.length : 0)}
-        </h2>
-        <p className="mt-0.5 text-xs text-foreground-muted">{t.chanceNote}</p>
+      <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-[18px]">
+        <div className="min-w-0">
+          <h2 id="dev-jobs-offers-title" ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
+            {t.unansweredTitle(status.ready ? offers.length : 0)}
+          </h2>
+          <p className="mt-0.5 text-xs text-foreground-muted">{t.chanceNote}</p>
+        </div>
+        {showTracks && (
+          <SegmentedControl
+            aria-label={t.trackChoice}
+            value={track}
+            onValueChange={chooseTrack}
+            options={OFFER_TRACKS.map((value) => ({ value, label: t.tracks[value], badge: counts[value], badgeLabel: t.trackOffers(counts[value]) }))}
+            className="sm:shrink-0"
+          />
+        )}
       </div>
+      {/* Always present once the list is there, so the move is announced. */}
+      {showTracks && (
+        <p role="status" className={moved ? "border-b border-border px-4 py-2 text-xs text-foreground-muted sm:px-[18px]" : "sr-only"}>{moved}</p>
+      )}
       {loading ? (
         <p role="status" className="px-4 py-6 text-sm text-foreground-muted sm:px-[18px]">{t.loading}</p>
       ) : status.failed ? (
@@ -97,6 +130,8 @@ export function OfferList({
         </div>
       ) : offers.length === 0 ? (
         <p className="px-4 py-6 text-sm text-foreground-muted sm:px-[18px]">{t.empty}</p>
+      ) : shown.length === 0 ? (
+        <p className="px-4 py-6 text-sm text-foreground-muted sm:px-[18px]" data-testid="dev-jobs-track-empty">{t.trackEmpty(t.tracks[track])}</p>
       ) : (
         <>
           <ul ref={listRef} className="divide-y divide-border">
@@ -105,6 +140,7 @@ export function OfferList({
                 key={offer.id}
                 offer={offer}
                 dismissing={visibility.isPending && visibility.variables?.offer.id === offer.id}
+                moving={trackChange.isPending && trackChange.variables?.offer.id === offer.id}
                 letters={lettersByOffer.get(offer.id)}
                 onOpenLetters={onOpenLetters}
                 onMarkApplied={() => setMarkFor(offer)}
@@ -113,13 +149,22 @@ export function OfferList({
                   pendingFocus.current = index;
                   visibility.mutate({ offer, dismiss: true }, { onError: () => { pendingFocus.current = null; } });
                 }}
+                onTrackChange={(next) => {
+                  if (next === offerTrack(offer)) return;
+                  // The offer leaves this track: focus goes to the row that takes its place.
+                  pendingFocus.current = index;
+                  trackChange.mutate({ offer, track: next }, {
+                    onSuccess: () => setMoved(t.trackMoved(offer.title, t.tracks[next])),
+                    onError: () => { pendingFocus.current = null; },
+                  });
+                }}
               />
             ))}
           </ul>
-          {offers.length > OFFER_PAGE && (
+          {shown.length > OFFER_PAGE && (
             <div className="border-t border-border px-4 py-2.5 sm:px-[18px]">
               <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
-                {expanded ? t.showFewer : t.showAll(offers.length)}
+                {expanded ? t.showFewer : t.showAll(shown.length)}
               </Button>
             </div>
           )}
@@ -146,21 +191,27 @@ export function OfferList({
 function OfferRow({
   offer,
   dismissing,
+  moving,
   letters,
   onOpenLetters,
   onMarkApplied,
   onDismiss,
+  onTrackChange,
 }: {
   offer: SavedJobPosition;
   dismissing: boolean;
+  /** Its track change is being saved. */
+  moving: boolean;
   /** The offer's letters in Cover letters: how many, and the newest to open. */
   letters?: { count: number; newest: { id: string } };
   onOpenLetters?: (intent: LetterIntent) => void;
   onMarkApplied: () => void;
   onDismiss: () => void;
+  onTrackChange: (track: OfferTrack) => void;
 }) {
   const { lang } = useLang();
   const t = devJobs[lang];
+  const trackId = useId();
   const score = offerScore(offer);
   const note = offerNote(offer.notes);
   const driveLetter = offer.cover_letter_url && isGoogleLetterUrl(offer.cover_letter_url) ? offer.cover_letter_url : null;
@@ -222,6 +273,19 @@ function OfferRow({
           <Button variant="ghost" size="sm" onClick={onDismiss} disabled={dismissing} aria-label={t.dismissLabel(offer.title)}>
             {t.dismiss}
           </Button>
+          <div className="flex items-center gap-1.5">
+            <label htmlFor={trackId} className="text-xs text-foreground-muted">{t.trackLabel}</label>
+            <SimpleSelect
+              id={trackId}
+              aria-label={t.trackSelectLabel(offer.title)}
+              value={offerTrack(offer)}
+              // Not disabled while the move saves: a disabled select drops keyboard focus, and a failed save keeps
+              // the offer here. A second pick during the save is ignored.
+              onValueChange={(value) => { if (!moving && isOfferTrack(value)) onTrackChange(value); }}
+              options={OFFER_TRACKS.map((value) => ({ value, label: t.tracks[value] }))}
+              className="w-auto min-w-[6.75rem] text-base md:h-7 md:text-xs"
+            />
+          </div>
         </div>
       </div>
     </li>

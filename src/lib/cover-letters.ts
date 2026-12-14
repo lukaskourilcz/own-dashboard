@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/client";
 import { foldName } from "@/lib/jobs/research";
 import type { LetterLanguage } from "@/lib/jobs/letter-helper";
+import { isOfferTrack, offerTrack, type OfferTrack } from "@/lib/jobs/tracks";
 import type { JobApplication, SavedJobPosition } from "@/lib/types";
 
 /**
@@ -23,12 +24,18 @@ export type CoverLetter = {
   tags: string[];
   created_at: string;
   updated_at: string;
+  /**
+   * Set on a universal letter (20261214190920): the one letter for this track and language, kept with an empty
+   * company and no sent date. It is offered first for an offer of its track and never counts as sent.
+   */
+  universal_track?: OfferTrack | null;
 };
 
 /** Only which offers have letters, for Dev jobs, without the bodies. */
 export type CoverLetterLink = Pick<CoverLetter, "id" | "saved_position_id" | "updated_at">;
 
-export type CoverLetterInput = Pick<CoverLetter, "title" | "company" | "role" | "language" | "body" | "saved_position_id" | "sent_on" | "tags">;
+export type CoverLetterInput = Pick<CoverLetter, "title" | "company" | "role" | "language" | "body" | "saved_position_id" | "sent_on" | "tags">
+  & { universal_track: OfferTrack | null };
 
 export const COVER_LETTER_READ_LIMIT = 500;
 export const COVER_LETTER_BODY_MAX = 20000;
@@ -37,7 +44,7 @@ export const COVER_LETTER_FIELD_MAX = 200;
 export const COVER_LETTER_TAGS_MAX = 20;
 /** Mark as applied lists at most this many letters for one offer. */
 export const OFFER_LETTER_LIMIT = 20;
-const COLUMNS = "id,title,company,role,language,body,saved_position_id,sent_on,tags,created_at,updated_at";
+const COLUMNS = "id,title,company,role,language,body,saved_position_id,sent_on,tags,created_at,updated_at,universal_track";
 
 /** The owner's letters, newest change first. Own-only RLS decides what is visible. */
 export async function fetchCoverLetters(): Promise<CoverLetter[]> {
@@ -62,39 +69,62 @@ export async function fetchCoverLetterLinks(): Promise<CoverLetterLink[]> {
   return (data ?? []) as CoverLetterLink[];
 }
 
+type OfferForLetters = Pick<SavedJobPosition, "id" | "company" | "title" | "track">;
+
 /**
- * The letters Mark as applied offers for one offer: the ones written for it, then the ones for the same company
- * (folded the way applications are matched), newest first, at most twenty. A database filter cannot fold accents
- * and legal suffixes, so the company match reads only ids and company names, and the texts of the matches after.
+ * The letters Mark as applied offers for one offer: the universal letters of the offer's track, then the ones
+ * written for it, then the ones for the same company (folded the way applications are matched), newest first, at
+ * most twenty. A database filter cannot fold accents and legal suffixes, so the company match reads only ids and
+ * company names, and the texts of the matches after.
  */
-export async function fetchLettersForOffer(offer: Pick<SavedJobPosition, "id" | "company">): Promise<CoverLetter[]> {
+export async function fetchLettersForOffer(offer: OfferForLetters): Promise<CoverLetter[]> {
   const client = createClient();
   const company = foldName(offer.company);
-  const [linked, names] = await Promise.all([
+  const [linked, names, universal] = await Promise.all([
     client.from("cover_letters").select(COLUMNS).eq("saved_position_id", offer.id).order("updated_at", { ascending: false }).limit(OFFER_LETTER_LIMIT),
     company
       ? client.from("cover_letters").select("id,company").order("updated_at", { ascending: false }).limit(COVER_LETTER_READ_LIMIT)
       : Promise.resolve({ data: [], error: null }),
+    // At most one per language.
+    client.from("cover_letters").select(COLUMNS).eq("universal_track", offerTrack(offer)).limit(2),
   ]);
   if (linked.error) throw linked.error;
   if (names.error) throw names.error;
+  if (universal.error) throw universal.error;
   const linkedRows = (linked.data ?? []) as CoverLetter[];
+  const universalRows = (universal.data ?? []) as CoverLetter[];
   const known = new Set(linkedRows.map((letter) => letter.id));
   const ids = ((names.data ?? []) as Pick<CoverLetter, "id" | "company">[])
     .filter((letter) => !known.has(letter.id) && foldName(letter.company) === company)
     .map((letter) => letter.id)
     .slice(0, OFFER_LETTER_LIMIT);
-  if (ids.length === 0) return lettersForOffer(linkedRows, offer);
+  if (ids.length === 0) return offerLetterChoices([...universalRows, ...linkedRows], offer);
   const same = await client.from("cover_letters").select(COLUMNS).in("id", ids);
   if (same.error) throw same.error;
-  return lettersForOffer([...linkedRows, ...((same.data ?? []) as CoverLetter[])], offer);
+  return offerLetterChoices([...universalRows, ...linkedRows, ...((same.data ?? []) as CoverLetter[])], offer);
 }
 
-/** Linked letters first, then the same folded company, newest first, each once. */
+/** Whether a letter is a universal letter (it has a track). */
+export const isUniversalLetter = (letter: Pick<CoverLetter, "universal_track">): boolean => isOfferTrack(letter.universal_track);
+
+/** The universal letters of one track, the given language first. */
+export function universalLetters(letters: readonly CoverLetter[], track: OfferTrack, language?: LetterLanguage): CoverLetter[] {
+  return letters
+    .filter((letter) => letter.universal_track === track)
+    .sort((a, b) => Number(b.language === language) - Number(a.language === language) || a.language.localeCompare(b.language));
+}
+
+/** What Mark as applied lists for an offer: the universal letters of its track, then `lettersForOffer`. */
+export function offerLetterChoices(letters: readonly CoverLetter[], offer: OfferForLetters): CoverLetter[] {
+  return [...universalLetters(letters, offerTrack(offer)), ...lettersForOffer(letters, offer)];
+}
+
+/** Linked letters first, then the same folded company, newest first, each once. Universal letters are left out. */
 export function lettersForOffer(letters: readonly CoverLetter[], offer: Pick<SavedJobPosition, "id" | "company">): CoverLetter[] {
   const company = foldName(offer.company);
   const seen = new Set<string>();
   return letters
+    .filter((letter) => !isUniversalLetter(letter))
     .filter((letter) => letter.saved_position_id === offer.id || (!!company && foldName(letter.company) === company))
     .sort((a, b) => Number(b.saved_position_id === offer.id) - Number(a.saved_position_id === offer.id) || b.updated_at.localeCompare(a.updated_at))
     .filter((letter) => {
@@ -518,15 +548,16 @@ export type SourceParagraph = { text: string; key: string; number: number; count
 export type SourceGroup = Omit<LetterSource, "body"> & { paragraphs: SourceParagraph[]; all: SourceParagraph[] };
 
 /**
- * The composer's paragraph groups in one language: letters that share words with the target role first, then the
- * newest. A paragraph that appears in several letters is listed once, in the first group that has it, with the
+ * The composer's paragraph groups in one language: the source keyed `first` (the universal letter of the target's
+ * track), then letters that share words with the target role, then the newest. A paragraph that appears in several letters is listed once, in the first group that has it, with the
  * number of letters it is in. `all` keeps every paragraph of the letter for "Use whole letter".
  */
-export function paragraphGroups(sources: readonly LetterSource[], language: LetterLanguage, targetRole: string): SourceGroup[] {
+export function paragraphGroups(sources: readonly LetterSource[], language: LetterLanguage, targetRole: string, first?: string): SourceGroup[] {
   const ordered = sources
     .filter((source) => source.language === language)
     .map((source) => ({ source, overlap: wordOverlap(source.role || source.title, targetRole) }))
-    .sort((a, b) => b.overlap - a.overlap || (b.source.date ?? "").localeCompare(a.source.date ?? "") || a.source.key.localeCompare(b.source.key))
+    .sort((a, b) => Number(b.source.key === first) - Number(a.source.key === first)
+      || b.overlap - a.overlap || (b.source.date ?? "").localeCompare(a.source.date ?? "") || a.source.key.localeCompare(b.source.key))
     .map(({ source }) => source);
   const counts = new Map<string, number>();
   const split = ordered.map((source) => {

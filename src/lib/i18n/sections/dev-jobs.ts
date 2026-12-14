@@ -2,6 +2,8 @@
  * Dev jobs, the first section of the Career group (owner request, 13 December 2026): the offers the owner has not
  * applied for, best chance first, then the sent applications, and everything else under More.
  */
+import type { OfferTrack } from "@/lib/jobs/tracks";
+
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 const en = {
@@ -38,6 +40,17 @@ const en = {
   loadFailed: "Offers could not be loaded.",
   retry: "Try again",
 
+  // Tracks (owner request, 14 December 2026)
+  tracks: { fullstack: "Fullstack", frontend: "Frontend", ai: "AI" } as Record<OfferTrack, string>,
+  trackChoice: "Track",
+  trackOffers: (count: number) => `${count} ${plural(count, "offer", "offers")}`,
+  trackEmpty: (track: string) => `No ${track} offers. Switch to another track.`,
+  trackLabel: "Track",
+  // Starts with the visible label (WCAG 2.5.3).
+  trackSelectLabel: (title: string) => `Track: ${title}`,
+  trackMoved: (title: string, track: string) => `${title} moved to ${track}.`,
+  trackFailed: "The offer could not be moved.",
+
   // Mark as applied
   applyTitle: "Mark as applied",
   applyDescription: (title: string, company: string | null) => `${company ? `${title} at ${company}` : title}. The offer moves to Sent applications.`,
@@ -47,6 +60,8 @@ const en = {
   letterStored: "Letter saved with the offer",
   letterNone: "No letter",
   libraryLetter: (title: string, language: string, date: string) => `${title}, ${language}, ${date}`,
+  /** "Universal: AI, EN". */
+  universalLetter: (label: string, language: string) => `${label}, ${language}`,
   driveLink: "Google Drive link",
   driveLinkInvalid: "Enter a Google Drive document link.",
   applyCompany: "Company",
@@ -191,6 +206,15 @@ const cs: typeof en = {
   loadFailed: "Nabídky se nepodařilo načíst.",
   retry: "Zkusit znovu",
 
+  tracks: { fullstack: "Fullstack", frontend: "Frontend", ai: "AI" },
+  trackChoice: "Zaměření",
+  trackOffers: (count) => `${count} ${count === 1 ? "nabídka" : count >= 2 && count <= 4 ? "nabídky" : "nabídek"}`,
+  trackEmpty: (track) => `Žádné ${track} nabídky. Přepni na jiné zaměření.`,
+  trackLabel: "Zaměření",
+  trackSelectLabel: (title) => `Zaměření: ${title}`,
+  trackMoved: (title, track) => `${title}: přesunuto do zaměření ${track}.`,
+  trackFailed: "Nabídku se nepodařilo přesunout.",
+
   applyTitle: "Označit jako odeslanou",
   applyDescription: (title, company) => `${company ? `${title} ve firmě ${company}` : title}. Nabídka se přesune do odeslaných přihlášek.`,
   applyDate: "Odesláno dne",
@@ -199,6 +223,7 @@ const cs: typeof en = {
   letterStored: "Dopis uložený u nabídky",
   letterNone: "Bez dopisu",
   libraryLetter: (title, language, date) => `${title}, ${language}, ${date}`,
+  universalLetter: (label, language) => `${label}, ${language}`,
   driveLink: "Odkaz na Google Drive",
   driveLinkInvalid: "Vlož odkaz na dokument v Google Drive.",
   applyCompany: "Firma",

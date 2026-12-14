@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowLeft, PenLine, Plus } from "lucide-react";
 import { composerStart, LetterComposer } from "@/components/career/letter-composer";
 import { clearDraft, draftHasContent, useStoredDraft, type ComposerDraft, type LetterForm } from "@/components/career/letter-draft";
-import { emptyLetterForm, LetterEditor, letterToForm } from "@/components/career/letter-editor";
+import { emptyLetterForm, LetterEditor, letterToForm, universalLetterForm } from "@/components/career/letter-editor";
 import { useCoverLetters } from "@/components/career/use-career-library";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,7 +15,10 @@ import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/components/ui/toast";
 import { useLang } from "@/lib/i18n";
 import { coverLetters as strings } from "@/lib/i18n/sections/cover-letters";
+import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import {
+  countWords,
+  isUniversalLetter,
   matchesSearch,
   paragraphKey,
   storedLetters,
@@ -24,6 +27,7 @@ import {
   type StoredLetter,
 } from "@/lib/cover-letters";
 import { formatOfferDate, unansweredOffers } from "@/lib/jobs/offers";
+import { OFFER_TRACKS, type OfferTrack } from "@/lib/jobs/tracks";
 import type { EntityStatus } from "@/lib/queries/entities";
 import type { JobApplication, SavedJobPosition } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -40,8 +44,9 @@ type View =
 type LanguageFilter = "all" | LetterLanguage;
 
 /**
- * Cover letters (owner request, 13 December 2026): the letters the owner wrote, one letter to read, copy, edit or
- * delete, and the composer that builds a new letter from their paragraphs. No model is called.
+ * Cover letters (owner request, 13 December 2026): the three universal letters in English and Czech (14 December
+ * 2026), the letters the owner wrote, one letter to read, copy, edit or delete, and the composer that builds a new
+ * letter from their paragraphs. No model is called.
  */
 export function CoverLettersPanel({
   isPreview = false,
@@ -98,6 +103,15 @@ export function CoverLettersPanel({
     setFresh(false);
     if (draft.kind === "compose") setView({ kind: "compose", start: draft, restored: true });
     else setView({ kind: "edit", id: draft.letterId, form: draft.form, restored: true });
+  }
+
+  // Universal letters have their own block; the list below holds the letters written for companies.
+  const universal = useMemo(() => library.letters.filter(isUniversalLetter), [library.letters]);
+  const written = useMemo(() => library.letters.filter((letter) => !isUniversalLetter(letter)), [library.letters]);
+
+  function createUniversal(track: OfferTrack, language: LetterLanguage) {
+    const title = t.universalLetterTitle(devJobs[lang].tracks[track], t.languageBadge[language]);
+    setView({ kind: "edit", id: null, form: universalLetterForm(track, language, title), restored: false });
   }
 
   const offerChoices = (current: string | null) => {
@@ -195,7 +209,7 @@ export function CoverLettersPanel({
       <Card className="px-4 py-6 sm:px-[18px]"><p role="status" className="text-sm text-foreground-muted">{t.loading}</p></Card>
     ) : (
       <LettersList
-        letters={library.letters}
+        letters={written}
         offers={savedPositions}
         loading={false}
         failed={library.failed}
@@ -207,8 +221,17 @@ export function CoverLettersPanel({
   } else {
     content = (
       <div className="space-y-4">
+        {!library.loading && !library.failed && (
+          <UniversalLetters
+            letters={universal}
+            returnTo={returnTo}
+            onOpen={(id) => setView({ kind: "letter", id })}
+            onEdit={(letter) => setView({ kind: "edit", id: letter.id, form: letterToForm(letter), restored: false })}
+            onCreate={createUniversal}
+          />
+        )}
         <LettersList
-          letters={library.letters}
+          letters={written}
           offers={savedPositions}
           loading={library.loading}
           failed={library.failed}
@@ -233,6 +256,7 @@ export function CoverLettersPanel({
                   saved_position_id: stored.offerId ?? null,
                   sent_on: stored.sentOn,
                   tags: [],
+                  universal_track: null,
                 });
                 toast.ok(t.addedToLibrary);
               } catch {
@@ -358,6 +382,7 @@ function LettersList({
 function LetterMeta({ letter, offer }: { letter: CoverLetter; offer?: SavedJobPosition }) {
   const { lang } = useLang();
   const t = strings[lang];
+  const track = letter.universal_track;
   const subtitle = [letter.company, letter.role].filter(Boolean).join(" · ");
   // A title made of the company and role is not repeated under itself.
   const showSubtitle = !!subtitle && subtitle !== letter.title;
@@ -368,7 +393,8 @@ function LetterMeta({ letter, offer }: { letter: CoverLetter; offer?: SavedJobPo
         <span aria-hidden>{t.languageBadge[letter.language]}</span>
         <span className="sr-only">{t.languageNames[letter.language]}</span>
       </span>
-      <span>{letter.sent_on ? t.sent(formatOfferDate(letter.sent_on, lang)) : t.notSent}</span>
+      {/* A universal letter is never sent; it says which track it is for. */}
+      <span>{track ? t.universalShort(devJobs[lang].tracks[track]) : letter.sent_on ? t.sent(formatOfferDate(letter.sent_on, lang)) : t.notSent}</span>
       {letter.saved_position_id && <span>{offer ? `${t.forOffer}: ${offer.title}` : t.forOffer}</span>}
     </div>
   );
@@ -429,6 +455,96 @@ function LetterView({
         <p className="max-w-prose whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid="cover-letter-body">{letter.body}</p>
       </Card>
     </section>
+  );
+}
+
+/**
+ * The three universal letters (owner request, 14 December 2026): one row per track with its English and Czech letter,
+ * each to open, copy or edit, or to create when it is missing.
+ */
+function UniversalLetters({
+  letters,
+  returnTo,
+  onOpen,
+  onEdit,
+  onCreate,
+}: {
+  letters: CoverLetter[];
+  /** The letter to focus after Back. */
+  returnTo: string | null;
+  onOpen: (id: string) => void;
+  onEdit: (letter: CoverLetter) => void;
+  onCreate: (track: OfferTrack, language: LetterLanguage) => void;
+}) {
+  const { lang } = useLang();
+  const t = strings[lang];
+  const tracks = devJobs[lang].tracks;
+  const toast = useToast();
+  const headingId = useId();
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (returnTo) listRef.current?.querySelector<HTMLElement>(`[data-universal-letter="${returnTo}"]`)?.focus();
+  }, [returnTo]);
+
+  async function copy(letter: CoverLetter) {
+    try {
+      await navigator.clipboard.writeText(letter.body);
+      toast.ok(t.copyDone);
+    } catch {
+      toast.err(t.copyFailed);
+    }
+  }
+
+  return (
+    <Card aria-labelledby={headingId} role="region" data-testid="universal-letters">
+      <div className="border-b border-border px-4 py-3 sm:px-[18px]">
+        <h2 id={headingId} className="text-sm font-semibold">{t.universalTitle}</h2>
+        <p className="mt-0.5 text-xs text-foreground-muted">{t.universalHint}</p>
+      </div>
+      <ul ref={listRef} className="divide-y divide-border">
+        {OFFER_TRACKS.map((track) => (
+          <li key={track} className="grid gap-x-6 gap-y-3 px-4 py-3 sm:px-[18px] lg:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]" data-testid="universal-track">
+            <h3 className="text-sm font-semibold lg:pt-0.5">{tracks[track]}</h3>
+            {(["en", "cs"] as const).map((language) => {
+              const letter = letters.find((item) => item.universal_track === track && item.language === language);
+              const label = (action: string) => t.universalActionLabel(action, tracks[track], t.languageNames[language]);
+              return (
+                <div key={language} className="min-w-0 space-y-1.5" data-testid={`universal-${track}-${language}`}>
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-muted">
+                    <span className="rounded border border-border px-1.5 py-px font-medium tabular-nums text-foreground" title={t.languageNames[language]}>
+                      <span aria-hidden>{t.languageBadge[language]}</span>
+                      <span className="sr-only">{t.languageNames[language]}</span>
+                    </span>
+                    {letter ? (
+                      <span>
+                        <span className="tabular-nums">{t.words(countWords(letter.body))}</span> · {t.universalUpdated(formatOfferDate(letter.updated_at, lang))}
+                      </span>
+                    ) : (
+                      <span>{t.universalMissing}</span>
+                    )}
+                  </p>
+                  {letter && <p className="line-clamp-2 break-words text-xs text-foreground-muted">{letter.body}</p>}
+                  <div className="flex flex-wrap gap-1.5">
+                    {letter ? (
+                      <>
+                        <Button variant="outline" size="sm" data-universal-letter={letter.id} onClick={() => onOpen(letter.id)} aria-label={label(t.open)}>{t.open}</Button>
+                        <Button variant="ghost" size="sm" onClick={() => void copy(letter)} aria-label={label(t.copy)}>{t.copy}</Button>
+                        <Button variant="ghost" size="sm" onClick={() => onEdit(letter)} aria-label={label(t.edit)}>{t.edit}</Button>
+                      </>
+                    ) : (
+                      <Button variant="outline" size="sm" onClick={() => onCreate(track, language)} aria-label={label(t.create)}>
+                        <Plus aria-hidden />
+                        {t.create}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

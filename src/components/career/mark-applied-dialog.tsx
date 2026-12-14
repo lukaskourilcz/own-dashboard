@@ -12,10 +12,20 @@ import { useToast } from "@/components/ui/toast";
 import { useLang } from "@/lib/i18n";
 import { coverLetters as letterStrings } from "@/lib/i18n/sections/cover-letters";
 import { devJobs } from "@/lib/i18n/sections/dev-jobs";
-import { fetchLettersForOffer, fillPlaceholders, lettersForOffer, markLetterSent, unfilledPlaceholders, type CoverLetter } from "@/lib/cover-letters";
+import {
+  fetchLettersForOffer,
+  fillPlaceholders,
+  guessLetterLanguage,
+  isUniversalLetter,
+  markLetterSent,
+  offerLetterChoices,
+  unfilledPlaceholders,
+  type CoverLetter,
+} from "@/lib/cover-letters";
 import { previewCoverLetters } from "@/lib/demo/career-letters-demo";
 import { applicationNoteFromOffer, formatOfferDate, pragueToday } from "@/lib/jobs/offers";
 import { isGoogleLetterUrl } from "@/lib/jobs/pipeline";
+import { offerTrack } from "@/lib/jobs/tracks";
 import { qk } from "@/lib/queries/keys";
 import { createClient } from "@/lib/supabase/client";
 import type { JobApplication, SavedJobPosition, Updater } from "@/lib/types";
@@ -26,8 +36,9 @@ type LetterChoice = string;
 /**
  * Mark a saved offer as applied. One call to `record_job_application` writes the application and its first history
  * event and deletes the saved row in the same transaction; the offer's id is the request id, so a second click or a
- * retry after a lost answer cannot record it twice. A letter from Cover letters is offered first; once the
- * application is saved, that letter is marked as sent on the same day, unless it was sent before.
+ * retry after a lost answer cannot record it twice. The universal letter of the offer's track and the letters from
+ * Cover letters are offered first; once the application is saved, a chosen letter from Cover letters is marked as
+ * sent on the same day, unless it was sent before. A universal letter is never marked as sent.
  */
 export function MarkAppliedDialog({
   offer,
@@ -53,21 +64,31 @@ export function MarkAppliedDialog({
   const [today] = useState(() => pragueToday());
   const hasStoredLetter = !!offer.cover_letter?.trim();
   const [date, setDate] = useState(today);
-  // The letters for this offer, read when the dialog opens: linked to it, or to the same company (at most 20).
+  const track = offerTrack(offer);
+  // The letters for this offer, read when the dialog opens: the universal letters of its track, then the ones linked
+  // to it or to the same company (at most 20).
   const library = useQuery({
-    queryKey: [...qk.coverLettersForOffer, offer.id],
+    queryKey: [...qk.coverLettersForOffer, offer.id, track],
     queryFn: () => (isPreview
-      ? lettersForOffer(qc.getQueryData<CoverLetter[]>(qk.coverLetters) ?? previewCoverLetters, offer)
+      ? offerLetterChoices(qc.getQueryData<CoverLetter[]>(qk.coverLetters) ?? previewCoverLetters, offer)
       : fetchLettersForOffer(offer)),
     staleTime: 0,
     retry: false,
   });
-  const libraryLetters = library.data ?? [];
-  // Until the owner picks one, the default is the newest letter written for this offer, else Drive. A letter for the
-  // same company may be for another role, so it is listed but never preselected.
+  // The universal letter in the offer's language (guessed from its description) comes first.
+  const offerLanguage = guessLetterLanguage(offer.description ?? "") ?? lang;
+  const universal = (library.data ?? []).filter(isUniversalLetter)
+    .sort((a, b) => Number(b.language === offerLanguage) - Number(a.language === offerLanguage));
+  const libraryLetters = [...universal, ...(library.data ?? []).filter((item) => !isUniversalLetter(item))];
+  // Until the owner picks one, the default is the newest letter written for this offer, else the offer's Drive
+  // letter, else the letter saved with the offer, else the universal letter, else Drive. A letter for the same
+  // company may be for another role, so it is listed but never preselected.
   const [picked, setPicked] = useState<LetterChoice | null>(null);
-  const linkedLetter = libraryLetters.find((item) => item.saved_position_id === offer.id);
-  const letter = picked ?? (linkedLetter ? `letter:${linkedLetter.id}` : "drive");
+  const linkedLetter = libraryLetters.find((item) => item.saved_position_id === offer.id && !isUniversalLetter(item));
+  const letter = picked ?? (linkedLetter ? `letter:${linkedLetter.id}`
+    : offer.cover_letter_url?.trim() ? "drive"
+      : hasStoredLetter ? "stored"
+        : universal[0] ? `letter:${universal[0].id}` : "drive");
   const chosenLetter = letter.startsWith("letter:") ? libraryLetters.find((item) => `letter:${item.id}` === letter) : undefined;
   // An offer saved without a company cannot fill {company} or {firma}: the dialog asks for it, and the application
   // gets it too. Save waits until no placeholder is left.
@@ -113,9 +134,10 @@ export function MarkAppliedDialog({
         p_payload: payload,
       });
       if (error || !data || Array.isArray(data)) throw error ?? new Error("no-data");
-      // The application stands either way; a failed second write only leaves the letter unmarked.
+      // The application stands either way; a failed second write only leaves the letter unmarked. A universal letter
+      // stays unsent: it goes out filled in, but it is the template for the next offer.
       let letterMarked = true;
-      if (chosenLetter) {
+      if (chosenLetter && !isUniversalLetter(chosenLetter)) {
         try {
           if (isPreview) {
             qc.setQueryData<CoverLetter[]>(qk.coverLetters, (rows = previewCoverLetters) =>
@@ -148,7 +170,9 @@ export function MarkAppliedDialog({
   const options = [
     ...libraryLetters.map((item) => ({
       value: `letter:${item.id}`,
-      label: t.libraryLetter(item.title, letterStrings[lang].languageBadge[item.language], formatOfferDate(item.updated_at, lang)),
+      label: item.universal_track
+        ? t.universalLetter(letterStrings[lang].universalShort(t.tracks[item.universal_track]), letterStrings[lang].languageBadge[item.language])
+        : t.libraryLetter(item.title, letterStrings[lang].languageBadge[item.language], formatOfferDate(item.updated_at, lang)),
     })),
     { value: "drive", label: t.letterDrive },
     ...(hasStoredLetter ? [{ value: "stored", label: t.letterStored }] : []),

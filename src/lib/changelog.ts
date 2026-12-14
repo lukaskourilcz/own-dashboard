@@ -60,6 +60,18 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Cover letters catch more mentions of another company, and Career dates applications by the Prague day",
     features: [
       {
+        title: "Dev jobs shows Fullstack, Frontend or AI offers",
+        summary:
+          "A toggle above the offers switches between three tracks: Fullstack, Frontend and AI, each with its number of offers. The list keeps its order, an empty track says so, and the dashboard remembers your choice. The track is read from the title: AI, ML, LLM or agent roles are AI, React, Vue or frontend roles are Frontend, and the rest, backend roles and React or Vue next to Node too, are Fullstack. A title that only uses AI as a way of working, such as \"AI-assisted Frontend Developer\", stays with its role. When the guess is wrong, the Track select on the offer moves it, and a line above the list says where it went. Home still shows the first five offers of all tracks.",
+        media: null,
+      },
+      {
+        title: "Three universal letters, in English and Czech",
+        summary:
+          "Cover letters opens with a Universal letters block: one letter for Fullstack, one for Frontend and one for AI, each in English and Czech, put together from the letters you sent. Open, copy or edit each one, or create it when it is missing; the editor starts with the track and language set. Write {company} and {role} (or {firma} and {pozice}) where they go. When you compose a letter or mark an offer as applied, the universal letter of the offer's track comes first (a letter saved with the offer still wins in Mark as applied), named \"Universal: AI\", with the company and role filled in. It never counts as a sent letter, so it stays ready for the next offer.",
+        media: null,
+      },
+      {
         title: "Edit your CV in the dashboard and download it as a PDF",
         summary:
           "A CV card now has Open and Download PDF instead of the Google Docs link. Open shows the CV in a large dialog: the form on the left in print order, and on the right the PDF page exactly as it downloads, with Edit and Preview tabs on a phone. The PDF keeps the layout of your Google Docs CV: A4, the same margins, sizes, colours, header with photo and bar, dash bullets, dates flush right and a justified summary, with lines breaking where Google Docs breaks them. The letters are Roboto and Fira Sans. A line under the title says whether the CV still fits on one page and, when it does not, which section runs onto page 2 and about how many lines to cut. Save never overwrites a change made elsewhere, unsaved changes stay in the browser tab and are offered again when you reopen the CV, Save as new version starts another role or language from what you see, and a new version starts from the empty template or a copy. The LinkedIn and GitHub rows take your own icon: upload a PNG, JPEG or WebP up to 2 MB, and a transparent background stays transparent on the page. The PDF is made in your browser; nothing goes to Google, and the Google Docs link stays as an optional reference.",

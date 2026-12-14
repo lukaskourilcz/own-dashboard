@@ -99,6 +99,7 @@ import { MarkAppliedDialog } from "@/components/career/mark-applied-dialog";
 import { SentApplications } from "@/components/career/sent-applications";
 import { AddOfferView, DismissedOffersView } from "@/components/career/dev-jobs-more";
 import { formatOfferDate, pragueToday, unansweredOffers } from "@/lib/jobs/offers";
+import { writeTrackChoice } from "@/components/career/use-track-choice";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -146,14 +147,16 @@ function application(id: string, patch: Partial<JobApplication> = {}): JobApplic
   };
 }
 
+// The three share one track, so every row shows under the default Fullstack track; the track tests use their own.
 const EXAMPLE = offer("a", {
   title: "Senior Frontend Engineer",
   company: "Example Studio",
   match_score: 88,
   cover_letter_url: "https://docs.google.com/document/d/preview-letter-000000000/edit",
+  track: "fullstack",
 });
-const LUMEN = offer("b", { title: "AI Product Engineer", company: "Lumen Labs", notes: "74% match. Lead with the design system work." });
-const QUIET = offer("c", { title: "React Engineer", company: "Quiet Forest", readiness: "needs_review" });
+const LUMEN = offer("b", { title: "AI Product Engineer", company: "Lumen Labs", notes: "74% match. Lead with the design system work.", track: "fullstack" });
+const QUIET = offer("c", { title: "React Engineer", company: "Quiet Forest", readiness: "needs_review", track: "fullstack" });
 
 function render(node: React.ReactNode) {
   act(() => root.render(<QueryClientProvider client={client}><ConfirmationProvider>{node}</ConfirmationProvider></QueryClientProvider>));
@@ -193,6 +196,10 @@ beforeEach(() => {
   toastApi.ok.mockClear();
   toastApi.err.mockClear();
   document.documentElement.lang = "en";
+  // Every test starts on the default track with empty storage (Node's own localStorage is off without a file).
+  vi.stubGlobal("localStorage", new Storage());
+  writeTrackChoice("fullstack");
+  localStorage.clear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -203,6 +210,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   document.body.innerHTML = "";
+  vi.unstubAllGlobals();
 });
 
 describe("Dev jobs offers not applied for", () => {
@@ -327,6 +335,116 @@ describe("Dev jobs offers not applied for", () => {
     act(() => button(rows()[0], "Dismiss Senior Frontend Engineer")!.click());
     await settle();
     expect(rows()).toHaveLength(1);
+  });
+});
+
+describe("Dev jobs tracks", () => {
+  // Synthetic offers over the three tracks, read from their titles; one AI offer is dismissed, one Frontend applied.
+  const TRACK_OFFERS = [
+    offer("f1", { title: "Fullstack Engineer", company: "Harbor Analytics", match_score: 81 }),
+    offer("f2", { title: "Backend Developer (Node.js)", company: "Pine Systems" }),
+    offer("fe1", { title: "Senior Frontend Engineer", company: "Example Studio", match_score: 88 }),
+    offer("fe2", { title: "React Engineer", company: "Quiet Forest", match_score: 60 }),
+    offer("fe3", { title: "Frontend Developer", company: "Northwind Labs", url: "https://jobs.example/applied" }),
+    offer("ai1", { title: "AI Product Engineer", company: "Lumen Labs", match_score: 74 }),
+    offer("ai2", { title: "Forward Deployed Engineer", company: "Atlas Retail", dismissed_at: "2026-12-02T10:00:00Z" }),
+  ];
+  const APPLIED = [application("sent-fe3", { title: "Frontend Developer", company: "Northwind Labs", url: "https://jobs.example/applied" })];
+
+  function Harness({ initial = TRACK_OFFERS }: { initial?: SavedJobPosition[] }) {
+    const [saved, setSaved] = useState<SavedJobPosition[]>(initial);
+    const offers = useMemo(() => unansweredOffers(saved, APPLIED), [saved]);
+    return <OfferList offers={offers} status={READY} onRetry={() => undefined} setSavedPositions={setSaved} setApplications={() => undefined} />;
+  }
+  const radios = () => [...container.querySelectorAll<HTMLButtonElement>("[role='radio']")];
+  const radio = (label: string) => radios().find((item) => item.textContent?.startsWith(label))!;
+  const titles = () => rows().map((row) => row.querySelector("a[data-offer-title]")?.textContent);
+  const press = (element: HTMLElement, key: string) =>
+    act(() => { element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  const status = () => container.querySelector("[role='status']");
+
+  it("counts the offers of each track the way the list shows them and starts on Fullstack", () => {
+    render(<Harness />);
+    const group = container.querySelector("[role='radiogroup']")!;
+    expect(group.getAttribute("aria-label")).toBe("Track");
+    // Dismissed and applied offers count nowhere; the heading keeps the total.
+    expect(radios().map((item) => item.textContent)).toEqual(["Fullstack2, 2 offers", "Frontend2, 2 offers", "AI1, 1 offer"]);
+    expect(radio("Fullstack").getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector("h2")?.textContent).toBe("Not applied yet (5)");
+    expect(titles()).toEqual(["Fullstack Engineer", "Backend Developer (Node.js)"]);
+  });
+
+  it("switches with the arrow keys, keeps the Dev jobs order and remembers the track on the device", () => {
+    render(<Harness />);
+    radio("Fullstack").focus();
+    press(radio("Fullstack"), "ArrowRight");
+    expect(radio("Frontend").getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(radio("Frontend"));
+    expect(titles()).toEqual(["Senior Frontend Engineer", "React Engineer"]);
+    expect(localStorage.getItem("od.devJobsTrack")).toBe("frontend");
+    press(radio("Frontend"), "End");
+    expect(titles()).toEqual(["AI Product Engineer"]);
+    // A new visit on this device opens on the last track.
+    act(() => root.unmount());
+    root = createRoot(container);
+    render(<Harness />);
+    expect(radio("AI").getAttribute("aria-checked")).toBe("true");
+    expect(titles()).toEqual(["AI Product Engineer"]);
+  });
+
+  it("says plainly when a track has no offer, in English and Czech", () => {
+    const withoutAi = TRACK_OFFERS.filter((row) => !row.id.startsWith("ai"));
+    render(<Harness initial={withoutAi} />);
+    act(() => radio("AI").click());
+    expect(rows()).toHaveLength(0);
+    expect(container.querySelector("[data-testid='dev-jobs-track-empty']")?.textContent).toBe("No AI offers. Switch to another track.");
+    document.documentElement.lang = "cs";
+    render(<Harness initial={withoutAi} />);
+    expect(container.querySelector("[data-testid='dev-jobs-track-empty']")?.textContent).toBe("Žádné AI nabídky. Přepni na jiné zaměření.");
+    expect(container.querySelector("[role='radiogroup']")?.getAttribute("aria-label")).toBe("Zaměření");
+    expect(radios().map((item) => item.textContent)).toEqual(["Fullstack2, 2 nabídky", "Frontend2, 2 nabídky", "AI0, 0 nabídek"]);
+  });
+
+  it("moves an offer to another track by saving only its track, then says where it went and focuses the next offer", async () => {
+    render(<Harness />);
+    act(() => radio("Frontend").click());
+    const select = rows()[0].querySelector<HTMLSelectElement>("select")!;
+    expect(select.getAttribute("aria-label")).toBe("Track: Senior Frontend Engineer");
+    expect(select.value).toBe("frontend");
+    expect([...select.options].map((option) => option.textContent)).toEqual(["Fullstack", "Frontend", "AI"]);
+    act(() => setValue(select, "ai"));
+    await until(() => rows().length === 1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].table).toBe("saved_job_positions");
+    expect(calls[0].payload).toEqual({ track: "ai" });
+    expect(calls[0].filters).toEqual([["id", "fe1"]]);
+    expect(titles()).toEqual(["React Engineer"]);
+    expect(status()?.textContent).toBe("Senior Frontend Engineer moved to AI.");
+    expect(document.activeElement?.textContent).toBe("React Engineer");
+    expect(radios().map((item) => item.textContent)).toEqual(["Fullstack2, 2 offers", "Frontend1, 1 offer", "AI2, 2 offers"]);
+    // On the AI track it is listed by its chance among the others.
+    act(() => radio("AI").click());
+    expect(titles()).toEqual(["Senior Frontend Engineer", "AI Product Engineer"]);
+    expect(status()?.textContent).toBe("");
+  });
+
+  it("keeps the offer where it was when the move fails", async () => {
+    render(<Harness />);
+    failNext = true;
+    act(() => setValue(rows()[0].querySelector("select")!, "frontend"));
+    await settle();
+    expect(titles()).toEqual(["Fullstack Engineer", "Backend Developer (Node.js)"]);
+    expect(toastApi.err).toHaveBeenCalledWith("The offer could not be moved.");
+    expect(status()?.textContent).toBe("");
+  });
+
+  it("still switches tracks when the browser refuses to store the choice", () => {
+    vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
+    render(<Harness />);
+    expect(radio("Fullstack").getAttribute("aria-checked")).toBe("true");
+    act(() => radio("Frontend").click());
+    expect(radio("Frontend").getAttribute("aria-checked")).toBe("true");
+    expect(titles()).toEqual(["Senior Frontend Engineer", "React Engineer"]);
   });
 });
 
@@ -508,6 +626,69 @@ describe("Mark as applied", () => {
     await until(() => handlers.onClose.mock.calls.length === 1);
     const sent = calls.find((call) => call.table === "cover_letters")!;
     expect(sent.filters).toEqual([["id", "old-1"], ["is:sent_on", null]]);
+  });
+
+  // The universal letters of the AI track (synthetic), with placeholders.
+  const UNIVERSAL_EN = {
+    ...LIBRARY_LETTER, id: "u-ai-en", title: "Universal letter: AI, EN", company: "", role: "", saved_position_id: null, universal_track: "ai",
+    body: "Hello {company} team,\n\nI would like to join you as {role}.",
+  };
+  const UNIVERSAL_CS = { ...UNIVERSAL_EN, id: "u-ai-cs", title: "Univerzální dopis: AI, CZ", language: "cs", body: "Dobrý den,\n\nrád bych ve firmě {firma} pracoval jako {pozice}." };
+  const FRONTEND_EN = { ...UNIVERSAL_EN, id: "u-fe-en", title: "Universal letter: Frontend, EN", universal_track: "frontend" };
+  const AI_OFFER = { ...LUMEN, track: "ai" as const };
+
+  it("offers the universal letter of the offer's track first, sends it filled in and never marks it as sent", async () => {
+    letterRows = [FRONTEND_EN, UNIVERSAL_CS, UNIVERSAL_EN];
+    const handlers = open(AI_OFFER);
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    const select = dialog()!.querySelector("select")!;
+    expect([...select.options].map((option) => option.textContent)).toEqual(["Universal: AI, EN", "Universal: AI, CZ", "Letter in Google Drive", "No letter"]);
+    // The Frontend universal letter is not offered for an AI offer.
+    expect(select.value).toBe("letter:u-ai-en");
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.cover_letter).toBe("Hello Lumen Labs team,\n\nI would like to join you as AI Product Engineer.");
+    // The universal letter stays the template for the next offer.
+    expect(calls.some((call) => call.table === "cover_letters")).toBe(false);
+    expect(toastApi.ok).toHaveBeenCalledWith("Moved to Sent applications.");
+  });
+
+  it("puts the universal letter in the offer's language first, in Czech too", async () => {
+    document.documentElement.lang = "cs";
+    letterRows = [UNIVERSAL_EN, UNIVERSAL_CS];
+    open({ ...AI_OFFER, description: "Hledáme vývojáře, který se nebojí převzít zodpovědnost za uživatelské rozhraní a jazykové modely." });
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    const select = dialog()!.querySelector("select")!;
+    expect([...select.options].map((option) => option.textContent).slice(0, 2)).toEqual(["Univerzální: AI, CZ", "Univerzální: AI, EN"]);
+    expect(select.value).toBe("letter:u-ai-cs");
+  });
+
+  it("prefers a letter written for the offer, and a Drive letter, over the universal one", async () => {
+    letterRows = [UNIVERSAL_EN, LIBRARY_LETTER];
+    open(AI_OFFER);
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    expect([...dialog()!.querySelectorAll("option")].map((option) => option.value)).toEqual(["letter:u-ai-en", "letter:lib-1", "drive", "none"]);
+    expect(dialog()!.querySelector("select")!.value).toBe("letter:lib-1");
+    act(() => root.unmount());
+    root = createRoot(container);
+    letterRows = [UNIVERSAL_EN];
+    open({ ...AI_OFFER, cover_letter_url: "https://docs.google.com/document/d/preview-letter-333333333/edit" });
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    expect(dialog()!.querySelector("select")!.value).toBe("drive");
+  });
+
+  it("keeps the letter saved with the offer over the universal one", async () => {
+    // An agent saved a tailored letter with the offer and no Drive link (synthetic).
+    letterRows = [UNIVERSAL_EN];
+    const handlers = open({ ...AI_OFFER, cover_letter: "Dear Lumen Labs, a tailored synthetic letter.", cover_letter_url: null });
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    expect(dialog()!.querySelector("select")!.value).toBe("stored");
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    // Without a cover_letter key the RPC keeps the offer's own letter on the application.
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload).not.toHaveProperty("cover_letter");
   });
 
   it("keeps a typed Drive link when the letters arrive later", async () => {

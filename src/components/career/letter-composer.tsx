@@ -12,11 +12,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { useLang } from "@/lib/i18n";
 import { coverLetters as strings } from "@/lib/i18n/sections/cover-letters";
+import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import {
   COVER_LETTER_BODY_MAX,
   countWords,
   fillPlaceholders,
   guessLetterLanguage,
+  isUniversalLetter,
   joinParagraphs,
   knownCompanies,
   letterTitle,
@@ -36,6 +38,7 @@ import {
 } from "@/lib/cover-letters";
 import { portfolioParagraphs } from "@/lib/jobs/letter-helper";
 import { formatOfferDate, offerNote } from "@/lib/jobs/offers";
+import { offerTrack, titleTrack } from "@/lib/jobs/tracks";
 import type { JobApplication, SavedJobPosition } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -63,7 +66,7 @@ export function composerStart(offer: SavedJobPosition | null, fallback: LetterLa
  * Compose a new letter from the owner's own letters (owner request, 13 December 2026), without any model call: pick
  * the offer, take paragraphs from earlier letters in the same language, order and edit them, copy or save the result.
  * An old letter's company and role become placeholders filled from the target, and a check names any other company
- * the text still mentions.
+ * the text still mentions. The universal letter of the target's track and the letter's language comes first.
  */
 export function LetterComposer({
   offers,
@@ -133,14 +136,21 @@ export function LetterComposer({
   }, [targetOffer?.id, company, role, language, paragraphs]);
 
   const libraryBodies = useMemo(() => new Set(letters.map((letter) => paragraphKey(letter.body))), [letters]);
+  // The track of the offer, or of the typed role for another company.
+  const track = targetOffer ? offerTrack(targetOffer) : titleTrack(role);
   const groups = useMemo(() => {
+    const tracks = devJobs[lang].tracks;
     const sources = [
-      ...letters.map(libraryLetterSource),
+      // A universal letter shows as "Universal: AI".
+      ...letters.map((letter) => (isUniversalLetter(letter) && letter.universal_track
+        ? { ...libraryLetterSource(letter), title: t.universalShort(tracks[letter.universal_track]) }
+        : libraryLetterSource(letter))),
       // A text already added to the letters shows once, as the letter.
       ...storedLetters(applications, allOffers, lang).filter((stored) => !libraryBodies.has(paragraphKey(stored.body))),
     ];
-    return paragraphGroups(sources, language, target.role);
-  }, [letters, applications, allOffers, lang, libraryBodies, language, target.role]);
+    const universal = letters.find((letter) => letter.universal_track === track && letter.language === language);
+    return paragraphGroups(sources, language, target.role, universal ? `letter:${universal.id}` : undefined);
+  }, [letters, applications, allOffers, lang, t, libraryBodies, language, target.role, track]);
   const portfolio = useMemo(() => portfolioParagraphs(language, targetOffer?.description ?? ""), [language, targetOffer?.description]);
   const companies = useMemo(() => knownCompanies(letters, applications, allOffers), [letters, applications, allOffers]);
 
@@ -254,6 +264,7 @@ export function LetterComposer({
         saved_position_id: targetOffer?.id ?? null,
         sent_on: null,
         tags: [],
+        universal_track: null,
       });
       onSaved(letter);
     } catch {
