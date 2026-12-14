@@ -29,6 +29,13 @@ const TITLES: [string, OfferTrack][] = [
   ["Programátor AI agentů", "ai"],
   ["Forward-Deployed Software Engineer", "ai"],
   ["Deep Learning Researcher", "ai"],
+  ["Machine-learning Engineer", "ai"],
+  ["Specialista strojového učení", "ai"],
+  ["LLMOps Engineer", "ai"],
+  ["Prompt Engineer", "ai"],
+  ["Data Scientist", "ai"],
+  ["Computer Vision Engineer", "ai"],
+  ["AI Products Engineer", "ai"],
   // AI only as the way of working, next to another role.
   ["Frontend Engineer (AI-first development)", "frontend"],
   ["Fullstack Developer, AI-assisted", "fullstack"],
@@ -36,6 +43,13 @@ const TITLES: [string, OfferTrack][] = [
   ["Backend Engineer (AI-powered workflows)", "fullstack"],
   ["Frontend vývojář s AI", "frontend"],
   ["Python Developer (AI-driven tooling)", "fullstack"],
+  // AI as the domain or the employer, next to another role.
+  ["Frontend Engineer, AI tooling", "frontend"],
+  ["Frontend Engineer, AI Products", "frontend"],
+  ["Frontend Developer @ Example.ai", "frontend"],
+  ["Frontend Engineer \u2013 AI-first company", "frontend"],
+  ["React Developer at an AI startup", "frontend"],
+  ["Frontend vývojář do AI firmy", "frontend"],
   // Fullstack.
   ["Fullstack Engineer (React, Node)", "fullstack"],
   ["Full Stack Web Developer", "fullstack"],
@@ -63,6 +77,11 @@ const TITLES: [string, OfferTrack][] = [
   ["UI vývojář", "frontend"],
   ["Kodér", "frontend"],
   ["HTML kodérka", "frontend"],
+  ["Nuxt Developer", "frontend"],
+  // Typographic hyphens read as plain ones.
+  ["Front\u2011end Developer", "frontend"],
+  ["Front\u2010end Developer", "frontend"],
+  ["Full\u2011stack Engineer (Frontend heavy)", "fullstack"],
   // Backend and everything else belong to Fullstack.
   ["Backend Developer", "fullstack"],
   ["Back-end Engineer (Go)", "fullstack"],
