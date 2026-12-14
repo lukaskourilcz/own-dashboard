@@ -238,8 +238,8 @@ test("The track toggle moves by keyboard, an offer moves to another track, and t
   await expect(main.getByText("No AI offers. Switch to another track.", { exact: true })).toBeVisible();
   await expect(trackRadio(page, "Fullstack")).toHaveAccessibleName(/^Fullstack.*3 offers$/);
 
-  // The track is remembered on this device: a new visit opens on AI.
-  await page.reload();
+  // The track is remembered on this device: a new visit opens on AI. (Reloading /career would ask to sign in.)
+  await page.goto("/dev-preview");
   await openDevJobs(page, mobile);
   await expect(trackRadio(page, "AI")).toHaveAttribute("aria-checked", "true");
 });
