@@ -428,6 +428,13 @@ describe("CV editor", () => {
     expect(errorText()).toBe("");
   });
 
+  it("keeps focus on the photo's button when the photo is removed", async () => {
+    await open(FRONTEND_EN);
+    await click(button("Remove photo"));
+    expect(document.activeElement).toBe(button("Add photo"));
+    expect(saveState()).toBe("Unsaved changes");
+  });
+
   it("saves as a new version, refusing a role that already has that language", async () => {
     await open(FRONTEND_EN);
     await click(button("Save as new version…"));

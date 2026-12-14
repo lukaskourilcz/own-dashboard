@@ -78,7 +78,17 @@ export function CvEditorForm({
                 {header.photo ? t.changePhoto : t.addPhoto}
               </Button>
               {header.photo && (
-                <Button type="button" variant="ghost" size="sm" disabled={photo.uploading} onClick={() => onPhoto(null)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={photo.uploading}
+                  onClick={() => {
+                    onPhoto(null);
+                    // This button goes away, so focus stays on the photo's other button.
+                    api.focusLater(cvFieldId("header.photo"));
+                  }}
+                >
                   <Trash2 aria-hidden />
                   {t.removePhoto}
                 </Button>
