@@ -279,9 +279,10 @@ function OfferRow({
               id={trackId}
               aria-label={t.trackSelectLabel(offer.title)}
               value={offerTrack(offer)}
-              onValueChange={(value) => { if (isOfferTrack(value)) onTrackChange(value); }}
+              // Not disabled while the move saves: a disabled select drops keyboard focus, and a failed save keeps
+              // the offer here. A second pick during the save is ignored.
+              onValueChange={(value) => { if (!moving && isOfferTrack(value)) onTrackChange(value); }}
               options={OFFER_TRACKS.map((value) => ({ value, label: t.tracks[value] }))}
-              disabled={moving}
               className="w-auto min-w-[6.75rem] text-base md:h-7 md:text-xs"
             />
           </div>

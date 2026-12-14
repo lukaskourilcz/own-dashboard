@@ -244,6 +244,30 @@ test("The track toggle moves by keyboard, an offer moves to another track, and t
   await expect(trackRadio(page, "AI")).toHaveAttribute("aria-checked", "true");
 });
 
+test("A track move that fails keeps the offer and keyboard focus on its Track select", async ({ page }, info) => {
+  await gotoPreview(page);
+  // The save answers late and fails.
+  await page.route("**/rest/v1/saved_job_positions**", async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "failed" }) });
+  });
+  await openDevJobs(page, info.project.name === "mobile");
+  const main = page.locator("#main-content");
+  await trackRadio(page, "Frontend").click();
+  const select = main.getByRole("combobox", { name: "Track: React Engineer" });
+  await select.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("option", { name: "Frontend", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("option", { name: "AI", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("The offer could not be moved.")).toBeVisible();
+  await expect(select).toBeFocused();
+  await expect(select).toHaveText("Frontend");
+  await expect(main.getByTestId("dev-jobs-offer").filter({ hasText: "React Engineer" })).toHaveCount(1);
+});
+
 test("Czech Dev jobs reflow across the supported widths", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "run the width matrix once");
   for (const width of [360, 430, 768, 1024, 1440, 1728]) {
