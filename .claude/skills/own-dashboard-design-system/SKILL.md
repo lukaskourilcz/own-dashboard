@@ -10,7 +10,7 @@ description: Design, implement, or review OwnDashboard UI, shared components, st
 3. Use semantic CSS variables. Do not scatter raw colors, arbitrary radii/shadows, gradient decoration, glows, glass, oversized cards, nested cards, decorative metrics, pills everywhere, or sparkles for AI.
 4. Use the native system stack (`-apple-system`, BlinkMacSystemFont, then Geist) for UI text and Geist Mono for technical values, tabular figures for money/dates/counts, modest headings, modest radii, border hierarchy, and elevation only for floating surfaces.
 5. Prefer dense comparable rows/tables for transactions, invoices, listings, and references; cards only for summaries or self-contained workflows; lanes only when movement between stages is central.
-6. Reuse `PageHeader`, `Card`, `Button`, `EmptyState`, `StatusBadge`, `EntityBadge`, `Metric`, dialogs, selects, and existing domain components. Create an abstraction only after finding at least two real consumers.
+6. Reuse `PageHeader`, `Card`, `Button`, `EmptyState`, `StatusBadge`, `EntityBadge`, `Metric`, `SegmentedControl`, dialogs, selects, and existing domain components. Create an abstraction only after finding at least two real consumers.
 7. Localize internal enums through `src/lib/status-presentation.ts` or domain dictionaries. Pair color with text/marker/icon.
 8. Preserve focus rings, landmarks, labels, error associations, keyboard access, dialog focus/Escape, table semantics, reduced motion, reflow, 44px mobile actions, and accessible generated-media classification.
 9. Define transformations at 360, 430, 768, 1024, 1440, and 1728 px. Keep critical data reachable; make workspace tabs scroll, stack filters/details, and provide touch equivalents.
