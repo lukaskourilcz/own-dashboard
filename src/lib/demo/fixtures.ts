@@ -795,7 +795,7 @@ function previewOffer(row: Partial<SavedJobPosition> & Pick<SavedJobPosition, "i
   return {
     user_id: UID, listing_id: null, source: "manual", location: "Praha", description: null,
     cover_letter: "", cover_letter_url: null, readiness: "draft", notes: null,
-    saved_at: TS, updated_at: TS, match_score: null, company_website: null, logo_url: null, dismissed_at: null,
+    saved_at: TS, updated_at: TS, match_score: null, company_website: null, logo_url: null, dismissed_at: null, track: null,
     ...row,
   };
 }

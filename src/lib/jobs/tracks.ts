@@ -1,0 +1,93 @@
+/**
+ * Career tracks (owner request, 14 December 2026): every Dev jobs offer belongs to one of three tracks, the same
+ * three roles his CV versions and universal cover letters cover. Backend roles belong to Fullstack.
+ */
+
+export const OFFER_TRACKS = ["fullstack", "frontend", "ai"] as const;
+export type OfferTrack = (typeof OFFER_TRACKS)[number];
+
+export const DEFAULT_TRACK: OfferTrack = "fullstack";
+
+export const isOfferTrack = (value: unknown): value is OfferTrack =>
+  typeof value === "string" && (OFFER_TRACKS as readonly string[]).includes(value);
+
+/** Lower case without diacritics and with single spaces, so "Vývojář" and "vyvojar" read the same. */
+const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ");
+
+/**
+ * AI that only says how the work is done ("AI-assisted engineering", "AI-first development", "with AI tools"). It
+ * does not make a role an AI role when the title names another role, such as Frontend.
+ */
+const AI_WAY_OF_WORKING = [
+  /\bai[- ]?(?:assisted|first|augmented|enabled|driven|powered|supported|native|aware|savvy)\b/g,
+  /\b(?:with|using|via) ai\b/g,
+  /\bai (?:tools?|coding|copilots?|pair[- ]programming)\b/g,
+  /\b(?:s|se|pomoci|s vyuzitim|vyuzivajici) ai\b/g,
+];
+
+/** Words that make a title an AI role. */
+const AI_ROLE = [
+  /\bai\b/,
+  /\bgen ?ai\b/,
+  /\bml\b/,
+  /\bmlops\b/,
+  /\bllms?\b/,
+  /\bnlp\b/,
+  /\bagent(?:s|i|u|y|ni|nich|ic)?\b/,
+  /\bforward[- ]deployed\b/,
+  /\bmachine learning\b/,
+  /\bdeep learning\b/,
+  /\bumel\w* inteligenc/,
+];
+
+const FULLSTACK_ROLE = /\bfull[- ]?stack/;
+
+const FRONTEND_ROLE = [
+  /\bfront[- ]?end/,
+  /\breact(?:\.?js)?\b/,
+  /\bvue(?:\.?js)?\b/,
+  /\bangular\b/,
+  /\bnext\.?js\b/,
+  /\bsvelte\b/,
+  /\bui(?:\/ux)? (?:developer|engineer|vyvojar|programator)/,
+  /\bkoder/,
+];
+
+/** Role words that say what the role is when AI only describes the way of working. */
+const OTHER_ROLE = [FULLSTACK_ROLE, ...FRONTEND_ROLE, /\bback[- ]?end/, /\bnode(?:\.?js)?\b/, /\bjava\b/, /\.net\b/, /\bphp\b/, /\bpython\b/, /\bgolang\b/, /\bruby\b/];
+
+const test = (patterns: readonly RegExp[], text: string) => patterns.some((pattern) => pattern.test(text));
+
+/**
+ * The track of a job title: AI when the title names an AI role (AI, ML, LLM, agents, forward deployed, machine
+ * learning, umělá inteligence), else Fullstack when it says full stack, else Frontend for frontend, React, Vue,
+ * Angular, Next.js, UI developer or kodér, else Fullstack (backend, software engineer, product engineer and anything
+ * else). AI that only describes the way of working counts as AI only when the title names no other role.
+ */
+export function titleTrack(title: string): OfferTrack {
+  const text = fold(title);
+  const withoutWayOfWorking = AI_WAY_OF_WORKING.reduce((value, pattern) => value.replace(pattern, " "), text);
+  const workingWithAi = withoutWayOfWorking !== text;
+  if (test(AI_ROLE, withoutWayOfWorking)) return "ai";
+  if (workingWithAi && !test(OTHER_ROLE, withoutWayOfWorking)) return "ai";
+  if (FULLSTACK_ROLE.test(withoutWayOfWorking)) return "fullstack";
+  if (test(FRONTEND_ROLE, withoutWayOfWorking)) return "frontend";
+  return DEFAULT_TRACK;
+}
+
+/** An offer's track: the stored one when the owner or an agent set it, else the one its title gives. */
+export function offerTrack(offer: { title: string; track?: string | null }): OfferTrack {
+  return isOfferTrack(offer.track) ? offer.track : titleTrack(offer.title);
+}
+
+/** How many of the offers each track holds. */
+export function trackCounts(offers: readonly { title: string; track?: string | null }[]): Record<OfferTrack, number> {
+  const counts: Record<OfferTrack, number> = { fullstack: 0, frontend: 0, ai: 0 };
+  for (const offer of offers) counts[offerTrack(offer)] += 1;
+  return counts;
+}
+
+/** The offers of one track, in the order they came. */
+export function offersOfTrack<T extends { title: string; track?: string | null }>(offers: readonly T[], track: OfferTrack): T[] {
+  return offers.filter((offer) => offerTrack(offer) === track);
+}

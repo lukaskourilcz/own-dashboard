@@ -1,5 +1,6 @@
 import type { TaskKind } from "./task-meta";
 import type { SourceOutcome } from "./jobs/types";
+import type { OfferTrack } from "./jobs/tracks";
 import type { PromptKind } from "./prompt-kinds";
 import type { VatVerificationStatus } from "./tax-registry";
 
@@ -762,6 +763,11 @@ export type SavedJobPosition = {
   logo_url?: string | null;
   /** Set when the owner hides the offer in Dev jobs; the row stays so an agent cannot bring it back. */
   dismissed_at?: string | null;
+  /**
+   * Dev jobs track (20261214190920): fullstack, frontend or ai, set by the owner or an agent. Null or absent means
+   * the title decides (`offerTrack` in `src/lib/jobs/tracks.ts`).
+   */
+  track?: OfferTrack | null;
 };
 
 export type JobApplicationStatus =
