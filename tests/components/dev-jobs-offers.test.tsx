@@ -678,6 +678,19 @@ describe("Mark as applied", () => {
     expect(dialog()!.querySelector("select")!.value).toBe("drive");
   });
 
+  it("keeps the letter saved with the offer over the universal one", async () => {
+    // An agent saved a tailored letter with the offer and no Drive link (synthetic).
+    letterRows = [UNIVERSAL_EN];
+    const handlers = open({ ...AI_OFFER, cover_letter: "Dear Lumen Labs, a tailored synthetic letter.", cover_letter_url: null });
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    expect(dialog()!.querySelector("select")!.value).toBe("stored");
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    // Without a cover_letter key the RPC keeps the offer's own letter on the application.
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload).not.toHaveProperty("cover_letter");
+  });
+
   it("keeps a typed Drive link when the letters arrive later", async () => {
     letterRows = [LIBRARY_LETTER];
     open(LUMEN);

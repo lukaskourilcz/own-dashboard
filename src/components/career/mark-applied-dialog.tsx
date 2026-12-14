@@ -81,13 +81,14 @@ export function MarkAppliedDialog({
     .sort((a, b) => Number(b.language === offerLanguage) - Number(a.language === offerLanguage));
   const libraryLetters = [...universal, ...(library.data ?? []).filter((item) => !isUniversalLetter(item))];
   // Until the owner picks one, the default is the newest letter written for this offer, else the offer's Drive
-  // letter, else the universal letter, else Drive. A letter for the same company may be for another role, so it is
-  // listed but never preselected.
+  // letter, else the letter saved with the offer, else the universal letter, else Drive. A letter for the same
+  // company may be for another role, so it is listed but never preselected.
   const [picked, setPicked] = useState<LetterChoice | null>(null);
   const linkedLetter = libraryLetters.find((item) => item.saved_position_id === offer.id && !isUniversalLetter(item));
-  const letter = picked ?? (linkedLetter
-    ? `letter:${linkedLetter.id}`
-    : !offer.cover_letter_url?.trim() && universal[0] ? `letter:${universal[0].id}` : "drive");
+  const letter = picked ?? (linkedLetter ? `letter:${linkedLetter.id}`
+    : offer.cover_letter_url?.trim() ? "drive"
+      : hasStoredLetter ? "stored"
+        : universal[0] ? `letter:${universal[0].id}` : "drive");
   const chosenLetter = letter.startsWith("letter:") ? libraryLetters.find((item) => `letter:${item.id}` === letter) : undefined;
   // An offer saved without a company cannot fill {company} or {firma}: the dialog asks for it, and the application
   // gets it too. Save waits until no placeholder is left.
