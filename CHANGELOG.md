@@ -13,11 +13,11 @@ placeholder or generated screenshot.
 
 ### Shipped
 
-- **The other-company warning finds more names** — The warning that a new letter still names another company now also catches possessive forms such as "Northwindův", names declined from a final vowel such as "v Alze" or "v Notinu", and companies named with ordinary words such as Air Bank, Home Credit, Seznam.cz or T-Mobile. Those count only where they are written as a name, so "seznam funkcí" or "mobile app" raises no warning. Every public company name in the job research is found when a letter writes it.
+- **The other-company warning finds more names** — The warning that a new letter still names another company now also catches possessive forms such as "Northwindův", names declined from a final vowel such as "v Alze" or "v Notinu", and companies named with ordinary words such as Air Bank, Home Credit, Seznam.cz or T-Mobile. Those count only where they are written as a name or as a web address ("na seznam.cz"), so "seznam funkcí" or "mobile app" raises no warning. Every name of a company counts, so Packeta (Zásilkovna) is found as "Packeta" and as "Zásilkovna", and a short brand such as DHL or SCS is found without "IT Services" or "Software". An English letter is checked for the name as written, so "Fortune 500" is not Fortuna. Every public company name in the job research is found when a letter writes it.
 
 ### Fixes
 
-- Cover letters: a paragraph from a letter to Make or Seznam keeps "Make no mistake" at the start of a sentence instead of turning it into "{company} no mistake".
+- Cover letters: a paragraph from a letter to Make or Seznam keeps "Make no mistake" or "Make sure" at the start of a sentence, also after a quote, a bracket, a dash or a lettered item, instead of turning it into "{company} no mistake".
 - Mark as applied: letters for "Seznam.cz" or "Kiwi.com" show up on offers from Seznam or Kiwi, and k.s., s.p. and S.A. count as legal forms like s.r.o.
 - Mark as applied and Update accept today between midnight and 1 a.m. (2 a.m. in summer), so an application is no longer dated a day early.
 - Mark as applied keeps the offer's score in the note when the score was stored only as the chance.
