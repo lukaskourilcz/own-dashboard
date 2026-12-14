@@ -22,14 +22,30 @@ vi.mock("@/components/career/cv-pdf/render", () => ({
   },
 }));
 vi.mock("@/components/career/cv-editor/pdfjs", () => ({ drawPdfPages: async () => [document.createElement("canvas")] }));
-// Keys the storage stand-in fails to load, as after a network blip or a key with no file.
+// Keys the storage stand-in fails to load, as after a network blip or a key with no file. Every other key loads as a
+// tiny stand-in data URL that names it.
 let missingKeys: string[] = [];
-vi.mock("@/components/career/cv-pdf/assets", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/components/career/cv-pdf/assets")>()),
-  loadCvAssets: async () => ({ assets: {}, missing: missingKeys }),
-  checkCvPhoto: () => null,
-  uploadCvPhoto: async () => "00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000009.jpg",
-}));
+// The icon upload stand-in: the real type and size checks run first, then this.
+let iconUpload: (file: Blob) => Promise<string>;
+const iconUploads: Blob[] = [];
+vi.mock("@/components/career/cv-pdf/assets", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/career/cv-pdf/assets")>();
+  return {
+    ...actual,
+    loadCvAssets: async (content: CvContent) => ({
+      assets: Object.fromEntries(actual.cvAssetKeys(content).filter((key) => !missingKeys.includes(key)).map((key) => [key, `data:image/png;base64,${btoa(key)}`])),
+      missing: missingKeys,
+    }),
+    checkCvPhoto: () => null,
+    uploadCvPhoto: async () => "00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000009.jpg",
+    uploadCvIcon: async (file: Blob) => {
+      const problem = actual.checkCvIcon(file);
+      if (problem) throw new Error(problem);
+      iconUploads.push(file);
+      return iconUpload(file);
+    },
+  };
+});
 const toasts: string[] = [];
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ ok: (message: string) => toasts.push(message), err: (message: string) => toasts.push(message), info: (message: string) => toasts.push(message) }) }));
 vi.mock("@/components/ui/select", () => ({
@@ -113,6 +129,18 @@ async function key(element: Element | null, name: string, init: KeyboardEventIni
   await act(async () => { element!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init })); });
   await settle(3);
 }
+/** Chooses a file in a profile's hidden icon input, as the file picker would. */
+async function chooseIcon(field: "linkedin" | "github", file: File) {
+  const picker = editorDialog().querySelector<HTMLInputElement>(`[data-testid='cv-icon-file-${field}']`);
+  expect(picker).toBeTruthy();
+  await act(async () => {
+    Object.defineProperty(picker, "files", { configurable: true, value: [file] });
+    picker!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle(3);
+}
+const NEW_ICON = "00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-0000000000a1.png";
+const iconFile = (type = "image/png", size = 64) => new File([new Uint8Array(size)], "icon", { type });
 const announcement = () => document.body.querySelector("[data-testid='cv-announcement']")?.textContent;
 const saveState = () => document.body.querySelector("[data-testid='cv-save-state']")?.textContent;
 
@@ -121,6 +149,8 @@ beforeEach(() => {
   downloads.length = 0;
   toasts.length = 0;
   missingKeys = [];
+  iconUploads.length = 0;
+  iconUpload = async () => NEW_ICON;
   saves = [];
   creates = [];
   saveResult = "ok";
@@ -331,6 +361,73 @@ describe("CV editor", () => {
     expect(document.body.querySelector("[data-testid='cv-fit']")?.textContent).not.toContain("could not be loaded");
   });
 
+  it("changes the LinkedIn icon from the profile row, shows it and saves it like any edit", async () => {
+    await open(FRONTEND_EN);
+    const linkedinIcon = () => editorDialog().querySelector<HTMLImageElement>("img[alt='The LinkedIn icon in the CV']");
+    expect(linkedinIcon()?.src).toBe(`data:image/png;base64,${btoa(SAMPLE_LINKEDIN_ICON_KEY)}`);
+    expect(button("Change LinkedIn icon")).toBeTruthy();
+    expect(button("Remove LinkedIn icon")).toBeTruthy();
+    await chooseIcon("linkedin", iconFile("image/webp"));
+    expect(iconUploads).toHaveLength(1);
+    expect(linkedinIcon()?.src).toBe(`data:image/png;base64,${btoa(NEW_ICON)}`);
+    expect(saveState()).toBe("Unsaved changes");
+    await click(button("Save"));
+    expect(saves[0].content.header.linkedin).toEqual({ ...sampleCvEn.header.linkedin, iconKey: NEW_ICON });
+    expect(saves[0].content.header.github).toEqual(sampleCvEn.header.github);
+    expect(saveState()).toBe("All changes saved");
+  });
+
+  it("removes an icon, says the PDF leaves its place empty, and uploads a new one", async () => {
+    await open(FRONTEND_EN);
+    await click(button("Remove GitHub icon"));
+    const upload = button("Upload GitHub icon")!;
+    expect(upload).toBeTruthy();
+    expect(document.activeElement).toBe(upload);
+    expect(button("Remove GitHub icon")).toBeUndefined();
+    expect(editorDialog().querySelector("img[alt='The GitHub icon in the CV']")).toBeNull();
+    const hint = document.getElementById(upload.getAttribute("aria-describedby")!)!;
+    expect(hint.textContent).toBe("No icon yet. The PDF leaves the icon space empty. PNG, JPEG or WebP up to 2 MB. A square one fits best, and a transparent background stays transparent.");
+    expect(saveState()).toBe("Unsaved changes");
+    // The unsaved removal is kept as a draft, like any other change, 500 ms after it.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 550)); });
+    expect(JSON.parse(window.sessionStorage.getItem("od.cvDraft.fe-en") ?? "null")?.content.header.github.iconKey).toBeNull();
+    await click(button("Save"));
+    expect(saves[0].content.header.github).toEqual({ ...sampleCvEn.header.github, iconKey: null });
+    expect(saves[0].content.header.linkedin?.iconKey).toBe(SAMPLE_LINKEDIN_ICON_KEY);
+    await chooseIcon("github", iconFile());
+    expect(button("Change GitHub icon")).toBeTruthy();
+    await click(button("Save"));
+    expect(saves[1].content.header.github?.iconKey).toBe(NEW_ICON);
+  });
+
+  it("says why an icon was refused or did not upload, and keeps the one the CV has", async () => {
+    await open(FRONTEND_EN);
+    const errorText = () => [...editorDialog().querySelectorAll("[role='alert']")].map((item) => item.textContent).join(" | ");
+    await chooseIcon("github", iconFile("image/gif"));
+    expect(errorText()).toBe("Choose a PNG, JPEG or WebP picture.");
+    await chooseIcon("github", iconFile("image/png", 2 * 1024 * 1024 + 1));
+    expect(errorText()).toBe("The icon is larger than 2 MB.");
+    expect(iconUploads).toHaveLength(0);
+    let fail!: (error: Error) => void;
+    iconUpload = () => new Promise((_resolve, reject) => { fail = reject; });
+    await chooseIcon("github", iconFile());
+    expect(errorText()).toBe("");
+    expect(editorDialog().textContent).toContain("Uploading icon…");
+    expect(button("Change GitHub icon")!.disabled).toBe(true);
+    expect(button("Remove GitHub icon")!.disabled).toBe(true);
+    await act(async () => fail(new Error("network")));
+    await settle(2);
+    expect(errorText()).toBe("The icon could not be uploaded.");
+    expect(editorDialog().textContent).not.toContain("Uploading icon…");
+    expect(button("Change GitHub icon")!.disabled).toBe(false);
+    expect(saveState()).toBe("All changes saved");
+    // Removing the profile takes its icon and the error with it.
+    await click(button("Remove GitHub"));
+    expect(errorText()).toBe("");
+    await click(button("Add GitHub"));
+    expect(errorText()).toBe("");
+  });
+
   it("saves as a new version, refusing a role that already has that language", async () => {
     await open(FRONTEND_EN);
     await click(button("Save as new version…"));
@@ -411,6 +508,9 @@ describe("CV editor", () => {
     expect(button("Uložit")).toBeTruthy();
     expect(button("Stáhnout PDF")).toBeTruthy();
     expect(input("Jméno")).toBeTruthy();
+    expect(button("Změnit ikonu LinkedInu")).toBeTruthy();
+    expect(button("Odebrat ikonu GitHubu")).toBeTruthy();
+    expect(editorDialog().querySelector("img[alt='Ikona GitHubu v životopise']")).toBeTruthy();
     for (const english of ["Save", "Download PDF", "Name", "Header", "Fits on one page"]) expect(text).not.toContain(english);
   });
 });

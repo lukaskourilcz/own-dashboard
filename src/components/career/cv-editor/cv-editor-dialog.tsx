@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
-import { checkCvPhoto, cvAssetKeys, loadCvAssets, missingCvAssets, uploadCvPhoto, type CvAssetKind } from "@/components/career/cv-pdf/assets";
+import { checkCvIcon, checkCvPhoto, cvAssetKeys, loadCvAssets, missingCvAssets, uploadCvIcon, uploadCvPhoto, type CvAssetKind } from "@/components/career/cv-pdf/assets";
 import type { CvAssets } from "@/components/career/cv-pdf/cv-pdf-document";
 import { downloadCvPdf, prepareCvFonts, renderCvPdf } from "@/components/career/cv-pdf/render";
 import { cvFileName, readCvContent, type CvContent, type CvIssue } from "@/lib/cv-content";
@@ -20,7 +20,7 @@ import { useLang } from "@/lib/i18n";
 import { cvStrings } from "@/lib/i18n/sections/cv";
 import { cvEditorStrings, listWords, type CvEditorStrings } from "@/lib/i18n/sections/cv-editor";
 import { cn } from "@/lib/utils";
-import { CvEditorForm, type CvPhotoState } from "./cv-editor-form";
+import { CvEditorForm, type CvPictureState, type CvProfile } from "./cv-editor-form";
 import { CvFormContext, fieldPathOf, issueMessage, type CvFormApi } from "./cv-form-kit";
 import { CvPreview } from "./cv-preview";
 import { clearCvDraft, readCvDraft, useCvDraftWriter, type CvDraft } from "./use-cv-draft";
@@ -37,6 +37,9 @@ export type CvEditorDialogProps = {
 };
 
 type Alert = "fix" | "saveFailed" | "conflict" | "downloadFailed" | null;
+/** An upload of the photo or an icon: running, or the error it left. */
+type Upload = Omit<CvPictureState, "url">;
+const IDLE: Upload = { uploading: false, error: null };
 
 /**
  * The CV editor (owner request, 14 December 2026): the form on the left, the PDF exactly as it downloads on the right
@@ -124,7 +127,8 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
   const [alert, setAlert] = useState<Alert>(null);
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [photo, setPhoto] = useState<Omit<CvPhotoState, "url">>({ uploading: false, error: null });
+  const [photo, setPhoto] = useState<Upload>(IDLE);
+  const [icons, setIcons] = useState<Record<CvProfile, Upload>>({ linkedin: IDLE, github: IDLE });
   const [tab, setTab] = useState<"edit" | "preview">("edit");
   const [saveAsOpen, setSaveAsOpen] = useState(false);
 
@@ -259,6 +263,28 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
     }
   }
 
+  async function changeIcon(field: CvProfile, file: File | null) {
+    const show = (state: Upload) => setIcons((before) => ({ ...before, [field]: state }));
+    if (!file) {
+      dispatch({ type: "setProfileIcon", field, key: null });
+      show(IDLE);
+      return;
+    }
+    const problem = checkCvIcon(file);
+    if (problem) {
+      show({ uploading: false, error: problem === "icon-too-big" ? t.iconTooBig : t.iconType });
+      return;
+    }
+    show({ uploading: true, error: null });
+    try {
+      const key = await uploadCvIcon(file, isPreview);
+      dispatch({ type: "setProfileIcon", field, key });
+      show(IDLE);
+    } catch (error) {
+      show({ uploading: false, error: error instanceof Error && error.message === "icon-unreadable" ? t.iconType : t.iconFailed });
+    }
+  }
+
   async function requestClose() {
     if (saving) return;
     if (dirty) {
@@ -279,6 +305,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
   const languageName = tc.languageNames[current.language];
   const docsUrl = cvEditUrl(current.doc_url);
   const photoKey = content?.header.photo?.storageKey ?? null;
+  const picture = (state: Upload, key: string | null | undefined): CvPictureState => ({ ...state, url: key ? assets[key] ?? null : null });
   const absentAssets = useMemo(() => (content ? missingCvAssets(content, missing) : []), [content, missing]);
   const defaultIcons = useMemo(() => ({ linkedin: profileIconKey(versions.map((row) => row.content), "linkedin"), github: profileIconKey(versions.map((row) => row.content), "github") }), [versions]);
   const ready = !!measurer && !!edit && !!content && !!renderInput && !!layout;
@@ -364,7 +391,15 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
             className={cn("min-h-0 overflow-y-auto overscroll-contain p-3 [scroll-padding-bottom:5rem] sm:p-4 lg:block lg:[scroll-padding-bottom:1rem]", tab === "edit" ? "block" : "hidden")}
           >
             <CvFormContext.Provider value={api}>
-              <CvEditorForm content={edit} language={current.language} photo={{ ...photo, url: photoKey ? assets[photoKey] ?? null : null }} onPhoto={(file) => void changePhoto(file)} defaultIcons={defaultIcons} />
+              <CvEditorForm
+                content={edit}
+                language={current.language}
+                photo={picture(photo, photoKey)}
+                onPhoto={(file) => void changePhoto(file)}
+                icons={{ linkedin: picture(icons.linkedin, edit.header.linkedin?.iconKey), github: picture(icons.github, edit.header.github?.iconKey) }}
+                onIcon={(field, file) => void changeIcon(field, file)}
+                defaultIcons={defaultIcons}
+              />
             </CvFormContext.Provider>
             <Button type="button" variant="ghost" className="mt-4 lg:hidden" onClick={openSaveAs} disabled={saving}>
               {t.saveAs}
