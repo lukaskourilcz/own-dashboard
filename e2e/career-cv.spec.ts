@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Download, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { rgbaPng } from "../tests/helpers/png";
 import { gotoPreview, watchConsole } from "./helpers";
 
 type AxePage = ConstructorParameters<typeof AxeBuilder>[0]["page"];
@@ -37,6 +38,11 @@ async function readPdf(download: Download) {
 async function download(page: Page, button: Locator) {
   const [file] = await Promise.all([page.waitForEvent("download"), button.click()]);
   return file;
+}
+
+async function chooseFile(page: Page, button: Locator, file: { name: string; mimeType: string; buffer: Buffer }) {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
+  await chooser.setFiles(file);
 }
 
 // Synthetic preview data only: the made-up Alex Example CV for Frontend Engineer in English and Czech, and an
@@ -157,6 +163,21 @@ test("the CV editor previews, edits, saves, downloads and saves as a new version
   await name.fill("Alex Q. Example");
   await expect(editor.getByTestId("cv-save-state")).toHaveText("Unsaved changes");
 
+  // The owner's own icons: a blue disc on a transparent PNG drawn here replaces the LinkedIn icon, a file of the wrong
+  // type is refused under its button, and without a GitHub icon the row says the PDF leaves its place empty.
+  const linkedinIcon = editor.getByRole("img", { name: "The LinkedIn icon in the CV", exact: true });
+  const sampleIcon = await linkedinIcon.getAttribute("src");
+  const disc = rgbaPng(64, 64, (x, y) => (Math.hypot(x - 31.5, y - 31.5) <= 28 ? [10, 102, 194, 255] : [0, 0, 0, 0]));
+  await chooseFile(page, editor.getByRole("button", { name: "Change LinkedIn icon", exact: true }), { name: "icon.png", mimeType: "image/png", buffer: disc });
+  await expect(linkedinIcon).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect(linkedinIcon).not.toHaveAttribute("src", sampleIcon!);
+  await editor.getByRole("button", { name: "Remove GitHub icon", exact: true }).click();
+  const uploadGitHub = editor.getByRole("button", { name: "Upload GitHub icon", exact: true });
+  await expect(uploadGitHub).toBeFocused();
+  await expect(editor.getByText(/^No icon yet\. The PDF leaves the icon space empty\./)).toBeVisible();
+  await chooseFile(page, uploadGitHub, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a picture") });
+  await expect(editor.getByRole("alert").filter({ hasText: "Choose a PNG, JPEG or WebP picture." })).toBeVisible();
+
   // Bullets from the keyboard: Enter adds the next one, Backspace in an empty one removes it.
   await editor.getByRole("button", { name: "Show fields: Example Studio: Senior Fullstack Engineer · 4/2024 - 10/2026", exact: true }).click();
   const bullets = editor.getByTestId("cv-bullet").locator("textarea");
@@ -205,6 +226,8 @@ test("the CV editor previews, edits, saves, downloads and saves as a new version
   // The saved name stays; Save as makes a new version from what is in the editor.
   await main.getByRole("button", { name: "Open CV: Frontend Engineer, English", exact: true }).click();
   await expect(name).toHaveValue("Alex Q. Example");
+  await expect(editor.getByRole("button", { name: "Upload GitHub icon", exact: true })).toBeVisible();
+  await expect(linkedinIcon).not.toHaveAttribute("src", sampleIcon!);
   await editor.getByRole("button", { name: "Save as new version…", exact: true }).click();
   const saveAs = page.getByRole("dialog", { name: "Save as a new version" });
   await saveAs.getByRole("button", { name: "Create", exact: true }).click();
