@@ -1,6 +1,6 @@
 # Cover letters and CV
 
-Added 13 December 2026 at the owner's request. Cover letters and CV are the second and third sections of the Career group, after [Dev jobs](career-workspace.md). Neither calls a model. CV calls no Google API. The repository is public: tests and `/dev-preview` use synthetic letters, companies and document ids only, and the owner's letters, CV content and document links stay in his database.
+Added 13 December 2026 at the owner's request. Cover letters and CV are the second and third sections of the Career group, after [Dev jobs](career-workspace.md). Neither calls a model. CV calls no Google API. The repository is public: tests and `/dev-preview` use synthetic letters, companies, CVs and document ids only, and the owner's letters, CV content, photo and document links stay in his database and storage.
 
 ## Cover letters
 
@@ -34,27 +34,51 @@ Unfinished work is kept in the browser tab (`sessionStorage`, key `od.coverLette
 
 ## CV
 
-`/cv`, Životopis in Czech. The CV versions are the owner's own copies in Google Docs, one card per role with English and Czech side by side.
+`/cv`, Životopis in Czech. Since 14 December 2026 (owner request) each CV version holds the CV itself, and the owner edits it and downloads it as a PDF in the dashboard. One card per role shows English and Czech side by side.
 
-Each version has:
+### Cards
 
-- **Open in Google Docs**: the document's `/edit` address in a new tab;
-- **Download PDF**: Google's `/export?format=pdf` address in a new tab, which works through the owner's Google sign-in in that browser;
-- **Edit** and **Remove**. Remove asks first and removes only the link; the document stays in Google Docs.
+A version with a CV shows **Open** and **Download PDF**. Download PDF makes the saved CV into a PDF in this browser, without opening the editor, and names the file `CV - <role> - EN.pdf` or `CV - <role> - CZ.pdf`. A version without content yet (one added from a Google Docs link before the editor existed) shows "No content yet" and **Edit**. A stored CV the app cannot read shows a note and Open only. Each version also has **Details** (role, language, Google Docs link and note) and **Remove**, which asks first and removes the CV from the dashboard; an original in Google Docs stays there. A missing language shows **Add English** or **Add Czech**.
 
-A missing language shows **Add English** or **Add Czech**, which opens the dialog with the role and language set and the cursor in the link field.
+**Add a CV** takes a role of up to 80 characters, the language, where the CV starts from (the empty template, or a copy of another version that has content) and an optional Google Docs link and note. **Create and open** saves the version and opens it in the editor. A role is the same role whatever its case and spaces, and each role can have one English and one Czech version. The Google Docs link is a reference only ("Original in Google Docs"): only `docs.google.com/document/d/<id>` links are accepted and the stored form is `https://docs.google.com/document/d/<id>/edit`.
 
-The dialog takes a role of up to 80 characters, the language, a Google Docs link and an optional note of up to 500 characters. Only `docs.google.com/document/d/<id>` links are accepted, with or without an account segment such as `/u/0/`; the stored form is always `https://docs.google.com/document/d/<id>/edit`. A role is the same role whatever its case and spaces, and each role can have one English and one Czech version. The dialog lists Google's **Make a copy** page (`/copy`) for every existing version, the usual start of a new role or language.
+### Editor
 
-These are plain browser navigations. The dashboard sends nothing to Google, reads no document and stores only the link and the note.
+Open shows a large dialog: the form on the left in the order the CV prints, and on the right the PDF page exactly as it downloads, drawn from the same bytes. Phones get **Edit** and **Preview** tabs and the actions at the bottom. Above both, a status line says whether the CV still fits on one A4 page and how many lines are left; when it does not, it names the section that runs onto page 2 and about how many lines to cut. It also warns about a header line or a job line too wide for its place, about characters the CV fonts cannot print and about a photo that could not be loaded.
 
-The CV links that used to sit in Settings are gone from Settings. When the old preference still holds a Google Docs link that no version uses, the CV section offers **Add it as a version**.
+The form has the header (photo, name, two headline lines, e-mail, phone, location, website, LinkedIn and GitHub, each link with its printed text and its address) and the sections in print order. A section has its heading, printed exactly as typed, and its entries: paragraphs, jobs (company, role, place, dates and bullet points), schools (name, dates and a description) or skill groups. Sections, entries and bullets move up and down and can be removed; every change is announced to a screen reader and focus stays on the moved item. In a bullet, Enter adds the next bullet and Backspace in an empty bullet removes it. A link inside a paragraph or bullet is written as `[text](https://address)`. The photo takes JPEG, PNG or WebP up to 10 MB; the browser scales it to at most 1200 px and stores a JPEG in the private `cv-assets` bucket, and the CV crops it to the photo box from the centre.
 
-`cv_versions` holds the role, language, link, note and sort order, with own-only policies and one row per owner, folded role and language.
+**Save** (also Ctrl+S or Cmd+S) stores the CV. It saves only over the version that was opened: when the CV changed somewhere else in the meantime, the editor says so and offers to save over it or load the saved one. A save that fails keeps every change on screen. Fields with an error are marked and Save moves to the first one. **Download PDF** in the editor downloads what is on screen, unsaved changes included. **Save as new version** creates a version for another role or language from what is in the editor. Closing with unsaved changes asks first. Unsaved changes are also kept in the browser tab (`sessionStorage`, key `od.cvDraft.<id>`), and reopening the version offers Continue or Discard.
+
+A version without content opens on **Start this CV**: the empty template or a copy of another version. Nothing is saved until Save. A stored CV that does not pass the format check opens read only, lists what is wrong and offers **Copy stored content**.
+
+### The PDF
+
+The PDF has the layout of the owner's Google Docs CV: A4, 2 cm side margins, the header with the photo, name, headline, contacts and the bar, dash bullets, dates flush right and a justified summary. The layout is computed in `src/lib/cv-layout/` (line breaking, justification, page breaks and the fit status) and drawn with `@react-pdf/renderer` 4.9.2, pinned exactly, in `src/components/career/cv-pdf/`. The text stays real text with real links, and the four fonts are embedded. The letter-spacing of each text style is fitted so that lines break where they break in Google Docs.
+
+The letter shapes come from Roboto and Fira Sans, because Helvetica Neue and Trebuchet MS cannot ship in a public repository. The fonts sit in `public/cv/fonts/` with their OFL licences and load only when the editor opens or a card downloads (about 950 KB):
+
+- `roboto-300.ttf`, `roboto-400.ttf`, `roboto-700.ttf`: static instances of `ofl/roboto/Roboto[wdth,wght].ttf` from github.com/google/fonts (commit `97b86ff6f36da243cc5de16185f9e82eebec2970`), cut with fonttools 4.60.2 `varLib.instancer wght=<300|400|700> wdth=100 --static --update-name-table`;
+- `fira-sans-600.ttf`: `ofl/firasans/FiraSans-SemiBold.ttf`, unchanged;
+- `roboto-OFL.txt` and `fira-sans-OFL.txt`: the licences, unchanged.
+
+`public/cv/fonts/SOURCES.txt` records the source addresses and the SHA-256 of every file. The PDF engine compiles WebAssembly and reads the fonts as `data:` addresses, so the security policy allows `'wasm-unsafe-eval'` (JavaScript `eval` stays forbidden) and `data:` in `connect-src` (`next.config.ts`).
+
+### Privacy
+
+The dashboard sends nothing to Google and calls no model. The PDF is made in the browser; the CV goes only to the owner's database and his photo and icons only to the private `cv-assets` bucket (`<owner id>/<uuid>.jpg`, own-only policies). The repository is public: never commit his CV content, name, contact details, employers, dates, document ids or links, photo or icons. Tests and `/dev-preview` use the synthetic Alex Example CV (`src/lib/demo/cv-sample.ts`) and draw its photo and icons in code. His six CVs are imported once by the lead after the migration and a backup, from files kept outside the repository.
+
+The CV links that used to sit in Settings are gone from Settings. When the old preference still holds a Google Docs link that no version uses, the CV section offers **Add it as a version**, a version without content that keeps the link as its reference.
+
+### Data
+
+`cv_versions` holds the role, language, the CV as JSON in `content`, the optional Google Docs link, the note and the sort order. `readCvContent` in `src/lib/cv-content.ts` checks the content (schema version 1, the field limits, at most 100,000 bytes) before every save and after every read; the database checks that it is an object with a numeric `schemaVersion` and at most 200,000 bytes. Every row has content or a link. The policies are own-only, with one row per owner, folded role and language.
 
 ## Migration
 
-`20261213205804_cover_letters_and_cv_versions.sql` adds both tables. It only adds; nothing is dropped or rewritten. Until it is applied, both sections show a load failure with Try again, and Dev jobs works without letter links. See the [migration guide](migration-guide.md).
+`20261213205804_cover_letters_and_cv_versions.sql` adds both tables. It only adds; nothing is dropped or rewritten. Until it is applied, both sections show a load failure with Try again, and Dev jobs works without letter links.
+
+`20261214144505_cv_versions_content.sql` adds `cv_versions.content`, makes the Google Docs link optional (a row needs content or a link) and adds the private `cv-assets` bucket (JPEG and PNG up to 5 MB) with own-only read and upload policies. It only adds and relaxes; no row changes. Apply it before the app that uses it is deployed. See the [migration guide](migration-guide.md).
 
 ## Exports
 
