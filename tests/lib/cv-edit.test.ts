@@ -110,6 +110,22 @@ describe("cvReducer", () => {
     expect(state.header.photo).toBeNull();
   });
 
+  it("sets and removes a profile's icon, keeping its text and address", () => {
+    const uploaded = "00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000042.png";
+    let state = edit();
+    const linkedin = state.header.linkedin!;
+    state = cvReducer(state, { type: "setProfileIcon", field: "linkedin", key: uploaded });
+    expect(state.header.linkedin).toEqual({ ...linkedin, iconKey: uploaded });
+    expect(state.header.github?.iconKey).toBe(SAMPLE_GITHUB_ICON_KEY);
+    expect(readCvContent(fromEditContent(state)).ok).toBe(true);
+    state = cvReducer(state, { type: "setProfileIcon", field: "linkedin", key: null });
+    expect(state.header.linkedin).toEqual({ ...linkedin, iconKey: null });
+    expect(readCvContent(fromEditContent(state)).ok).toBe(true);
+    // A profile that is off stays off.
+    state = cvReducer(state, { type: "setProfile", field: "github", on: false, iconKey: null });
+    expect(cvReducer(state, { type: "setProfileIcon", field: "github", key: uploaded })).toBe(state);
+  });
+
   it("moves, removes and adds sections, and an empty heading means none", () => {
     let state = edit();
     const ids = state.sections.map((section) => section.id);

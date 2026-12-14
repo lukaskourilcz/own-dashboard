@@ -149,6 +149,7 @@ export type CvAction =
   | { type: "setEmail"; value: string }
   | { type: "setLink"; field: CvLinkField; part: "text" | "href"; value: string }
   | { type: "setProfile"; field: "linkedin" | "github"; on: boolean; iconKey: string | null }
+  | { type: "setProfileIcon"; field: "linkedin" | "github"; key: string | null }
   | { type: "setPhoto"; key: string | null }
   | { type: "setSectionTitle"; sectionId: string; value: string }
   | { type: "moveSection"; sectionId: string; delta: -1 | 1 }
@@ -219,6 +220,12 @@ export function cvReducer(state: CvEditContent, action: CvAction): CvEditContent
     }
     case "setProfile":
       return { ...state, header: { ...header, [action.field]: action.on ? { text: "", href: "", iconKey: action.iconKey } : null } };
+    case "setProfileIcon": {
+      // A profile that is off has no icon to change.
+      const current = header[action.field];
+      if (!current) return state;
+      return { ...state, header: { ...header, [action.field]: { ...current, iconKey: action.key } } };
+    }
     case "setPhoto":
       return { ...state, header: { ...header, photo: action.key ? { storageKey: action.key } : null } };
     case "setSectionTitle":
