@@ -4,6 +4,9 @@ import { pluralWord } from "@/lib/cover-letters";
  * The CV editor (owner request, 14 December 2026): a dialog that edits one CV version with a live preview of the
  * PDF exactly as it downloads. Czech addresses the owner informally.
  */
+/** "a", "a and b", "a, b and c", with the language's `and`. */
+export const listWords = (words: readonly string[], and: string) => (words.length < 3 ? words.join(` ${and} `) : `${words.slice(0, -1).join(", ")} ${and} ${words.at(-1)}`);
+
 const en = {
   title: (role: string, language: string) => `CV: ${role}, ${language}`,
   description: "The preview is the PDF exactly as it downloads.",
@@ -82,7 +85,8 @@ const en = {
   photoMissing: "The photo could not be loaded, so its box stays empty.",
   iconMissing: (what: string) => `The ${what} icon could not be loaded, so its place stays empty.`,
   assetsMissingTitle: "Some pictures did not load",
-  assetsMissing: (names: string) => `These could not be loaded: ${names}. The PDF would have an empty place for each. Try again in a moment, or download it anyway.`,
+  assetsMissing: (names: string) => `Could not load ${names}. The PDF would have an empty place instead. Try again in a moment, or download it anyway.`,
+  and: "and",
   assetName: { photo: "the photo", linkedin: "the LinkedIn icon", github: "the GitHub icon" },
   downloadAnyway: "Download anyway",
 
@@ -263,7 +267,8 @@ const cs: typeof en = {
   photoMissing: "Fotku se nepodařilo načíst, její místo zůstane prázdné.",
   iconMissing: (what) => `Ikonu ${what} se nepodařilo načíst, její místo zůstane prázdné.`,
   assetsMissingTitle: "Některé obrázky se nenačetly",
-  assetsMissing: (names) => `Nepodařilo se načíst: ${names}. V PDF by po nich zůstalo prázdné místo. Zkus to za chvíli znovu, nebo ho stáhni i tak.`,
+  assetsMissing: (names) => `Nepodařilo se načíst ${names}. V PDF by tam zůstalo prázdné místo. Zkus to za chvíli znovu, nebo ho stáhni i tak.`,
+  and: "a",
   assetName: { photo: "fotku", linkedin: "ikonu LinkedInu", github: "ikonu GitHubu" },
   downloadAnyway: "Stáhnout i tak",
 

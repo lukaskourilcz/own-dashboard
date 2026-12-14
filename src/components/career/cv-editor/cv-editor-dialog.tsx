@@ -18,7 +18,7 @@ import { layoutCv, type CvFit, type CvHeaderField, type CvMeasurer } from "@/lib
 import { CV_LANGUAGES, CV_ROLE_MAX, CvSaveConflict, cvEditUrl, foldRole, isDuplicateCvError, nextSortOrder, type CvCreateInput, type CvLanguage, type CvVersion } from "@/lib/cv-versions";
 import { useLang } from "@/lib/i18n";
 import { cvStrings } from "@/lib/i18n/sections/cv";
-import { cvEditorStrings, type CvEditorStrings } from "@/lib/i18n/sections/cv-editor";
+import { cvEditorStrings, listWords, type CvEditorStrings } from "@/lib/i18n/sections/cv-editor";
 import { cn } from "@/lib/utils";
 import { CvEditorForm, type CvPhotoState } from "./cv-editor-form";
 import { CvFormContext, fieldPathOf, issueMessage, type CvFormApi } from "./cv-form-kit";
@@ -220,7 +220,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
       // A PDF with an empty photo box or icon place is never made without asking; Download PDF again retries.
       const absent = missingCvAssets(content, loaded.missing);
       if (absent.length > 0) {
-        const anyway = await confirm({ title: t.assetsMissingTitle, description: t.assetsMissing(absent.map((kind) => t.assetName[kind]).join(", ")), confirmLabel: t.downloadAnyway, cancelLabel: t.cancel });
+        const anyway = await confirm({ title: t.assetsMissingTitle, description: t.assetsMissing(listWords(absent.map((kind) => t.assetName[kind]), t.and)), confirmLabel: t.downloadAnyway, cancelLabel: t.cancel });
         if (!anyway) return;
       }
       await downloadCvPdf({ content, assets: loaded.assets, language: current.language, role: current.role }, cvFileName(current.role, current.language));

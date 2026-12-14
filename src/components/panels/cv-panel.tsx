@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/toast";
 import { cvFileName, readCvContent } from "@/lib/cv-content";
 import { useLang } from "@/lib/i18n";
 import { cvStrings } from "@/lib/i18n/sections/cv";
-import { cvEditorStrings } from "@/lib/i18n/sections/cv-editor";
+import { cvEditorStrings, listWords } from "@/lib/i18n/sections/cv-editor";
 import { CV_LANGUAGES, cvEditUrl, groupCvByRole, unusedSettingsCvLinks, type CvLanguage, type CvRole, type CvVersion } from "@/lib/cv-versions";
 import { useCvLinks } from "@/lib/use-prefs";
 
@@ -106,7 +106,7 @@ export function CvPanel({ isPreview = false }: { isPreview?: boolean }) {
       if (absent.length > 0) {
         const anyway = await confirm({
           title: te.assetsMissingTitle,
-          description: te.assetsMissing(absent.map((kind) => te.assetName[kind]).join(", ")),
+          description: te.assetsMissing(listWords(absent.map((kind) => te.assetName[kind]), te.and)),
           confirmLabel: te.downloadAnyway,
           cancelLabel: t.cancel,
         });

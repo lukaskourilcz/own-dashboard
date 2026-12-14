@@ -212,7 +212,7 @@ describe("CV section", () => {
     await click(byLabel("Download PDF: Frontend Engineer, English"));
     expect(downloads).toHaveLength(0);
     expect(dialog()!.textContent).toContain("Some pictures did not load");
-    expect(dialog()!.textContent).toContain("These could not be loaded: the photo, the GitHub icon.");
+    expect(dialog()!.textContent).toContain("Could not load the photo and the GitHub icon.");
     await click([...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Cancel"));
     expect(downloads).toHaveLength(0);
     await click(byLabel("Download PDF: Frontend Engineer, English"));

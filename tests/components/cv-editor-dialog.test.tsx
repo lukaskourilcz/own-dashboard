@@ -318,7 +318,7 @@ describe("CV editor", () => {
     expect(document.body.querySelector("[data-testid='cv-fit']")?.textContent).toContain("The LinkedIn icon could not be loaded, so its place stays empty.");
     await click(button("Download PDF"));
     expect(downloads).toHaveLength(0);
-    expect(dialogs().at(-1)!.textContent).toContain("These could not be loaded: the LinkedIn icon.");
+    expect(dialogs().at(-1)!.textContent).toContain("Could not load the LinkedIn icon.");
     await click(button("Cancel", dialogs().at(-1)!));
     expect(downloads).toHaveLength(0);
     await click(button("Download PDF"));
