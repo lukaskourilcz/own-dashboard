@@ -23,7 +23,8 @@ async function noAxeViolations(page: Page, label = "") {
 }
 
 // Everything below runs on the synthetic preview letters: Lumen Labs (Czech, for an offer), Atlas Retail and
-// Northwind Labs. Preview writes stay in the browser, so only Mark as applied needs a stubbed database.
+// Northwind Labs, plus a universal letter for each track in English and Czech. Preview writes stay in the browser, so
+// only Mark as applied needs a stubbed database.
 
 test("Cover letters lists, filters, opens, adds and deletes a letter", async ({ page }, info) => {
   const mobile = info.project.name === "mobile";
@@ -86,6 +87,61 @@ test("Cover letters lists, filters, opens, adds and deletes a letter", async ({ 
   await expect(rows.filter({ hasText: "Quiet Forest" })).toHaveCount(0);
 });
 
+test("Universal letters: one per track and language, to open, copy, edit, delete and create", async ({ page, context }, info) => {
+  const mobile = info.project.name === "mobile";
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await gotoPreview(page);
+  await openSection(page, mobile, "Cover letters");
+  const main = page.locator("#main-content");
+  const block = main.getByTestId("universal-letters");
+  await expect(block.getByRole("heading", { level: 2, name: "Universal letters" })).toBeVisible();
+  await expect(block.getByRole("heading", { level: 3 })).toHaveText(["Fullstack", "Frontend", "AI"]);
+  await expect(block.getByRole("button", { name: /^Open: / })).toHaveCount(6);
+  // They are not letters sent to a company.
+  await expect(main.getByTestId("cover-letter-row")).toHaveCount(3);
+  await expect(main.getByText("3 letters", { exact: true })).toBeVisible();
+  await noOverflow(page);
+  await noAxeViolations(page);
+  await page.screenshot({ path: `test-results/cover-letters-universal-${info.project.name}.png`, fullPage: true });
+
+  await block.getByRole("button", { name: "Copy: Fullstack, English", exact: true }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Hello \{company\} team,/);
+
+  await block.getByRole("button", { name: "Open: AI, Czech", exact: true }).click();
+  await expect(main.getByRole("heading", { level: 2, name: "Univerzální dopis: AI, CZ" })).toBeFocused();
+  await expect(main.getByTestId("cover-letter-body")).toContainText("{firma}");
+  await expect(main.getByText("Universal: AI", { exact: true })).toBeVisible();
+  await expect(main.getByText("Not sent", { exact: true })).toHaveCount(0);
+  await main.getByRole("button", { name: "All letters", exact: true }).click();
+  await expect(block.getByRole("button", { name: "Open: AI, Czech", exact: true })).toBeFocused();
+
+  // Editing keeps the track and language; there is no company, offer or sent date to fill in.
+  await block.getByRole("button", { name: "Edit: Frontend, English", exact: true }).click();
+  await expect(main.getByRole("heading", { level: 2, name: "Edit universal letter: Frontend, English" })).toBeVisible();
+  await expect(main.getByLabel("Company", { exact: true })).toHaveCount(0);
+  await expect(main.getByLabel("Sent on", { exact: true })).toHaveCount(0);
+  await main.getByLabel("Title", { exact: true }).fill("Frontend, short");
+  await noOverflow(page);
+  await main.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(main.getByRole("heading", { level: 2, name: "Frontend, short" })).toBeVisible();
+  await main.getByRole("button", { name: "All letters", exact: true }).click();
+
+  // A deleted one can be written again, with its track and language set.
+  await block.getByRole("button", { name: "Open: Fullstack, Czech", exact: true }).click();
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog", { name: "Delete this letter?" }).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(block.getByTestId("universal-fullstack-cs")).toContainText("Not written yet");
+  await block.getByRole("button", { name: "Create: Fullstack, Czech", exact: true }).click();
+  await expect(main.getByRole("heading", { level: 2, name: "New universal letter: Fullstack, Czech" })).toBeVisible();
+  await expect(main.getByLabel("Title", { exact: true })).toHaveValue("Universal letter: Fullstack, CZ");
+  await main.getByLabel("Text", { exact: true }).fill("Dobrý den,\n\nrád bych ve firmě {firma} pracoval jako {pozice}.\n\nAlex Preview");
+  await main.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(main.getByRole("heading", { level: 2, name: "Universal letter: Fullstack, CZ" })).toBeVisible();
+  await main.getByRole("button", { name: "All letters", exact: true }).click();
+  await expect(block.getByTestId("universal-fullstack-cs")).toContainText("12 words");
+  await expect(main.getByTestId("cover-letter-row")).toHaveCount(3);
+});
+
 test("Letters stored with applications and offers can join the letters", async ({ page }, info) => {
   test.skip(info.project.name === "mobile", "covered once on desktop");
   await gotoPreview(page);
@@ -112,6 +168,10 @@ test("Write letter in Dev jobs composes a letter from earlier paragraphs and lin
   await expect(main.getByText("Pick paragraphs from your letters, put them in order and edit them. Nothing is written for you.")).toBeVisible();
   await expect(main.getByLabel("Offer", { exact: true })).toContainText("Harbor Analytics · Fullstack Engineer (React, Node)");
   await expect(main.getByRole("button", { name: "Copy letter", exact: true })).toBeDisabled();
+  // The universal letter of the offer's track comes first and open.
+  const firstGroup = main.getByTestId("composer-group").first();
+  await expect(firstGroup).toContainText("Universal: Fullstack");
+  await expect(firstGroup.getByRole("button", { expanded: true })).toHaveCount(1);
 
   // A whole earlier letter comes in with its company and role replaced by the offer's.
   await main.getByRole("button", { name: "Use whole letter: Northwind Labs · Frontend Developer", exact: true }).click();
@@ -200,6 +260,41 @@ test("Mark as applied offers the offer's letter first and marks it sent after sa
   await expect(row).not.toContainText("For an offer");
 });
 
+test("Mark as applied offers the track's universal letter, filled in, and leaves it unsent", async ({ page }, info) => {
+  test.skip(info.project.name === "mobile", "covered once on desktop");
+  await gotoPreview(page);
+  const state = { rows: savedJobPositions.map((row) => ({ ...row })) };
+  await page.route("**/rest/v1/saved_job_positions**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(state.rows) }));
+  let recorded: Record<string, unknown> | null = null;
+  await page.route("**/rest/v1/job_applications**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([...(recorded ? [recorded] : []), ...jobApplications]) }));
+  let payload: Record<string, unknown> | undefined;
+  await page.route("**/rest/v1/rpc/record_job_application", async (route) => {
+    payload = route.request().postDataJSON();
+    const body = payload!.p_payload as Record<string, unknown>;
+    recorded = { ...body, id: "test-sent", user_id: "u1", request_id: payload!.p_request_id, status: "applied", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    state.rows = state.rows.filter((row) => row.id !== payload!.p_saved_id);
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(recorded) });
+  });
+
+  await openSection(page, false, "Dev jobs");
+  const main = page.locator("#main-content");
+  // Harbor Analytics is a Fullstack offer with no letter of its own.
+  await main.getByRole("button", { name: "Mark as applied: Fullstack Engineer (React, Node)", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Mark as applied" });
+  await expect(dialog.getByLabel("Letter you sent")).toContainText("Universal: Fullstack, EN");
+  await expect(dialog.getByLabel("Google Drive link")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const sent = payload!.p_payload as Record<string, unknown>;
+  expect(sent.cover_letter).toEqual(expect.stringMatching(/^Hello Harbor Analytics team,\n\nI would like to join you as Fullstack Engineer \(React, Node\)\./));
+
+  // The universal letter stays a template: unsent and out of the letters list.
+  await openSection(page, false, "Cover letters");
+  await expect(main.getByTestId("universal-fullstack-en")).toContainText("words");
+  await expect(main.getByTestId("cover-letter-row")).toHaveCount(3);
+  await expect(main.getByTestId("cover-letter-row").filter({ hasText: "Universal" })).toHaveCount(0);
+});
+
 test("Czech Cover letters reflow across the supported widths", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "run the width matrix once");
   for (const width of [360, 768, 1440]) {
@@ -208,6 +303,7 @@ test("Czech Cover letters reflow across the supported widths", async ({ page }, 
     await openSection(page, width < 768, "Motivační dopis", "Více");
     const main = page.locator("#main-content");
     await expect(main.getByText("3 dopisy", { exact: true })).toBeVisible();
+    await expect(main.getByTestId("universal-letters").getByRole("heading", { level: 2, name: "Univerzální dopisy" })).toBeVisible();
     await noOverflow(page, `${width}px list`);
     await noAxeViolations(page, `${width}px list`);
     await main.getByRole("button", { name: "Složit nový dopis", exact: true }).click();
