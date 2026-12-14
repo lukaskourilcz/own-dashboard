@@ -15,6 +15,10 @@ export const CV_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 export const CV_PHOTO_MAX_SIDE = 1200;
 export const CV_PHOTO_QUALITY = 0.92;
 export type CvPhotoError = "photo-type" | "photo-too-big" | "photo-unreadable";
+export const CV_ICON_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+export const CV_ICON_MAX_BYTES = 2 * 1024 * 1024;
+export const CV_ICON_MAX_SIDE = 256;
+export type CvIconError = "icon-type" | "icon-too-big" | "icon-unreadable";
 
 const loaded = new Map<string, Promise<string | null>>();
 
@@ -111,29 +115,47 @@ export function checkCvPhoto(file: Blob): CvPhotoError | null {
   return null;
 }
 
-/** The photo as it is stored: a JPEG at most 1200 px on its longer side. The crop happens when the PDF draws it. */
-async function photoJpeg(file: Blob): Promise<Blob> {
+/** Checks a chosen icon before any work: the type and the size. */
+export function checkCvIcon(file: Blob): CvIconError | null {
+  if (!(CV_ICON_TYPES as readonly string[]).includes(file.type)) return "icon-type";
+  if (file.size > CV_ICON_MAX_BYTES) return "icon-too-big";
+  return null;
+}
+
+/**
+ * The picture drawn again at most `maxSide` px on its longer side, never larger. A `background` fills the canvas first
+ * (a JPEG has no transparency); without one, transparent pixels stay transparent.
+ */
+async function redraw(file: Blob, options: { maxSide: number; type: "image/jpeg" | "image/png"; quality?: number; background?: string; unreadable: string }): Promise<Blob> {
   const bitmap = await createImageBitmap(file).catch(() => {
-    throw new Error("photo-unreadable");
+    throw new Error(options.unreadable);
   });
   try {
-    const scale = Math.min(1, CV_PHOTO_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, options.maxSide / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("photo-unreadable");
-    context.fillStyle = "#FFFFFF";
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    if (!context) throw new Error(options.unreadable);
+    if (options.background) {
+      context.fillStyle = options.background;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("photo-unreadable"))), "image/jpeg", CV_PHOTO_QUALITY),
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(options.unreadable))), options.type, options.quality),
     );
   } finally {
     bitmap.close();
   }
 }
+
+/** The photo as it is stored: a JPEG at most 1200 px on its longer side. The crop happens when the PDF draws it. */
+const photoJpeg = (file: Blob) => redraw(file, { maxSide: CV_PHOTO_MAX_SIDE, type: "image/jpeg", quality: CV_PHOTO_QUALITY, background: "#FFFFFF", unreadable: "photo-unreadable" });
+
+/** An icon as it is stored: a PNG at most 256 px on its longer side that keeps its transparent background. */
+const iconPng = (file: Blob) => redraw(file, { maxSide: CV_ICON_MAX_SIDE, type: "image/png", unreadable: "icon-unreadable" });
 
 async function ownerId(): Promise<string> {
   const { data } = await createClient().auth.getSession();
@@ -142,16 +164,27 @@ async function ownerId(): Promise<string> {
   return id;
 }
 
+/** Stores a finished picture under a new key and returns it; in `/dev-preview` it stays in memory. Never overwrites a file. */
+async function store(blob: Blob, extension: "jpg" | "png", isPreview: boolean): Promise<string> {
+  const key = `${isPreview ? SAMPLE_OWNER : await ownerId()}/${globalThis.crypto.randomUUID()}.${extension}`;
+  if (!isPreview) {
+    const { error } = await createClient().storage.from(CV_ASSET_BUCKET).upload(key, blob, { contentType: extension === "jpg" ? "image/jpeg" : "image/png", upsert: false });
+    if (error) throw error;
+  }
+  loaded.set(key, blobToDataUrl(blob));
+  return key;
+}
+
 /** Stores a new photo and returns its key; in `/dev-preview` it stays in memory. Never overwrites a file. */
 export async function uploadCvPhoto(file: Blob, isPreview: boolean): Promise<string> {
   const problem = checkCvPhoto(file);
   if (problem) throw new Error(problem);
-  const jpeg = await photoJpeg(file);
-  const key = `${isPreview ? SAMPLE_OWNER : await ownerId()}/${globalThis.crypto.randomUUID()}.jpg`;
-  if (!isPreview) {
-    const { error } = await createClient().storage.from(CV_ASSET_BUCKET).upload(key, jpeg, { contentType: "image/jpeg", upsert: false });
-    if (error) throw error;
-  }
-  loaded.set(key, blobToDataUrl(jpeg));
-  return key;
+  return store(await photoJpeg(file), "jpg", isPreview);
+}
+
+/** Stores a new LinkedIn or GitHub icon as a PNG and returns its key; in `/dev-preview` it stays in memory. */
+export async function uploadCvIcon(file: Blob, isPreview: boolean): Promise<string> {
+  const problem = checkCvIcon(file);
+  if (problem) throw new Error(problem);
+  return store(await iconPng(file), "png", isPreview);
 }
