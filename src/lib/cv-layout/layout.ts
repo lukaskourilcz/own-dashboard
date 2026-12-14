@@ -88,15 +88,22 @@ type FlowBlock = { before: number; after: number; keepWithNext: boolean; lines: 
 
 const EPSILON = 0.01;
 
-/** Memoised widths per face, size, spacing and text: the layout runs on every keystroke. */
+const caches = new WeakMap<CvMeasurer, Map<string, number>>();
+
+/** Memoised widths per face, size, spacing and text, kept per measurer: the layout runs on every keystroke. */
 function memoMeasure(measurer: CvMeasurer): CvMeasure {
-  const cache = new Map<string, number>();
+  let cache = caches.get(measurer);
+  if (!cache) {
+    cache = new Map();
+    caches.set(measurer, cache);
+  }
+  const widths = cache;
   return (style, text) => {
     const key = `${style.face}|${style.size}|${style.letterSpacingEm}|${text}`;
-    let width = cache.get(key);
+    let width = widths.get(key);
     if (width === undefined) {
       width = measurer.width(style.face, style.size, style.letterSpacingEm, text);
-      cache.set(key, width);
+      widths.set(key, width);
     }
     return width;
   };
@@ -353,6 +360,7 @@ function headerItems(content: CvContent, measure: CvMeasure, tooWide: CvHeaderFi
 
 /** The height a block chain needs before its first line may start here: kept-together blocks and the next first line. */
 function keptHeight(blocks: FlowBlock[], index: number): number {
+  if (!blocks[index].keepWithNext) return blocks[index].lines[0].box;
   let height = blocks[index].lines.reduce((sum, line) => sum + line.box, 0);
   let current = index;
   while (blocks[current].keepWithNext && current + 1 < blocks.length) {

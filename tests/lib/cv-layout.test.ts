@@ -133,6 +133,19 @@ describe("layoutCv (1 pt per character)", () => {
     expect(layout.fit.overflow?.linesOver).toBe(page2.filter((text) => text !== "-").length);
   });
 
+  it("splits a long paragraph across pages line by line instead of moving all of it", () => {
+    const words = Array.from({ length: 70 }, (_, index) => `w${String(index).padStart(3, "0")}`);
+    const filler = Array.from({ length: 57 }, (_, index) => `Line ${index}`);
+    const layout = layoutCv(content([
+      { id: "a", title: null, blocks: [{ type: "experience", id: "j", organisation: "", role: "", location: "", dates: "", bullets: filler }] },
+      // 70 words of 4 characters in a 481.9 pt column: 96 per line, so 1 line; repeat it to 3 lines.
+      { id: "b", title: null, blocks: [{ type: "paragraph", id: "p", text: [...words, ...words, ...words, ...words, ...words].join(" ") }] },
+    ]), fake);
+    const paragraphPage1 = texts(layout).filter((item) => item.field === "sections.1.blocks.0.text");
+    expect(paragraphPage1.length).toBeGreaterThan(0);
+    expect(texts(layout, 1).every((item) => item.field === "sections.1.blocks.0.text")).toBe(true);
+  });
+
   it("reports the room left in whole body lines", () => {
     const layout = layoutCv(content([{ id: "s", title: null, blocks: [{ type: "paragraph", id: "p", text: "Short" }] }]), fake);
     const bottom = FLOW_TOP + 12 + BODY_LINE_BOX;
