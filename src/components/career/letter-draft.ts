@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { LetterLanguage } from "@/lib/cover-letters";
+import { isOfferTrack, type OfferTrack } from "@/lib/jobs/tracks";
 
 /**
  * An unfinished letter, kept in this browser tab's sessionStorage only: a section switch remounts the panel and the
@@ -16,6 +17,8 @@ export type LetterForm = {
   sentOn: string;
   tags: string;
   body: string;
+  /** Set for a universal letter: its track. Its language is fixed, and it has no company, offer or sent date. */
+  universalTrack: OfferTrack | null;
 };
 
 export type ComposerDraft = {
@@ -59,8 +62,11 @@ export function parseDraft(raw: string | null): LetterDraft | null {
     const form = parsed.form as Record<string, unknown> | undefined;
     if (parsed.kind === "edit" && form && isLanguage(form.language)
       && ["title", "company", "role", "offerId", "sentOn", "tags", "body"].every((key) => isText(form[key]))
+      // A draft from before universal letters has no track.
+      && (form.universalTrack === undefined || form.universalTrack === null || isOfferTrack(form.universalTrack))
       && (parsed.letterId === null || isText(parsed.letterId))) {
-      return parsed as EditorDraft;
+      const draft = parsed as EditorDraft;
+      return { ...draft, form: { ...draft.form, universalTrack: draft.form.universalTrack ?? null } };
     }
   } catch {
     // A broken or foreign value is no draft.

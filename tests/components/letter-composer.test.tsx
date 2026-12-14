@@ -147,7 +147,7 @@ describe("composing a letter from the owner's own letters", () => {
     await click("Save as new letter");
     expect(saved).toEqual([{
       title: "Example Studio · Frontend Developer", company: "Example Studio", role: "Frontend Developer", language: "en",
-      body: text, saved_position_id: "offer-example", sent_on: null, tags: [],
+      body: text, saved_position_id: "offer-example", sent_on: null, tags: [], universal_track: null,
     }]);
   });
 

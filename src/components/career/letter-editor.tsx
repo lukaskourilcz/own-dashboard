@@ -11,6 +11,7 @@ import { SimpleSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { coverLetters as strings } from "@/lib/i18n/sections/cover-letters";
+import { devJobs } from "@/lib/i18n/sections/dev-jobs";
 import {
   COVER_LETTER_FIELD_MAX,
   letterTitle,
@@ -21,24 +22,32 @@ import {
   type LetterLanguage,
 } from "@/lib/cover-letters";
 import { pragueToday } from "@/lib/jobs/offers";
+import { isOfferTrack, type OfferTrack } from "@/lib/jobs/tracks";
 import type { SavedJobPosition } from "@/lib/types";
 
 const NO_OFFER = "none";
 
 export function emptyLetterForm(language: LetterLanguage): LetterForm {
-  return { title: "", company: "", role: "", language, offerId: NO_OFFER, sentOn: "", tags: "", body: "" };
+  return { title: "", company: "", role: "", language, offerId: NO_OFFER, sentOn: "", tags: "", body: "", universalTrack: null };
+}
+
+/** A new universal letter: the track and language are set, the title is filled in and the text is empty. */
+export function universalLetterForm(track: OfferTrack, language: LetterLanguage, title: string): LetterForm {
+  return { ...emptyLetterForm(language), title, universalTrack: track };
 }
 
 export function letterToForm(letter: CoverLetter): LetterForm {
   return {
     title: letter.title, company: letter.company, role: letter.role, language: letter.language,
     offerId: letter.saved_position_id ?? NO_OFFER, sentOn: letter.sent_on ?? "", tags: letter.tags.join(", "), body: letter.body,
+    universalTrack: isOfferTrack(letter.universal_track) ? letter.universal_track : null,
   };
 }
 
 /**
  * Add a letter by pasting it, or edit one: title, company, role, language, the offer it is for, the day it was sent,
- * tags and the text. Every change is kept as this tab's draft until it is saved or discarded.
+ * tags and the text. A universal letter keeps its track and language and has no company, role, offer or sent date.
+ * Every change is kept as this tab's draft until it is saved or discarded.
  */
 export function LetterEditor({
   letter,
@@ -78,6 +87,8 @@ export function LetterEditor({
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, []);
 
+  const track = form.universalTrack;
+  const trackName = track ? devJobs[lang].tracks[track] : "";
   const errors = validateLetterForm(form, today);
   const show = (key: keyof typeof errors) => attempted && !!errors[key];
 
@@ -101,13 +112,15 @@ export function LetterEditor({
     try {
       const saved = await onSave({
         title: form.title.trim(),
-        company: form.company.trim(),
-        role: form.role.trim(),
+        // A universal letter names no company or role, is for no offer and is never sent.
+        company: track ? "" : form.company.trim(),
+        role: track ? "" : form.role.trim(),
         language: form.language,
         body: form.body.trim(),
-        saved_position_id: form.offerId === NO_OFFER ? null : form.offerId,
-        sent_on: form.sentOn || null,
+        saved_position_id: track || form.offerId === NO_OFFER ? null : form.offerId,
+        sent_on: track ? null : form.sentOn || null,
         tags: parseTags(form.tags),
+        universal_track: track,
       }, letter?.id);
       onSaved(saved);
     } catch {
@@ -132,7 +145,12 @@ export function LetterEditor({
           <ArrowLeft aria-hidden />
           {t.back}
         </Button>
-        <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold outline-none">{letter ? t.editTitle : t.addTitle}</h2>
+        <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold outline-none">
+          {track
+            ? (letter ? t.universalEditTitle : t.universalAddTitle)(trackName, t.languageInline[form.language])
+            : letter ? t.editTitle : t.addTitle}
+        </h2>
+        {track && <p className="text-sm text-foreground-muted">{t.universalNote(trackName, t.languageInline[form.language])}</p>}
       </div>
       <Card className="px-4 py-4 sm:px-[18px]">
         <form
@@ -156,43 +174,48 @@ export function LetterEditor({
               />
               {error("title", errors.title === "long" ? t.titleLong : t.titleMissing)}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-company`}>{t.fieldCompany}</Label>
-              <Input id={`${ids}-company`} maxLength={COVER_LETTER_FIELD_MAX} value={form.company} onChange={(event) => update({ company: event.target.value })} className={inputClass} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-role`}>{t.fieldRole}</Label>
-              <Input id={`${ids}-role`} maxLength={COVER_LETTER_FIELD_MAX} value={form.role} onChange={(event) => update({ role: event.target.value })} className={inputClass} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-language`}>{t.fieldLanguage}</Label>
-              <SimpleSelect
-                id={`${ids}-language`}
-                value={form.language}
-                onValueChange={(value) => update({ language: value as LetterLanguage })}
-                options={(["en", "cs"] as const).map((value) => ({ value, label: t.languageNames[value] }))}
-                className={inputClass}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-offer`}>{t.fieldOffer}</Label>
-              <SimpleSelect id={`${ids}-offer`} value={form.offerId} onValueChange={(value) => update({ offerId: value })} options={offerOptions} className={inputClass} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-sent`}>{t.fieldSentOn}</Label>
-              <Input
-                id={`${ids}-sent`}
-                type="date"
-                max={today}
-                value={form.sentOn}
-                onChange={(event) => update({ sentOn: event.target.value })}
-                aria-invalid={show("sentOn")}
-                aria-describedby={described("sentOn")}
-                className={inputClass}
-              />
-              {error("sentOn", t.dateFuture)}
-            </div>
-            <div className="space-y-1.5">
+            {/* A universal letter has no company, role, offer or sent date, and its language is fixed. */}
+            {!track && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${ids}-company`}>{t.fieldCompany}</Label>
+                  <Input id={`${ids}-company`} maxLength={COVER_LETTER_FIELD_MAX} value={form.company} onChange={(event) => update({ company: event.target.value })} className={inputClass} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${ids}-role`}>{t.fieldRole}</Label>
+                  <Input id={`${ids}-role`} maxLength={COVER_LETTER_FIELD_MAX} value={form.role} onChange={(event) => update({ role: event.target.value })} className={inputClass} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${ids}-language`}>{t.fieldLanguage}</Label>
+                  <SimpleSelect
+                    id={`${ids}-language`}
+                    value={form.language}
+                    onValueChange={(value) => update({ language: value as LetterLanguage })}
+                    options={(["en", "cs"] as const).map((value) => ({ value, label: t.languageNames[value] }))}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${ids}-offer`}>{t.fieldOffer}</Label>
+                  <SimpleSelect id={`${ids}-offer`} value={form.offerId} onValueChange={(value) => update({ offerId: value })} options={offerOptions} className={inputClass} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${ids}-sent`}>{t.fieldSentOn}</Label>
+                  <Input
+                    id={`${ids}-sent`}
+                    type="date"
+                    max={today}
+                    value={form.sentOn}
+                    onChange={(event) => update({ sentOn: event.target.value })}
+                    aria-invalid={show("sentOn")}
+                    aria-describedby={described("sentOn")}
+                    className={inputClass}
+                  />
+                  {error("sentOn", t.dateFuture)}
+                </div>
+              </>
+            )}
+            <div className={track ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}>
               <Label htmlFor={`${ids}-tags`}>{t.fieldTags}</Label>
               <Input
                 id={`${ids}-tags`}
@@ -216,7 +239,7 @@ export function LetterEditor({
               aria-describedby={described("body", `${ids}-body-hint`)}
               className="resize-y text-base leading-relaxed md:text-sm"
             />
-            {show("body") ? error("body", errors.body === "long" ? t.bodyLong : t.bodyMissing) : <p id={`${ids}-body-hint`} className="text-xs text-foreground-muted">{t.bodyHint}</p>}
+            {show("body") ? error("body", errors.body === "long" ? t.bodyLong : t.bodyMissing) : <p id={`${ids}-body-hint`} className="text-xs text-foreground-muted">{track ? t.universalBodyHint : t.bodyHint}</p>}
           </div>
           {failed && <p role="alert" className="text-sm text-destructive">{t.saveFailed}</p>}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

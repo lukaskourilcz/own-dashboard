@@ -27,6 +27,24 @@ const en = {
   loadFailed: "Letters could not be loaded.",
   retry: "Try again",
 
+  // Universal letters (owner request, 14 December 2026)
+  universalTitle: "Universal letters",
+  universalHint: "One letter per track and language. The composer and Mark as applied offer it first for an offer of that track and fill in {company} and {role}.",
+  /** The short label the composer and Mark as applied show: "Universal: AI". */
+  universalShort: (track: string) => `Universal: ${track}`,
+  universalMissing: "Not written yet",
+  universalUpdated: (date: string) => `updated ${date}`,
+  open: "Open",
+  create: "Create",
+  // Starts with the visible label (WCAG 2.5.3).
+  universalActionLabel: (action: string, track: string, language: string) => `${action}: ${track}, ${language}`,
+  languageInline: { en: "English", cs: "Czech" } as Record<LetterLanguage, string>,
+  universalLetterTitle: (track: string, badge: string) => `Universal letter: ${track}, ${badge}`,
+  universalAddTitle: (track: string, language: string) => `New universal letter: ${track}, ${language}`,
+  universalEditTitle: (track: string, language: string) => `Edit universal letter: ${track}, ${language}`,
+  universalNote: (track: string, language: string) => `For ${track} offers, written in ${language}. It is not a sent letter and never counts as one.`,
+  universalBodyHint: "Write {company} and {role} where the company and role go; they are filled in from the offer.",
+
   // Letters stored with applications and offers
   storedTitle: (count: number) => `Letters stored with applications and offers (${count})`,
   storedHint: "Read only. Add the ones you want to reuse to your letters.",
@@ -154,6 +172,21 @@ const cs: typeof en = {
   loading: "Načítám dopisy…",
   loadFailed: "Dopisy se nepodařilo načíst.",
   retry: "Zkusit znovu",
+
+  universalTitle: "Univerzální dopisy",
+  universalHint: "Jeden dopis pro každou stopu a jazyk. Skládání dopisu a Označit jako odeslanou ho u nabídky z té stopy nabídnou jako první a doplní {firma} a {pozice}.",
+  universalShort: (track) => `Univerzální: ${track}`,
+  universalMissing: "Zatím nenapsaný",
+  universalUpdated: (date) => `upraveno ${date}`,
+  open: "Otevřít",
+  create: "Vytvořit",
+  universalActionLabel: (action, track, language) => `${action}: ${track}, ${language}`,
+  languageInline: { en: "anglicky", cs: "česky" },
+  universalLetterTitle: (track, badge) => `Univerzální dopis: ${track}, ${badge}`,
+  universalAddTitle: (track, language) => `Nový univerzální dopis: ${track}, ${language}`,
+  universalEditTitle: (track, language) => `Upravit univerzální dopis: ${track}, ${language}`,
+  universalNote: (track, language) => `Pro nabídky ze stopy ${track}, psaný ${language}. Není to odeslaný dopis a nikde se tak nepočítá.`,
+  universalBodyHint: "Kde má být firma a pozice, napiš {firma} a {pozice}; doplní se z nabídky.",
 
   storedTitle: (count) => `Dopisy u přihlášek a nabídek (${count})`,
   storedHint: "Jen ke čtení. Ty, které chceš znovu použít, přidej ke svým dopisům.",

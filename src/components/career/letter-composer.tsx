@@ -254,6 +254,7 @@ export function LetterComposer({
         saved_position_id: targetOffer?.id ?? null,
         sent_on: null,
         tags: [],
+        universal_track: null,
       });
       onSaved(letter);
     } catch {
