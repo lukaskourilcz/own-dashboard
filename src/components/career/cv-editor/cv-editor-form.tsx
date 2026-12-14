@@ -147,6 +147,8 @@ export function CvEditorForm({
                 variant="ghost"
                 size="sm"
                 className="-ml-2"
+                // The profile stays while its icon uploads, so the upload never lands on a profile added again.
+                disabled={icons[field].uploading}
                 onClick={() => {
                   // The icon goes with the profile, and so does an upload error shown under it.
                   onIcon(field, null);

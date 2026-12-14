@@ -428,6 +428,33 @@ describe("CV editor", () => {
     expect(errorText()).toBe("");
   });
 
+  it("keeps a profile while its icon uploads, so the upload never lands on a profile added again", async () => {
+    await open(FRONTEND_EN);
+    const pending: { resolve: (key: string) => void; reject: (error: Error) => void }[] = [];
+    iconUpload = () => new Promise((resolve, reject) => { pending.push({ resolve, reject }); });
+    const errorText = () => [...editorDialog().querySelectorAll("[role='alert']")].map((item) => item.textContent).join(" | ");
+    const linkedinIcon = () => editorDialog().querySelector<HTMLImageElement>("img[alt='The LinkedIn icon in the CV']")?.src;
+    await chooseIcon("linkedin", iconFile());
+    expect(button("Remove LinkedIn")!.disabled).toBe(true);
+    await click(button("Remove LinkedIn"));
+    expect(button("Add LinkedIn")).toBeUndefined();
+    expect(editorDialog().textContent).toContain("Uploading icon…");
+    await act(async () => pending[0].resolve(NEW_ICON));
+    await settle(2);
+    expect(linkedinIcon()).toBe(`data:image/png;base64,${btoa(NEW_ICON)}`);
+    expect(button("Remove LinkedIn")!.disabled).toBe(false);
+    // A failed upload frees the profile too, and removing it takes the error along.
+    await chooseIcon("linkedin", iconFile());
+    expect(button("Remove LinkedIn")!.disabled).toBe(true);
+    await act(async () => pending[1].reject(new Error("network")));
+    await settle(2);
+    expect(errorText()).toBe("The icon could not be uploaded.");
+    await click(button("Remove LinkedIn"));
+    await click(button("Add LinkedIn"));
+    expect(errorText()).toBe("");
+    expect(pending).toHaveLength(2);
+  });
+
   it("keeps focus on the photo's button when the photo is removed", async () => {
     await open(FRONTEND_EN);
     await click(button("Remove photo"));
