@@ -263,7 +263,7 @@ export function templatize(text: string, source: PlaceholderValues, language: Le
 const GENERIC_COMPANY_WORDS = new Set([
   "labs", "studio", "studios", "systems", "software", "solutions", "technologies", "technology", "tech", "group",
   "digital", "consulting", "services", "international", "global", "company", "analytics", "data", "cloud", "czech",
-  "praha", "prague", "europe", "holding", "media", "works", "apps", "platform",
+  "praha", "prague", "europe", "holding", "media", "works", "apps", "platform", "it",
 ]);
 
 /**
@@ -329,8 +329,30 @@ function wordPattern(word: string, language: LetterLanguage): string {
 /** Country words after a brand: a letter names "O2" or "T-Mobile" without "Czech Republic". */
 const COUNTRY_WORDS = new Set(["czech", "republic", "republika", "czechia", "cesko", "ceska", "cz"]);
 
-/** What the check looks for in a letter: folded words in a row, and whether they count only when written as a name. */
-type CompanyNeedle = { words: string[]; asName: boolean };
+/**
+ * What the check looks for in a letter: folded words in a row, whether they count only when written as a name, and
+ * the capitals a short brand must be written in ("DHL").
+ */
+type CompanyNeedle = { words: string[]; asName: boolean; exact?: string };
+
+/** Abbreviations a developer's letter uses on their own, so never a short brand: "UX" of UX Studio, "AI" of AI Labs. */
+const COMMON_ABBREVIATIONS = new Set(["ai", "api", "app", "bi", "crm", "dev", "erp", "hr", "it", "ml", "qa", "seo", "sql", "ui", "ux", "web"]);
+
+/**
+ * A name without the generic words at its end, as a letter shortens it: "Air Bank" of Air Bank Group, "DHL" of DHL IT
+ * Services, "SCS" of SCS Software. A single word counts only as a brand of up to three letters written in capitals,
+ * and only in those capitals, so "Gen" of Gen Digital, "Ruby" of Ruby Labs and "UX" of UX Studio stay words.
+ */
+function shorterName(part: string, words: readonly string[]): CompanyNeedle | null {
+  const shorter = [...words];
+  const isGeneric = (word: string) => GENERIC_COMPANY_WORDS.has(word) || COUNTRY_WORDS.has(word);
+  while (shorter.length > 1 && isGeneric(shorter[shorter.length - 1])) shorter.pop();
+  if (shorter.length === words.length) return null;
+  if (shorter.length > 1) return { words: shorter, asName: true };
+  const written = part.match(/[\p{L}\p{N}]+/gu)?.find((word) => foldText(word) === shorter[0]);
+  if (!written || written.length > 3 || /\p{Ll}/u.test(written) || !/\p{Lu}/u.test(written) || COMMON_ABBREVIATIONS.has(shorter[0])) return null;
+  return { words: shorter, asName: true, exact: written };
+}
 
 /**
  * The names one company goes by: the name, every name in brackets and every name around a "·". "Packeta (Zásilkovna)"
@@ -350,19 +372,22 @@ const onlyGenericWords = (words: readonly string[]) => words.every((word) => GEN
  * For every name of the company, its distinctive word, in any case. A name made only of generic and ordinary words
  * (Air Bank, Home Credit, Seznam.cz) is looked for as the whole name instead, without country words at its end, and
  * counts only where it is written as a name, so "my home office" is not Home Credit and "seznam" is a list. So CNC
- * (Czech News Center) is "CNC" or "Czech News Center", and Microsoft (GitHub) is "Microsoft" or "GitHub". A name of
- * generic words and places only ("Northwind (Praha)") is left out when the company has another name.
+ * (Czech News Center) is "CNC" or "Czech News Center", and Microsoft (GitHub) is "Microsoft" or "GitHub". Such a
+ * name also counts without its generic words at the end ("DHL" of DHL IT Services). A name of generic words and
+ * places only ("Northwind (Praha)") is left out when the company has another name.
  */
 function companyNeedles(company: string): CompanyNeedle[] {
-  const needles = companyNames(company).flatMap((part) => {
+  const needles = companyNames(company).flatMap((part): (CompanyNeedle & { generic: boolean })[] => {
     const word = distinctiveWord(part);
     if (word) return [{ words: [word], asName: false, generic: false }];
     const words = foldName(part).split(" ").filter(Boolean);
     while (words.length > 1 && COUNTRY_WORDS.has(words[words.length - 1])) words.pop();
-    return words.join("").length >= 2 ? [{ words, asName: true, generic: onlyGenericWords(words) }] : [];
+    if (words.join("").length < 2) return [];
+    const shorter = shorterName(part, words);
+    return [{ words, asName: true, generic: onlyGenericWords(words) }, ...(shorter ? [{ ...shorter, generic: false }] : [])];
   });
   const specific = needles.filter((needle) => !needle.generic);
-  return (specific.length > 0 ? specific : needles).map(({ words, asName }) => ({ words, asName }));
+  return (specific.length > 0 ? specific : needles).map(({ words, asName, exact }) => ({ words, asName, exact }));
 }
 
 /** Whether `inner` appears in `outer` as whole words, both folded and space separated. */
@@ -396,15 +421,17 @@ export function otherCompanyMentions(
     // A target that is one of the company's names is the company: "Zásilkovna" in a letter to Packeta is no other company.
     if (targetFolded && needles.some(({ words }) => hasWords(targetFolded, words.join(" ")) || hasWords(words.join(" "), targetFolded))) continue;
     const checks = needles
-      .map(({ words, asName }) => ({
+      .map(({ words, asName, exact }) => ({
         asName,
+        exact,
         pattern: new RegExp(`(?<![\\p{L}\\p{N}])${words.map((word) => wordPattern(word, language)).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "gu"),
       }));
-    const index = texts.findIndex(({ paragraph, folded, map }) => checks.some(({ asName, pattern }) =>
+    const index = texts.findIndex(({ paragraph, folded, map }) => checks.some(({ asName, exact, pattern }) =>
       [...folded.matchAll(pattern)].some((match) => {
         if (!asName) return true;
         const end = map[match.index + match[0].length - 1] + 1;
-        return isNameUse(paragraph.slice(map[match.index], end), name) || WEB_DOMAIN_AFTER.test(paragraph.slice(end));
+        const found = paragraph.slice(map[match.index], end);
+        return (exact ? found.startsWith(exact) : isNameUse(found, name)) || WEB_DOMAIN_AFTER.test(paragraph.slice(end));
       })));
     if (index >= 0) hits.push({ name, paragraph: index + 1 });
   }

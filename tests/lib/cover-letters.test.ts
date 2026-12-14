@@ -257,6 +257,18 @@ describe("otherCompanyMentions", () => {
     expect(otherCompanyMentions(["Labs Studio is next."], ["Labs Studio (Praha)"], "Example Studio", "en")).toEqual([{ name: "Labs Studio (Praha)", paragraph: 1 }]);
   });
 
+  it("finds a short brand in capitals written without the generic words after it", () => {
+    const companies = ["DHL IT Services", "SCS Software", "EI SERVICES s.r.o.", "Gen Digital", "Ruby Labs", "UX Studio", "Link Group"];
+    const hits = (text: string, language: "en" | "cs") => otherCompanyMentions([text], companies, "Example Studio", language).map((hit) => hit.name);
+    expect(hits("V DHL jsem vedl tým.", "cs")).toEqual(["DHL IT Services"]);
+    expect(hits("At SCS I built the editor.", "en")).toEqual(["SCS Software"]);
+    expect(hits("Pro EI jsem psal API.", "cs")).toEqual(["EI SERVICES s.r.o."]);
+    expect(hits("DHL IT Services, SCS Software, EI Services, Gen Digital, Ruby Labs, UX Studio and Link Group.", "en")).toEqual(companies);
+    // Only in the company's own capitals; a short word that is not in capitals, or a common abbreviation, stays a word.
+    expect(hits("Dhl and scs folders, Gen Z users, Ruby on Rails, UX research. Link to my work.", "en")).toEqual([]);
+    expect(otherCompanyMentions(["V DHL."], companies, "DHL", "cs")).toEqual([]);
+  });
+
   it("counts a name of ordinary words written in lower case as its web domain", () => {
     const companies = ["Seznam.cz", "Košík.cz s.r.o.", "Mapy.com", "T-Mobile Czech Republic"];
     const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio", "cs").map((hit) => hit.name);
