@@ -230,6 +230,37 @@ describe("CV editor", () => {
     expect(editorDialog().textContent).toContain("Write the full address, starting with https://.");
   });
 
+  it("stops adding bullets at the limit and says so", async () => {
+    const full: CvContent = structuredClone(sampleCvEn);
+    (full.sections[1].blocks[0] as { bullets: string[] }).bullets = Array.from({ length: 12 }, (_, index) => `Bullet ${index + 1}`);
+    await open({ ...FRONTEND_EN, content: full });
+    await click(button("Show fields: Example Studio: Senior Fullstack Engineer · 4/2024 - 10/2026"));
+    expect(button("Add bullet")!.disabled).toBe(true);
+    expect(editorDialog().textContent).toContain("At most 12 bullets.");
+    const bullets = () => [...editorDialog().querySelectorAll<HTMLTextAreaElement>("[data-testid='cv-bullet'] textarea")];
+    await key(bullets()[11], "Enter");
+    expect(bullets()).toHaveLength(12);
+    expect(announcement()).toBe("At most 12 bullets.");
+  });
+
+  it("moves to a list with too many items when saving, and drops the alert once it is fixed", async () => {
+    const draft = structuredClone(sampleCvEn);
+    (draft.sections[1].blocks[0] as { bullets: string[] }).bullets = Array.from({ length: 13 }, (_, index) => `Bullet ${index + 1}`);
+    window.sessionStorage.setItem("od.cvDraft.fe-en", JSON.stringify({ baseUpdatedAt: FRONTEND_EN.updated_at, content: draft }));
+    await open(FRONTEND_EN);
+    await click(button("Continue"));
+    await click(button("Save"));
+    expect(saves).toHaveLength(0);
+    expect(editorDialog().querySelector("[role='alert']")?.textContent).toContain("Fix the marked fields first.");
+    const list = document.activeElement as HTMLElement;
+    expect(list.id).toBe("cv-field-sections-1-blocks-0-bullets");
+    expect(list.textContent).toBe("At most 12 bullets. Remove the extra ones to save.");
+    await click(button("Remove: Bullet 13"));
+    expect(editorDialog().querySelector("[role='alert']")).toBeNull();
+    await click(button("Save"));
+    expect(saves).toHaveLength(1);
+  });
+
   it("names the section that runs onto page 2", async () => {
     const long: CvContent = structuredClone(sampleCvEn);
     const job = long.sections[1].blocks[0] as { bullets: string[] };

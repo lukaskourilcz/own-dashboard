@@ -9,7 +9,7 @@ import { CV_LIMITS, type CvBlockType } from "@/lib/cv-content";
 import { cvFieldId, newSection, type CvEditContent } from "@/lib/cv-edit";
 import type { CvLanguage } from "@/lib/cv-versions";
 import { CV_PHOTO_TYPES } from "@/components/career/cv-pdf/assets";
-import { CvField, useCvForm } from "./cv-form-kit";
+import { CvField, ListLimit, useCvForm } from "./cv-form-kit";
 import { CvSectionEditor } from "./cv-section-editor";
 
 export type CvPhotoState = { url: string | null; uploading: boolean; error: string | null };
@@ -164,6 +164,7 @@ export function CvEditorForm({
           id="cv-add-section"
           type="button"
           variant="outline"
+          disabled={content.sections.length >= CV_LIMITS.sections}
           onClick={() => {
             const section = newSection(kind, language);
             dispatch({ type: "addSection", section });
@@ -174,6 +175,9 @@ export function CvEditorForm({
           <Plus aria-hidden />
           {t.addSection}
         </Button>
+        <div className="basis-full empty:hidden">
+          <ListLimit path="sections" count={content.sections.length} max={CV_LIMITS.sections} text={t.limits.sections(CV_LIMITS.sections)} />
+        </div>
       </div>
     </div>
   );

@@ -163,6 +163,13 @@ const en = {
   linkSyntax: "A link in the text: [text](https://address).",
   inlineLinkInvalid: (text: string) => `The link "${text}" needs an address starting with https://, http:// or mailto:.`,
   tooLong: (max: number) => `At most ${max} characters.`,
+  limits: {
+    bullets: (max: number) => `At most ${max} bullets.`,
+    blocks: (max: number) => `At most ${max} entries in a section.`,
+    skillGroups: (max: number) => `At most ${max} skill groups.`,
+    sections: (max: number) => `At most ${max} sections.`,
+  },
+  removeExtra: "Remove the extra ones to save.",
 
   moved: (name: string, position: number, total: number) => `${name} moved to position ${position} of ${total}.`,
   added: (name: string) => `Added: ${name}.`,
@@ -337,6 +344,13 @@ const cs: typeof en = {
   linkSyntax: "Odkaz v textu: [text](https://adresa).",
   inlineLinkInvalid: (text) => `Odkaz „${text}“ potřebuje adresu začínající https://, http:// nebo mailto:.`,
   tooLong: (max) => `Nejvýš ${max} znaků.`,
+  limits: {
+    bullets: (max) => `Nejvýš ${max} odrážek.`,
+    blocks: (max) => `Nejvýš ${max} položek v sekci.`,
+    skillGroups: (max) => `Nejvýš ${max} skupin dovedností.`,
+    sections: (max) => `Nejvýš ${max} sekcí.`,
+  },
+  removeExtra: "Aby šlo uložit, odeber ty navíc.",
 
   moved: (name, position, total) => `${name}: teď na ${position}. místě z ${total}.`,
   added: (name) => `Přidáno: ${name}.`,

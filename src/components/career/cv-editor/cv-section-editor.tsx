@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, ChevronUp, Plus, Trash2 } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { CV_LIMITS, type CvBlockType, type CvEducationEntry } from "@/lib/cv-content";
 import { cvFieldId, newBlock, newId, sectionKind, type CvEditExperience, type CvEditSection, type CvEditSkills } from "@/lib/cv-edit";
-import { AddButton, CvField, focusAfterMove, focusAfterRemove, ItemControls, useCvForm } from "./cv-form-kit";
+import { AddButton, CvField, focusAfterMove, focusAfterRemove, ItemControls, ListLimit, useCvForm } from "./cv-form-kit";
 
 const BLOCK_KINDS: readonly CvBlockType[] = ["paragraph", "experience", "education", "skills"];
 
@@ -42,6 +42,7 @@ export function CvSectionEditor({ section, index, count, sectionIds }: { section
   const addLabels: Record<CvBlockType, string> = { paragraph: t.addParagraph, experience: t.addJob, education: t.addSchool, skills: t.addSkillGroup };
   // A skills section adds groups inside its block; every other kind adds entries of its own kind.
   const kinds = kind === null ? BLOCK_KINDS : kind === "skills" ? [] : [kind];
+  const full = section.blocks.length >= CV_LIMITS.blocks;
 
   return (
     <fieldset className="min-w-0 space-y-3 rounded-lg border border-border bg-surface p-3 sm:p-4" data-testid="cv-section">
@@ -123,13 +124,14 @@ export function CvSectionEditor({ section, index, count, sectionIds }: { section
       {kinds.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {kinds.map((blockKind, position) => (
-            <AddButton key={blockKind} id={position === 0 ? addId : undefined} onClick={() => addBlock(blockKind)}>
+            <AddButton key={blockKind} id={position === 0 ? addId : undefined} onClick={() => addBlock(blockKind)} disabled={full}>
               <Plus aria-hidden />
               {addLabels[blockKind]}
             </AddButton>
           ))}
         </div>
       )}
+      <ListLimit path={`${base}.blocks`} count={section.blocks.length} max={CV_LIMITS.blocks} text={t.limits.blocks(CV_LIMITS.blocks)} />
     </fieldset>
   );
 }
@@ -203,6 +205,10 @@ function JobEditor({ job, path, siblings }: { job: CvEditExperience; path: strin
   const bulletIds = job.bullets.map((bullet) => `cv-bullet-${bullet.key}`);
 
   function addBullet(after: number) {
+    if (job.bullets.length >= CV_LIMITS.bullets) {
+      api.announce(t.limits.bullets(CV_LIMITS.bullets));
+      return;
+    }
     const bullet = { key: newId("b"), text: "" };
     dispatch({ type: "addBullet", blockId: job.id, after, bullet });
     const position = Math.min(after + 1, job.bullets.length);
@@ -265,10 +271,11 @@ function JobEditor({ job, path, siblings }: { job: CvEditExperience; path: strin
             />
           </div>
         ))}
-        <AddButton id={addBulletId} onClick={() => addBullet(job.bullets.length - 1)}>
+        <AddButton id={addBulletId} onClick={() => addBullet(job.bullets.length - 1)} disabled={job.bullets.length >= CV_LIMITS.bullets}>
           <Plus aria-hidden />
           {t.addBullet}
         </AddButton>
+        <ListLimit path={`${path}.bullets`} count={job.bullets.length} max={CV_LIMITS.bullets} text={t.limits.bullets(CV_LIMITS.bullets)} />
       </fieldset>
     </Disclosure>
   );
@@ -336,6 +343,7 @@ function SkillsEditor({ skills, path }: { skills: CvEditSkills; path: string }) 
       })}
       <AddButton
         id={addId}
+        disabled={skills.groups.length >= CV_LIMITS.skillGroups}
         onClick={() => {
           dispatch({ type: "addGroup", blockId: skills.id, group: { key: newId("g"), label: "", items: "" } });
           api.announce(t.added(t.skillGroup(skills.groups.length + 1)));
@@ -345,6 +353,7 @@ function SkillsEditor({ skills, path }: { skills: CvEditSkills; path: string }) 
         <Plus aria-hidden />
         {t.addSkillGroup}
       </AddButton>
+      <ListLimit path={`${path}.groups`} count={skills.groups.length} max={CV_LIMITS.skillGroups} text={t.limits.skillGroups(CV_LIMITS.skillGroups)} />
     </div>
   );
 }

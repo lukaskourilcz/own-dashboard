@@ -179,10 +179,25 @@ export function focusAfterRemove(api: CvFormApi, idBases: readonly string[], ind
   api.focusLater(next ? `${next}-remove` : addId);
 }
 
-export function AddButton({ id, onClick, children }: { id?: string; onClick: () => void; children: ReactNode }) {
+export function AddButton({ id, onClick, disabled, children }: { id?: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <Button id={id} type="button" variant="outline" size="sm" onClick={onClick}>
+    <Button id={id} type="button" variant="outline" size="sm" onClick={onClick} disabled={disabled}>
       {children}
     </Button>
+  );
+}
+
+/**
+ * Under a list's Add button: its limit once the list is full, or, after a save attempt, that it holds too many. It
+ * carries the list's field id, so Save and Download can move focus to it like to any marked field.
+ */
+export function ListLimit({ path, count, max, text }: { path: string; count: number; max: number; text: string }) {
+  const { errorFor, t } = useCvForm();
+  const error = errorFor(path) !== null;
+  if (count < max && !error) return null;
+  return (
+    <p id={cvFieldId(path)} tabIndex={-1} className={cn("focus-ring rounded-sm text-xs", error ? "text-destructive" : "text-foreground-muted")}>
+      {error ? `${text} ${t.removeExtra}` : text}
+    </p>
   );
 }

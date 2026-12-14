@@ -272,6 +272,8 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
   const absentAssets = useMemo(() => (content ? missingCvAssets(content, missing) : []), [content, missing]);
   const defaultIcons = useMemo(() => ({ linkedin: profileIconKey(versions.map((row) => row.content), "linkedin"), github: profileIconKey(versions.map((row) => row.content), "github") }), [versions]);
   const ready = !!measurer && !!edit && !!content && !!renderInput && !!layout;
+  // "Fix the marked fields" goes away by itself once nothing is left to fix.
+  const shownAlert = alert === "fix" && read?.ok ? null : alert;
 
   const toolbar = (where: "header" | "bar") => (
     <div className={cn("flex flex-wrap items-center gap-2", where === "bar" && "w-full [&>button]:flex-1")}>
@@ -422,12 +424,12 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
               <Button type="button" size="sm" variant="ghost" onClick={() => { clearCvDraft(current.id); setDraft(null); }}>{t.draftDiscard}</Button>
             </div>
           )}
-          {alert && (
+          {shownAlert && (
             <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 bg-destructive-soft px-3 py-2 text-sm">
               <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden />
-              <span className="mr-auto">{alert === "fix" ? t.fixFirst : alert === "conflict" ? t.conflict : alert === "downloadFailed" ? t.downloadFailed : t.saveFailed}</span>
-              {alert === "saveFailed" && <Button type="button" size="sm" variant="outline" onClick={() => void save()}>{t.retry}</Button>}
-              {alert === "conflict" && (
+              <span className="mr-auto">{shownAlert === "fix" ? t.fixFirst : shownAlert === "conflict" ? t.conflict : shownAlert === "downloadFailed" ? t.downloadFailed : t.saveFailed}</span>
+              {shownAlert === "saveFailed" && <Button type="button" size="sm" variant="outline" onClick={() => void save()}>{t.retry}</Button>}
+              {shownAlert === "conflict" && (
                 <>
                   <Button type="button" size="sm" variant="outline" onClick={() => void save(true)}>{t.overwrite}</Button>
                   <Button type="button" size="sm" variant="ghost" onClick={() => void loadSavedOne()}>{t.loadSaved}</Button>
