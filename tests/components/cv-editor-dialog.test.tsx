@@ -324,6 +324,11 @@ describe("CV editor", () => {
     await click(button("Download PDF"));
     await click(button("Download anyway"));
     expect(downloads).toHaveLength(1);
+    // A later try that loads the icon downloads at once and clears the warning.
+    missingKeys = [];
+    await click(button("Download PDF"));
+    expect(downloads).toHaveLength(2);
+    expect(document.body.querySelector("[data-testid='cv-fit']")?.textContent).not.toContain("could not be loaded");
   });
 
   it("saves as a new version, refusing a role that already has that language", async () => {

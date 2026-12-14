@@ -214,10 +214,12 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
     setAlert(null);
     try {
       const loaded = await loadCvAssets(content, isPreview);
+      // The status line and the preview follow this load, so a retry that works clears the warning.
+      setAssets(loaded.assets);
+      setMissing(loaded.missing);
       // A PDF with an empty photo box or icon place is never made without asking; Download PDF again retries.
       const absent = missingCvAssets(content, loaded.missing);
       if (absent.length > 0) {
-        setMissing(loaded.missing);
         const anyway = await confirm({ title: t.assetsMissingTitle, description: t.assetsMissing(absent.map((kind) => t.assetName[kind]).join(", ")), confirmLabel: t.downloadAnyway, cancelLabel: t.cancel });
         if (!anyway) return;
       }
