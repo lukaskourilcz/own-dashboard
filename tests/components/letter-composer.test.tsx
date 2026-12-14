@@ -203,3 +203,48 @@ describe("composing a letter from the owner's own letters", () => {
     expect(byLabel("Použít celý dopis: Northwind Labs · Frontend Engineer")).toBeDefined();
   });
 });
+
+describe("universal letters in the composer", () => {
+  // One universal letter per track and language (synthetic), with placeholders.
+  const universal = (id: string, universal_track: "fullstack" | "frontend" | "ai", language: "en" | "cs", body: string) =>
+    letter({ id, title: `Universal ${universal_track} ${language}`, company: "", role: "", language, body, universal_track, updated_at: "2026-12-14T08:00:00Z" });
+  const FRONTEND_EN = universal("u-fe-en", "frontend", "en", "Hello {company} team,\n\nI would like to join you as {role}.\n\nKeyboard first, always.");
+  const FRONTEND_CS = universal("u-fe-cs", "frontend", "cs", "Dobrý den,\n\nrád bych ve firmě {firma} pracoval jako {pozice}.");
+  const AI_EN = universal("u-ai-en", "ai", "en", "Hello {company},\n\nI build agents for {role} work.");
+  const LETTERS = [NORTHWIND, ATLAS, CZECH, FRONTEND_EN, FRONTEND_CS, AI_EN];
+  const groupTitles = () => [...container.querySelectorAll("[data-testid='composer-group'] button[aria-expanded] .block:first-child")].map((item) => item.textContent);
+
+  it("offers the universal letter of the offer's track and language first, labelled by its track", async () => {
+    await render(composerStart(EXAMPLE, "en"), LETTERS);
+    // Frontend Developer is a Frontend offer; the other universal letter in English keeps its usual place.
+    expect(groupTitles()).toEqual(["Universal: Frontend", "Northwind Labs · Frontend Engineer", "Universal: AI", "Atlas Retail · Data Analyst"]);
+    expect(container.querySelector("[data-testid='composer-group'] button")?.getAttribute("aria-expanded")).toBe("true");
+    await click("Use whole letter: Universal: Frontend");
+    // Its placeholders are filled from the offer.
+    expect(letterTexts()).toEqual(["Hello Example Studio team,", "I would like to join you as Frontend Developer.", "Keyboard first, always."]);
+    expect(status()).not.toContain("names another company");
+  });
+
+  it("follows the letter's language and the typed role's track for another company", async () => {
+    await render({ ...composerStart(null, "en") }, LETTERS);
+    const [, role] = [...container.querySelectorAll<HTMLInputElement>("input:not([type='search'])")];
+    act(() => setValue(role, "React Developer"));
+    expect(groupTitles()[0]).toBe("Universal: Frontend");
+    // Northwind shares "Engineer" with the role, but the AI universal letter leads for an AI role.
+    act(() => setValue(role, "Machine Learning Engineer"));
+    expect(groupTitles()[0]).toBe("Universal: AI");
+    expect(groupTitles()[1]).toBe("Northwind Labs · Frontend Engineer");
+    const language = container.querySelectorAll<HTMLSelectElement>("select")[1];
+    act(() => setValue(language, "cs"));
+    act(() => setValue(role, "React vývojář"));
+    expect(groupTitles()).toEqual(["Universal: Frontend", "Harbour Systems · Vývojář"]);
+  });
+
+  it("keeps the other-company warning for a universal letter's paragraphs", async () => {
+    await render(composerStart(EXAMPLE, "en"), LETTERS);
+    await click("Use whole letter: Universal: Frontend");
+    const first = container.querySelector<HTMLTextAreaElement>("[data-paragraph] textarea")!;
+    act(() => setValue(first, "Hello Example Studio team, and hello Northwind Labs."));
+    expect(status()).toContain("The letter names another company: Northwind Labs (paragraph 1).");
+  });
+});
