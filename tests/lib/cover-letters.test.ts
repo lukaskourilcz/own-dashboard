@@ -240,6 +240,9 @@ describe("otherCompanyMentions", () => {
     // A letter to one of the names does not flag the other names of the same company.
     expect(otherCompanyMentions(["V Zásilkovně a v Packetě."], companies, "Packeta")).toEqual([]);
     expect(otherCompanyMentions(["At GitHub and Microsoft."], companies, "GitHub")).toEqual([]);
+    // A place in brackets is no name of its own.
+    expect(otherCompanyMentions(["I live in Praha.", "Northwind taught me a lot."], ["Northwind (Praha)"], "Example Studio")).toEqual([{ name: "Northwind (Praha)", paragraph: 2 }]);
+    expect(otherCompanyMentions(["Labs Studio is next."], ["Labs Studio (Praha)"], "Example Studio")).toEqual([{ name: "Labs Studio (Praha)", paragraph: 1 }]);
   });
 
   it("counts a name of ordinary words written in lower case as its web domain", () => {
