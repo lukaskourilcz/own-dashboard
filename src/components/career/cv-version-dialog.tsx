@@ -70,12 +70,14 @@ export function CvVersionDialog({
       .sort((a, b) => Number(foldRole(b.version.role) === own) - Number(foldRole(a.version.role) === own));
   }, [versions, start.role]);
   const offersContent = !editing && !start.link;
+  // A row without content holds only its link, so the link stays until the CV has content.
+  const linkRequired = editing ? editing.content == null : !offersContent;
   const [choice, setChoice] = useState(() => {
     const other = start.role ? sources.find((source) => foldRole(source.version.role) === foldRole(start.role!)) : undefined;
     return other ? other.version.id : "empty";
   });
 
-  const errors = validateCvForm({ role, language, link, note }, versions, editing?.id);
+  const errors = validateCvForm({ role, language, link, note, linkRequired }, versions, editing?.id);
   const roles = groupCvByRole(versions).map((group) => group.role);
   const show = (key: keyof typeof errors) => attempted && !!errors[key];
   const duplicate = (attempted && errors.duplicate) || (failed === "duplicate" ? language : null);
@@ -191,7 +193,7 @@ export function CvVersionDialog({
             </fieldset>
           )}
           <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-link`}>{t.link}</Label>
+            <Label htmlFor={`${ids}-link`}>{linkRequired ? t.linkRequired : t.link}</Label>
             <Input
               id={`${ids}-link`}
               type="url"
@@ -204,7 +206,7 @@ export function CvVersionDialog({
               aria-describedby={describedBy("link", `${ids}-link-hint`)}
               className="text-base md:text-[13px]"
             />
-            {show("link") && <p id={`${ids}-link-error`} className="text-xs text-destructive">{t.linkInvalid}</p>}
+            {show("link") && <p id={`${ids}-link-error`} className="text-xs text-destructive">{errors.link === "missing" ? t.linkMissing : t.linkInvalid}</p>}
             <p id={`${ids}-link-hint`} className="text-xs text-foreground-muted">{t.linkHint}</p>
           </div>
           <div className="space-y-1.5">

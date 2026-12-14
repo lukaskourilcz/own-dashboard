@@ -291,6 +291,21 @@ describe("CV section", () => {
     expect(update.payload).toEqual({ role: "Frontend Engineer", language: "cs", doc_url: null, note: "Shorter one", sort_order: 0 });
   });
 
+  it("keeps the Google Docs link of a version without content, which would otherwise hold nothing", async () => {
+    await render();
+    await click(byLabel("Details: AI-native Software Engineer, English"));
+    act(() => setValue(field("Google Docs link"), ""));
+    await submit();
+    expect(calls.some((call) => call.op === "update")).toBe(false);
+    expect(dialog()!.textContent).toContain("Keep the link until this CV has content.");
+    // A version with content may drop its link.
+    await click([...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Cancel"));
+    await click(byLabel("Details: Frontend Engineer, English"));
+    act(() => setValue(field("Google Docs link (optional)"), ""));
+    await submit();
+    expect(calls.find((call) => call.op === "update")?.payload).toMatchObject({ doc_url: null });
+  });
+
   it("removes a version only after confirming", async () => {
     await render();
     await click(byLabel("Remove: Frontend Engineer, Czech"));
@@ -308,7 +323,7 @@ describe("CV section", () => {
     expect(container.querySelector("[data-testid='cv-empty']")?.textContent).toContain("No CV yet. Add one for a role and fill it in here.");
     expect(container.textContent).toContain("Settings still holds an older English CV link.");
     await click(byLabel("Add it as a version"));
-    expect(field("Google Docs link (optional)").value).toBe(doc("preview-old-en-000000000000"));
+    expect(field("Google Docs link").value).toBe(doc("preview-old-en-000000000000"));
     expect(dialog()!.textContent).not.toContain("Empty template");
     act(() => setValue(field("Role"), "Frontend Engineer"));
     await submit();

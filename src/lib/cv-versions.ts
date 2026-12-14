@@ -164,11 +164,14 @@ export function nextSortOrder(versions: readonly CvVersion[], role: string): num
   return versions.length > 0 ? Math.max(...versions.map((version) => version.sort_order)) + 1 : 0;
 }
 
-export type CvFormErrors = { role?: "missing" | "long"; link?: "invalid"; duplicate?: CvLanguage; note?: "long" };
+export type CvFormErrors = { role?: "missing" | "long"; link?: "invalid" | "missing"; duplicate?: CvLanguage; note?: "long" };
 
-/** The form's checks, the same as the database's, so a refused save is rare. */
+/**
+ * The form's checks, the same as the database's, so a refused save is rare. `linkRequired`: the row has no content,
+ * so the link is all it holds (`cv_versions_link_or_content`).
+ */
 export function validateCvForm(
-  form: { role: string; language: CvLanguage; link: string; note: string },
+  form: { role: string; language: CvLanguage; link: string; note: string; linkRequired?: boolean },
   versions: readonly CvVersion[],
   editingId?: string,
 ): CvFormErrors {
@@ -178,6 +181,7 @@ export function validateCvForm(
   else if (role.length > CV_ROLE_MAX) errors.role = "long";
   // The link is an optional reference; when given, it must be a Google Docs document.
   if (form.link.trim() && !normalizeDocUrl(form.link)) errors.link = "invalid";
+  else if (!form.link.trim() && form.linkRequired) errors.link = "missing";
   if (form.note.length > CV_NOTE_MAX) errors.note = "long";
   if (role && versions.some((version) => version.id !== editingId && version.language === form.language && foldRole(version.role) === foldRole(role))) {
     errors.duplicate = form.language;

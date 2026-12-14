@@ -46,6 +46,7 @@ const en = {
   roleHint: "For example Frontend Developer or AI-native Software Engineer.",
   language: "Language",
   link: "Google Docs link (optional)",
+  linkRequired: "Google Docs link",
   linkHint: "Only a reference to the original document. You edit the CV itself here.",
   note: "Note (optional)",
   contentLegend: "Content",
@@ -61,6 +62,7 @@ const en = {
   roleMissing: "Write the role.",
   roleLong: "The role is too long (at most 80 characters).",
   linkInvalid: "Paste a Google Docs document link (docs.google.com/document/d/...).",
+  linkMissing: "Keep the link until this CV has content.",
   duplicate: { en: "This role already has an English version.", cs: "This role already has a Czech version." } as Record<CvLanguage, string>,
   noteLong: "The note is too long (at most 500 characters).",
 
@@ -111,6 +113,7 @@ const cs: typeof en = {
   roleHint: "Třeba Frontend vývojář nebo AI-native Software Engineer.",
   language: "Jazyk",
   link: "Odkaz na Google Docs (nepovinné)",
+  linkRequired: "Odkaz na Google Docs",
   linkHint: "Jen odkaz na původní dokument. Samotný životopis upravuješ tady.",
   note: "Poznámka (nepovinné)",
   contentLegend: "Obsah",
@@ -126,6 +129,7 @@ const cs: typeof en = {
   roleMissing: "Doplň roli.",
   roleLong: "Role je moc dlouhá (nejvýš 80 znaků).",
   linkInvalid: "Vlož odkaz na dokument Google Docs (docs.google.com/document/d/...).",
+  linkMissing: "Nech tu odkaz, dokud životopis nemá obsah.",
   duplicate: { en: "Tahle role už má anglickou verzi.", cs: "Tahle role už má českou verzi." },
   noteLong: "Poznámka je moc dlouhá (nejvýš 500 znaků).",
 

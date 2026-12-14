@@ -128,6 +128,12 @@ describe("validateCvForm", () => {
     expect(validateCvForm({ role: "Backend", language: "en", link, note: "x".repeat(501) }, versions).note).toBe("long");
   });
 
+  it("asks to keep the link of a version without content, which holds nothing else", () => {
+    expect(validateCvForm({ role: "Backend", language: "en", link: " ", note: "", linkRequired: true }, versions)).toEqual({ link: "missing" });
+    expect(validateCvForm({ role: "Backend", language: "en", link, note: "", linkRequired: true }, versions)).toEqual({});
+    expect(validateCvForm({ role: "Backend", language: "en", link: "https://example.com", note: "", linkRequired: true }, versions)).toEqual({ link: "invalid" });
+  });
+
   it("refuses a second version of a role in the same language, except the one being edited", () => {
     expect(validateCvForm({ role: "frontend ", language: "en", link, note: "" }, versions).duplicate).toBe("en");
     expect(validateCvForm({ role: "Frontend", language: "cs", link, note: "" }, versions)).toEqual({});
