@@ -353,11 +353,14 @@ function companyNeedles(company: string): CompanyNeedle[] {
 /** Whether `inner` appears in `outer` as whole words, both folded and space separated. */
 const hasWords = (outer: string, inner: string) => ` ${outer} `.includes(` ${inner} `);
 
+/** A web domain right after a name, as in "seznam.cz" or "t-mobile.cz": the name in lower case is still the company. */
+const WEB_DOMAIN_AFTER = /^\.(?:cz|com|ai|gg|io|eu|sk|net|org)(?![\p{L}\p{N}])/iu;
+
 /**
  * Other companies a composed letter still names, except the target company: the distinctive word of every known
  * company as a whole word, also with a Czech ending (so "Northwindu" counts for Northwind Labs and "Alze" for Alza),
- * or the whole name of a company made of common words. One entry per company, with the first paragraph (1-based)
- * that names it.
+ * or the whole name of a company made of common words, written as a name or as its web domain ("seznam.cz"). One
+ * entry per company, with the first paragraph (1-based) that names it.
  */
 export function otherCompanyMentions(paragraphs: readonly string[], companies: readonly string[], target: string): { name: string; paragraph: number }[] {
   const targetFolded = foldName(target);
@@ -376,7 +379,11 @@ export function otherCompanyMentions(paragraphs: readonly string[], companies: r
         pattern: new RegExp(`(?<![\\p{L}\\p{N}])${words.map(wordPattern).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "gu"),
       }));
     const index = texts.findIndex(({ paragraph, folded, map }) => checks.some(({ asName, pattern }) =>
-      [...folded.matchAll(pattern)].some((match) => !asName || isNameUse(paragraph.slice(map[match.index], map[match.index + match[0].length - 1] + 1), name))));
+      [...folded.matchAll(pattern)].some((match) => {
+        if (!asName) return true;
+        const end = map[match.index + match[0].length - 1] + 1;
+        return isNameUse(paragraph.slice(map[match.index], end), name) || WEB_DOMAIN_AFTER.test(paragraph.slice(end));
+      })));
     if (index >= 0) hits.push({ name, paragraph: index + 1 });
   }
   return hits;

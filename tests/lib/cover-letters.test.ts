@@ -219,6 +219,19 @@ describe("otherCompanyMentions", () => {
     expect(hits("Přes Manpower.")).toEqual(["Manpower IT (klient z bankovnictví)"]);
   });
 
+  it("counts a name of ordinary words written in lower case as its web domain", () => {
+    const companies = ["Seznam.cz", "Košík.cz s.r.o.", "Mapy.com", "T-Mobile Czech Republic"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio").map((hit) => hit.name);
+    expect(hits("Na seznam.cz jsem psal vyhledávání.")).toEqual(["Seznam.cz"]);
+    expect(hits("Pracoval jsem pro kosik.cz.")).toEqual(["Košík.cz s.r.o."]);
+    expect(hits("Nakupuji na košík.cz.")).toEqual(["Košík.cz s.r.o."]);
+    expect(hits("Vedl jsem frontend na mapy.cz.")).toEqual(["Mapy.com"]);
+    expect(hits("Na mapy.com jsem kreslil vrstvy.")).toEqual(["Mapy.com"]);
+    expect(hits("Na t-mobile.cz jsem dělal e-shop.")).toEqual(["T-Mobile Czech Republic"]);
+    // The words alone, or followed by a full stop and another word, stay ordinary words.
+    expect(hits("Mám seznam funkcí a nákupní košík. Cz a mapy.czech jsou jinde.")).toEqual([]);
+  });
+
   it("finds every public company name in a letter that writes it as it is written", () => {
     const names = [...new Set([
       ...CZECH_COMPANIES.map((company) => company.name), ...RESEARCH_JOBS.map((job) => job.company),
