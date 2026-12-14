@@ -388,7 +388,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
             role="tabpanel"
             id={`${ids}-edit-panel`}
             aria-labelledby={`${ids}-edit-tab`}
-            className={cn("min-h-0 overflow-y-auto overscroll-contain p-3 [scroll-padding-bottom:5rem] sm:p-4 lg:block lg:[scroll-padding-bottom:1rem]", tab === "edit" ? "block" : "hidden")}
+            className={cn("relative min-h-0 overflow-y-auto overscroll-contain p-3 [scroll-padding-bottom:5rem] sm:p-4 lg:block lg:[scroll-padding-bottom:1rem]", tab === "edit" ? "block" : "hidden")}
           >
             <CvFormContext.Provider value={api}>
               <CvEditorForm

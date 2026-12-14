@@ -149,6 +149,9 @@ test("the CV editor previews, edits, saves, downloads and saves as a new version
   await expect(editor.getByTestId("cv-preview-status")).toHaveText("Preview ready");
   await expect(editor.getByTestId("cv-fit")).toContainText("Fits on one page.");
   await expect(editor.getByTestId("cv-save-state")).toHaveText("All changes saved");
+  // The frame itself has nothing to scroll: the hidden file inputs stay inside the scrolling form, so a scroll into view
+  // can never push the header and Save out of sight.
+  expect(await editor.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
   // Phones get 16 px fields, so iOS does not zoom in.
   if (mobile) expect(await name.evaluate((element) => getComputedStyle(element).fontSize)).toBe("16px");
   const showPreview = async () => { if (mobile) await editor.getByRole("tab", { name: "Preview", exact: true }).click(); };
