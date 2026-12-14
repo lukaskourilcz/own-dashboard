@@ -42,6 +42,13 @@ const TITLES: [string, OfferTrack][] = [
   ["Senior Full-stack Engineer", "fullstack"],
   ["Fullstack vývojář", "fullstack"],
   ["Fullstackový programátor (React, .NET)", "fullstack"],
+  // A frontend framework next to a backend stack is a fullstack role, unless the title says frontend.
+  ["Product Engineer (TS, Node, Vue)", "fullstack"],
+  ["Angular and NestJS Engineer", "fullstack"],
+  ["React/Node Developer", "fullstack"],
+  ["Vue.js a PHP vývojář", "fullstack"],
+  ["React Developer (Python, Django)", "fullstack"],
+  ["Frontend Engineer (React, Node.js gateway)", "frontend"],
   // Frontend.
   ["Senior Frontend Engineer", "frontend"],
   ["Front-end Developer", "frontend"],

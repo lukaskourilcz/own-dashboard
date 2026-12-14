@@ -14,7 +14,7 @@ The track is `saved_job_positions.track` when it is set, else it is read from th
 
 - **AI** when the title names an AI role: AI, GenAI, ML, MLOps, LLM, NLP, agents, forward-deployed, machine or deep learning, umělá inteligence. A title that uses AI only as a way of working ("AI-assisted", "AI-first", "with AI", "AI tools", "s AI") is AI only when it names no other role, so "AI-assisted Frontend Developer" is Frontend.
 - **Fullstack** when it says full stack.
-- **Frontend** when it names frontend, React, Vue, Angular, Next.js, Svelte, a UI developer or engineer, or a kodér.
+- **Frontend** when it names frontend, React, Vue, Angular, Next.js, Svelte, a UI developer or engineer, or a kodér. A framework next to a backend stack (backend, Node, NestJS, Java, .NET, PHP, Python, Go, Ruby) makes the role Fullstack unless the title says frontend, so "Product Engineer (TS, Node, Vue)" is Fullstack and "Frontend Engineer (React, Node.js gateway)" is Frontend.
 - **Fullstack** for everything else, backend roles included.
 
 Each offer has a **Track / Stopa** select. Changing it saves `track` on the offer; the offer moves to that track, a status line says where it went ("React Engineer moved to AI."), and focus stays in the list. Research agents may set `track` when they save an offer: `fullstack`, `frontend` or `ai`, or leave it empty to use the title.

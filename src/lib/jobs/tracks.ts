@@ -42,8 +42,10 @@ const AI_ROLE = [
 
 const FULLSTACK_ROLE = /\bfull[- ]?stack/;
 
+const FRONTEND_WORD = /\bfront[- ]?end/;
+
 const FRONTEND_ROLE = [
-  /\bfront[- ]?end/,
+  FRONTEND_WORD,
   /\breact(?:\.?js)?\b/,
   /\bvue(?:\.?js)?\b/,
   /\bangular\b/,
@@ -53,16 +55,30 @@ const FRONTEND_ROLE = [
   /\bkoder/,
 ];
 
+/** Backend words. Next to React or Vue they make a fullstack role, unless the title says frontend. */
+const BACKEND_STACK = [
+  /\bback[- ]?end/,
+  /\bnode(?:\.?js)?\b/,
+  /\bnest(?:\.?js)?\b/,
+  /\bjava\b/,
+  /\.net\b/,
+  /\bphp\b/,
+  /\bpython\b/,
+  /\bgolang\b/,
+  /\bruby\b/,
+];
+
 /** Role words that say what the role is when AI only describes the way of working. */
-const OTHER_ROLE = [FULLSTACK_ROLE, ...FRONTEND_ROLE, /\bback[- ]?end/, /\bnode(?:\.?js)?\b/, /\bjava\b/, /\.net\b/, /\bphp\b/, /\bpython\b/, /\bgolang\b/, /\bruby\b/];
+const OTHER_ROLE = [FULLSTACK_ROLE, ...FRONTEND_ROLE, ...BACKEND_STACK];
 
 const test = (patterns: readonly RegExp[], text: string) => patterns.some((pattern) => pattern.test(text));
 
 /**
  * The track of a job title: AI when the title names an AI role (AI, ML, LLM, agents, forward deployed, machine
  * learning, umělá inteligence), else Fullstack when it says full stack, else Frontend for frontend, React, Vue,
- * Angular, Next.js, UI developer or kodér, else Fullstack (backend, software engineer, product engineer and anything
- * else). AI that only describes the way of working counts as AI only when the title names no other role.
+ * Angular, Next.js, UI developer or kodér (Fullstack when a framework comes with a backend stack such as Node and the
+ * title does not say frontend), else Fullstack (backend, software engineer, product engineer and anything else). AI
+ * that only describes the way of working counts as AI only when the title names no other role.
  */
 export function titleTrack(title: string): OfferTrack {
   const text = fold(title);
@@ -71,7 +87,9 @@ export function titleTrack(title: string): OfferTrack {
   if (test(AI_ROLE, withoutWayOfWorking)) return "ai";
   if (workingWithAi && !test(OTHER_ROLE, withoutWayOfWorking)) return "ai";
   if (FULLSTACK_ROLE.test(withoutWayOfWorking)) return "fullstack";
-  if (test(FRONTEND_ROLE, withoutWayOfWorking)) return "frontend";
+  if (test(FRONTEND_ROLE, withoutWayOfWorking)) {
+    return !FRONTEND_WORD.test(withoutWayOfWorking) && test(BACKEND_STACK, withoutWayOfWorking) ? "fullstack" : "frontend";
+  }
   return DEFAULT_TRACK;
 }
 
