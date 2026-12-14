@@ -6,6 +6,19 @@ Updated 14 December 2026. Dev jobs is the first section of the Career group in t
 
 Dev jobs opens on **Not applied yet / Zatím bez přihlášky**: the saved offers without an application, best chance first, offers without a score last, then the newest saved (`unansweredOffers` in `src/lib/jobs/offers.ts`). An offer that is dismissed or already covered by an application (the same listing, the same link, or the same company and title) stays out, and each posting appears once. The same company ignores case, accents, legal forms such as s.r.o. and a trailing web domain, so an application to "Kiwi.com" covers an offer from "Kiwi" with the same title. Home shows the first five of the same list.
 
+## Tracks
+
+Since 14 December 2026 (owner request) every offer belongs to one of three tracks: **Fullstack**, **Frontend** or **AI**. A toggle above the offers shows one track at a time, in the same order, with the number of offers in each. It starts on Fullstack, and the browser remembers the last choice (`localStorage`, key `od.devJobsTrack`; a browser that blocks storage keeps it for the visit). The arrow keys move between the tracks and pick one, Home and End jump to the first and last. A track without offers says so: "No AI offers. Switch to another track." The heading still counts every offer. Home is not filtered: it shows the first five of all tracks.
+
+The track is `saved_job_positions.track` when it is set, else it is read from the title (`offerTrack` in `src/lib/jobs/tracks.ts`, accents and case ignored):
+
+- **AI** when the title names an AI role: AI, GenAI, ML, MLOps, LLM, NLP, agents, forward-deployed, machine or deep learning, umělá inteligence. A title that uses AI only as a way of working ("AI-assisted", "AI-first", "with AI", "AI tools", "s AI") is AI only when it names no other role, so "AI-assisted Frontend Developer" is Frontend.
+- **Fullstack** when it says full stack.
+- **Frontend** when it names frontend, React, Vue, Angular, Next.js, Svelte, a UI developer or engineer, or a kodér.
+- **Fullstack** for everything else, backend roles included.
+
+Each offer has a **Track / Stopa** select. Changing it saves `track` on the offer; the offer moves to that track, a status line says where it went ("React Engineer moved to AI."), and focus stays in the list. Research agents may set `track` when they save an offer: `fullstack`, `frontend` or `ai`, or leave it empty to use the title.
+
 Each offer shows the company logo, the title linking to the ad in a new tab, the company, place and saved date, the owner's note, and the chance. The chance is `match_score`, set by the research agents or by the owner, and labelled as the chance of getting the role, as the owner asked. It is an estimate of how well the offer fits his profile, not a measured hiring rate. An offer marked for review gets a **Needs a check** badge.
 
 Each offer has three actions:
