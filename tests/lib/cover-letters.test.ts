@@ -219,6 +219,29 @@ describe("otherCompanyMentions", () => {
     expect(hits("Přes Manpower.")).toEqual(["Manpower IT (klient z bankovnictví)"]);
   });
 
+  it("checks every name of a company with several, alone and declined", () => {
+    const companies = ["Packeta (Zásilkovna)", "AAA Auto (AURES Holdings a.s.)", "Microsoft (GitHub)", "Popron Systems · Veolia group", "ABUGO (Smartsupp, Reservio, Shopsys)", "Everpure (Pure Storage)"];
+    const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio").map((hit) => hit.name);
+    expect(hits("I built the tracking app at Packeta.")).toEqual(["Packeta (Zásilkovna)"]);
+    expect(hits("V Packetě jsem vedl frontend.")).toEqual(["Packeta (Zásilkovna)"]);
+    expect(hits("I worked at AAA Auto for two years.")).toEqual(["AAA Auto (AURES Holdings a.s.)"]);
+    expect(hits("V AAA Autu jsem psal katalog.")).toEqual(["AAA Auto (AURES Holdings a.s.)"]);
+    expect(hits("At GitHub I built Actions.")).toEqual(["Microsoft (GitHub)"]);
+    expect(hits("V GitHubu jsem psal Actions.")).toEqual(["Microsoft (GitHub)"]);
+    expect(hits("Veolia was my last client.")).toEqual(["Popron Systems · Veolia group"]);
+    expect(hits("Pro Veolii jsem dělal portál.")).toEqual(["Popron Systems · Veolia group"]);
+    expect(hits("V Reserviu jsem psal rezervace.")).toEqual(["ABUGO (Smartsupp, Reservio, Shopsys)"]);
+    expect(hits("Shopsys was my first platform.")).toEqual(["ABUGO (Smartsupp, Reservio, Shopsys)"]);
+    expect(hits("V Shopsysu jsem vedl tým.")).toEqual(["ABUGO (Smartsupp, Reservio, Shopsys)"]);
+    expect(hits("At ABUGO I led the team.")).toEqual(["ABUGO (Smartsupp, Reservio, Shopsys)"]);
+    expect(hits("At Pure Storage I built dashboards.")).toEqual(["Everpure (Pure Storage)"]);
+    // The ordinary words in those names stay ordinary words.
+    expect(hits("Pure functions, cloud storage, auto-scaling and my auto.")).toEqual([]);
+    // A letter to one of the names does not flag the other names of the same company.
+    expect(otherCompanyMentions(["V Zásilkovně a v Packetě."], companies, "Packeta")).toEqual([]);
+    expect(otherCompanyMentions(["At GitHub and Microsoft."], companies, "GitHub")).toEqual([]);
+  });
+
   it("counts a name of ordinary words written in lower case as its web domain", () => {
     const companies = ["Seznam.cz", "Košík.cz s.r.o.", "Mapy.com", "T-Mobile Czech Republic"];
     const hits = (text: string) => otherCompanyMentions([text], companies, "Example Studio").map((hit) => hit.name);

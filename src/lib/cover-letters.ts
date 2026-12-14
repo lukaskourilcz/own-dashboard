@@ -278,6 +278,7 @@ const COMMON_LETTER_WORDS = new Set([
   "heroes", "brands", "holdings", "recruiter", "operator", "integrator", "phrase", "ruby", "technologie",
   "mobile", "agency", "agentura", "news", "kosik", "seznam", "mapy", "ceska", "ceske", "cesko", "narodni", "komercni",
   "ceskoslovenska", "obchodni", "pojistovna", "digitalni", "informacni", "direct", "nice", "resistant", "outreach",
+  "auto", "pure", "storage",
 ]);
 
 /** A company name without a description in brackets that starts in lower case: "Manpower IT (klient z bankovnictví)". */
@@ -331,23 +332,36 @@ const COUNTRY_WORDS = new Set(["czech", "republic", "republika", "czechia", "ces
 type CompanyNeedle = { words: string[]; asName: boolean };
 
 /**
- * The distinctive word, in any case. A name made only of generic and ordinary words (Air Bank, Home Credit, Seznam.cz)
- * is looked for as the whole name instead, without country words at its end, and counts only where it is written as a
- * name, so "my home office" is not Home Credit and "seznam" is a list. A second name in brackets is a name of its own:
- * CNC (Czech News Center) is "CNC" or "Czech News Center".
+ * The names one company goes by: the name, every name in brackets and every name around a "·". "Packeta (Zásilkovna)"
+ * is Packeta and Zásilkovna, "ABUGO (Smartsupp, Reservio)" is ABUGO, Smartsupp and Reservio.
  */
-function companyNeedles(company: string): CompanyNeedle[] {
-  const word = distinctiveWord(company);
-  if (word) return [{ words: [word], asName: false }];
+function companyNames(company: string): string[] {
   return withoutDescription(company)
     .split(/[()]/)
-    .map((part) => {
-      const words = foldName(part).split(" ").filter(Boolean);
-      while (words.length > 1 && COUNTRY_WORDS.has(words[words.length - 1])) words.pop();
-      return words;
-    })
-    .filter((words) => words.join("").length >= 2)
-    .map((words) => ({ words, asName: true }));
+    .flatMap((part, index) => (index % 2 === 1 ? part.split(",") : [part]))
+    .flatMap((part) => part.split("·"));
+}
+
+/** Whether every folded word is a generic word or a country, as in "(Praha)" or "(Czech Republic)". */
+const onlyGenericWords = (words: readonly string[]) => words.every((word) => GENERIC_COMPANY_WORDS.has(word) || COUNTRY_WORDS.has(word));
+
+/**
+ * For every name of the company, its distinctive word, in any case. A name made only of generic and ordinary words
+ * (Air Bank, Home Credit, Seznam.cz) is looked for as the whole name instead, without country words at its end, and
+ * counts only where it is written as a name, so "my home office" is not Home Credit and "seznam" is a list. So CNC
+ * (Czech News Center) is "CNC" or "Czech News Center", and Microsoft (GitHub) is "Microsoft" or "GitHub". A name of
+ * generic words and places only ("Northwind (Praha)") is left out when the company has another name.
+ */
+function companyNeedles(company: string): CompanyNeedle[] {
+  const needles = companyNames(company).flatMap((part) => {
+    const word = distinctiveWord(part);
+    if (word) return [{ words: [word], asName: false, generic: false }];
+    const words = foldName(part).split(" ").filter(Boolean);
+    while (words.length > 1 && COUNTRY_WORDS.has(words[words.length - 1])) words.pop();
+    return words.join("").length >= 2 ? [{ words, asName: true, generic: onlyGenericWords(words) }] : [];
+  });
+  const specific = needles.filter((needle) => !needle.generic);
+  return (specific.length > 0 ? specific : needles).map(({ words, asName }) => ({ words, asName }));
 }
 
 /** Whether `inner` appears in `outer` as whole words, both folded and space separated. */
@@ -372,8 +386,10 @@ export function otherCompanyMentions(paragraphs: readonly string[], companies: r
     const key = foldName(name);
     if (!key || seen.has(key) || key === targetFolded) continue;
     seen.add(key);
-    const checks = companyNeedles(name)
-      .filter(({ words }) => !targetFolded || !(hasWords(targetFolded, words.join(" ")) || hasWords(words.join(" "), targetFolded)))
+    const needles = companyNeedles(name);
+    // A target that is one of the company's names is the company: "Zásilkovna" in a letter to Packeta is no other company.
+    if (targetFolded && needles.some(({ words }) => hasWords(targetFolded, words.join(" ")) || hasWords(words.join(" "), targetFolded))) continue;
+    const checks = needles
       .map(({ words, asName }) => ({
         asName,
         pattern: new RegExp(`(?<![\\p{L}\\p{N}])${words.map(wordPattern).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "gu"),
