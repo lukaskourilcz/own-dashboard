@@ -628,6 +628,56 @@ describe("Mark as applied", () => {
     expect(sent.filters).toEqual([["id", "old-1"], ["is:sent_on", null]]);
   });
 
+  // The universal letters of the AI track (synthetic), with placeholders.
+  const UNIVERSAL_EN = {
+    ...LIBRARY_LETTER, id: "u-ai-en", title: "Universal letter: AI, EN", company: "", role: "", saved_position_id: null, universal_track: "ai",
+    body: "Hello {company} team,\n\nI would like to join you as {role}.",
+  };
+  const UNIVERSAL_CS = { ...UNIVERSAL_EN, id: "u-ai-cs", title: "Univerzální dopis: AI, CZ", language: "cs", body: "Dobrý den,\n\nrád bych ve firmě {firma} pracoval jako {pozice}." };
+  const FRONTEND_EN = { ...UNIVERSAL_EN, id: "u-fe-en", title: "Universal letter: Frontend, EN", universal_track: "frontend" };
+  const AI_OFFER = { ...LUMEN, track: "ai" as const };
+
+  it("offers the universal letter of the offer's track first, sends it filled in and never marks it as sent", async () => {
+    letterRows = [FRONTEND_EN, UNIVERSAL_CS, UNIVERSAL_EN];
+    const handlers = open(AI_OFFER);
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    const select = dialog()!.querySelector("select")!;
+    expect([...select.options].map((option) => option.textContent)).toEqual(["Universal: AI, EN", "Universal: AI, CZ", "Letter in Google Drive", "No letter"]);
+    // The Frontend universal letter is not offered for an AI offer.
+    expect(select.value).toBe("letter:u-ai-en");
+    await submit(dialog()!.querySelector("form")!);
+    await until(() => handlers.onClose.mock.calls.length === 1);
+    const payload = (calls.find((call) => call.rpc)!.payload as { p_payload: Record<string, unknown> }).p_payload;
+    expect(payload.cover_letter).toBe("Hello Lumen Labs team,\n\nI would like to join you as AI Product Engineer.");
+    // The universal letter stays the template for the next offer.
+    expect(calls.some((call) => call.table === "cover_letters")).toBe(false);
+    expect(toastApi.ok).toHaveBeenCalledWith("Moved to Sent applications.");
+  });
+
+  it("puts the universal letter in the offer's language first, in Czech too", async () => {
+    document.documentElement.lang = "cs";
+    letterRows = [UNIVERSAL_EN, UNIVERSAL_CS];
+    open({ ...AI_OFFER, description: "Hledáme vývojáře, který se nebojí převzít zodpovědnost za uživatelské rozhraní a jazykové modely." });
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    const select = dialog()!.querySelector("select")!;
+    expect([...select.options].map((option) => option.textContent).slice(0, 2)).toEqual(["Univerzální: AI, CZ", "Univerzální: AI, EN"]);
+    expect(select.value).toBe("letter:u-ai-cs");
+  });
+
+  it("prefers a letter written for the offer, and a Drive letter, over the universal one", async () => {
+    letterRows = [UNIVERSAL_EN, LIBRARY_LETTER];
+    open(AI_OFFER);
+    await until(() => dialog()!.querySelectorAll("option").length === 4);
+    expect([...dialog()!.querySelectorAll("option")].map((option) => option.value)).toEqual(["letter:u-ai-en", "letter:lib-1", "drive", "none"]);
+    expect(dialog()!.querySelector("select")!.value).toBe("letter:lib-1");
+    act(() => root.unmount());
+    root = createRoot(container);
+    letterRows = [UNIVERSAL_EN];
+    open({ ...AI_OFFER, cover_letter_url: "https://docs.google.com/document/d/preview-letter-333333333/edit" });
+    await until(() => dialog()!.querySelectorAll("option").length === 3);
+    expect(dialog()!.querySelector("select")!.value).toBe("drive");
+  });
+
   it("keeps a typed Drive link when the letters arrive later", async () => {
     letterRows = [LIBRARY_LETTER];
     open(LUMEN);

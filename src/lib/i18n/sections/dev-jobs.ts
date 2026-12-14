@@ -60,6 +60,8 @@ const en = {
   letterStored: "Letter saved with the offer",
   letterNone: "No letter",
   libraryLetter: (title: string, language: string, date: string) => `${title}, ${language}, ${date}`,
+  /** "Universal: AI, EN". */
+  universalLetter: (label: string, language: string) => `${label}, ${language}`,
   driveLink: "Google Drive link",
   driveLinkInvalid: "Enter a Google Drive document link.",
   applyCompany: "Company",
@@ -221,6 +223,7 @@ const cs: typeof en = {
   letterStored: "Dopis uložený u nabídky",
   letterNone: "Bez dopisu",
   libraryLetter: (title, language, date) => `${title}, ${language}, ${date}`,
+  universalLetter: (label, language) => `${label}, ${language}`,
   driveLink: "Odkaz na Google Drive",
   driveLinkInvalid: "Vlož odkaz na dokument v Google Drive.",
   applyCompany: "Firma",
