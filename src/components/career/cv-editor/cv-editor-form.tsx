@@ -135,12 +135,13 @@ export function CvEditorForm({
             );
           }
           return (
-            <div key={field} className="space-y-2">
+            <div key={field} className="space-y-3">
+              {/* The icon first, as the CV prints it before the link; Remove icon and Remove profile stay apart. */}
+              <ProfileIcon field={field} iconKey={link.iconKey} state={icons[field]} onIcon={onIcon} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <CvField path={`header.${field}.text`} label={t.linkText(what)} value={link.text} maxLength={CV_LIMITS.linkText} onValue={(value) => dispatch({ type: "setLink", field, part: "text", value })} />
                 <CvField path={`header.${field}.href`} label={t.linkAddress(what)} type="url" inputMode="url" value={link.href} maxLength={CV_LIMITS.linkHref} onValue={(value) => dispatch({ type: "setLink", field, part: "href", value: value.trim() })} />
               </div>
-              <ProfileIcon field={field} iconKey={link.iconKey} state={icons[field]} onIcon={onIcon} />
               <Button
                 type="button"
                 variant="ghost"
@@ -215,7 +216,7 @@ function ProfileIcon({ field, iconKey, state, onIcon }: { field: CvProfile; icon
   return (
     <div className="space-y-1.5">
       <p className="text-xs font-medium text-foreground-muted">{t.icon(of)}</p>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-3">
         {iconKey && state.url ? (
           // A data: URL of the owner's own icon; next/image adds nothing for it.
           // eslint-disable-next-line @next/next/no-img-element
@@ -225,39 +226,41 @@ function ProfileIcon({ field, iconKey, state, onIcon }: { field: CvProfile; icon
             <ImagePlus className="size-4" />
           </div>
         )}
-        <input
-          ref={fileInput}
-          type="file"
-          accept={CV_ICON_TYPES.join(",")}
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden
-          data-testid={`cv-icon-file-${field}`}
-          onChange={(event) => {
-            const file = event.target.files?.[0] ?? null;
-            event.target.value = "";
-            if (file) onIcon(field, file);
-          }}
-        />
-        <Button id={buttonId} type="button" variant="outline" size="sm" disabled={state.uploading} aria-describedby={`${ids}-hint`} onClick={() => fileInput.current?.click()}>
-          <ImagePlus aria-hidden />
-          {iconKey ? t.changeIcon(of) : t.uploadIcon(of)}
-        </Button>
-        {iconKey && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={state.uploading}
-            onClick={() => {
-              onIcon(field, null);
-              focusLater(buttonId);
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <input
+            ref={fileInput}
+            type="file"
+            accept={CV_ICON_TYPES.join(",")}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden
+            data-testid={`cv-icon-file-${field}`}
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              event.target.value = "";
+              if (file) onIcon(field, file);
             }}
-          >
-            <Trash2 aria-hidden />
-            {t.removeIcon(of)}
+          />
+          <Button id={buttonId} type="button" variant="outline" size="sm" disabled={state.uploading} aria-describedby={`${ids}-hint`} onClick={() => fileInput.current?.click()}>
+            <ImagePlus aria-hidden />
+            {iconKey ? t.changeIcon(of) : t.uploadIcon(of)}
           </Button>
-        )}
+          {iconKey && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={state.uploading}
+              onClick={() => {
+                onIcon(field, null);
+                focusLater(buttonId);
+              }}
+            >
+              <Trash2 aria-hidden />
+              {t.removeIcon(of)}
+            </Button>
+          )}
+        </div>
       </div>
       {state.uploading && <p role="status" className="text-xs text-foreground-muted">{t.iconUploading}</p>}
       {state.error && <p role="alert" className="text-xs text-destructive">{state.error}</p>}
