@@ -253,9 +253,10 @@ function sectionBlocks(section: CvSection, sectionIndex: number, measure: CvMeas
             }
             put(location, TEXT_STYLES.entryPlace);
           }
-          const leftEnd = texts.length > 0 ? x - spacingOf(TEXT_STYLES.entry) : COLUMN_LEFT;
+          const lastLeft = texts.at(-1);
+          const leftEnd = lastLeft ? lastLeft.x + lastLeft.width : COLUMN_LEFT;
           if (has(entry.dates)) {
-            const dates = textItem(entry.dates.trim(), TEXT_STYLES.entry, 0, measure, { field });
+            const dates = textItem(entry.dates.trim(), TEXT_STYLES.entryDates, 0, measure, { field });
             dates.x = COLUMN_RIGHT - dates.width;
             if (texts.length > 0 && leftEnd + DATES_MIN_GAP > dates.x) rowsTooWide.push({ field, name: organisation || role || location });
             texts.push(dates);

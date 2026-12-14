@@ -33,25 +33,45 @@ export type CvTextStyle = { face: CvFace; size: number; letterSpacingEm: number;
 
 const style = (face: CvFace, size: number, letterSpacingEm: number, color: string): CvTextStyle => ({ face, size, letterSpacingEm, color });
 
-/** Letter-spacing in em per face and weight, fitted so Roboto and Fira Sans break lines like the originals. */
-export const LETTER_SPACING = { light: -0.006, regular: 0.018, bold: 0.01, skillLabel: 0.02, fira: 0.015 } as const;
+/**
+ * Letter-spacing in em per text role. The wrapping roles (light body text, skills) are fitted so Roboto and Fira Sans
+ * break every line where Google Docs breaks it. The one-line roles (header, job and school lines, dates) are fitted
+ * by least squares on the word advances of the Google Docs PDF, so their words and right-aligned starts land where
+ * the original puts them: Roboto Bold letters run narrower than Helvetica Neue Bold, its digits wider.
+ */
+export const LETTER_SPACING = {
+  light: -0.006,
+  regular: 0.018,
+  skillLabel: 0.02,
+  fira: 0.015,
+  name: 0.013,
+  headline: 0.028,
+  contact: 0.002,
+  email: -0.021,
+  profileLink: -0.0145,
+  website: 0.03,
+  entry: 0.027,
+  entryPlace: 0.034,
+  dates: -0.011,
+} as const;
 
 export const BODY_SIZE = 8.5;
 export const HEADING_SIZE = 12;
 
 export const TEXT_STYLES = {
-  name: style("fira-600", 16, LETTER_SPACING.fira, CV_COLORS.ink),
-  headline: style("roboto-700", 11, LETTER_SPACING.bold, CV_COLORS.ink),
-  contact: style("roboto-300", 10, LETTER_SPACING.light, CV_COLORS.ink),
-  contactLink: style("roboto-300", 10, LETTER_SPACING.light, CV_COLORS.link),
-  profileLink: style("roboto-300", 9, LETTER_SPACING.light, CV_COLORS.link),
-  website: style("roboto-700", 10, LETTER_SPACING.bold, CV_COLORS.link),
+  name: style("fira-600", 16, LETTER_SPACING.name, CV_COLORS.ink),
+  headline: style("roboto-700", 11, LETTER_SPACING.headline, CV_COLORS.ink),
+  contact: style("roboto-300", 10, LETTER_SPACING.contact, CV_COLORS.ink),
+  contactLink: style("roboto-300", 10, LETTER_SPACING.email, CV_COLORS.link),
+  profileLink: style("roboto-300", 9, LETTER_SPACING.profileLink, CV_COLORS.link),
+  website: style("roboto-700", 10, LETTER_SPACING.website, CV_COLORS.link),
   summary: style("roboto-300", BODY_SIZE, LETTER_SPACING.light, CV_COLORS.ink),
-  entry: style("roboto-700", BODY_SIZE, LETTER_SPACING.bold, CV_COLORS.navy),
-  entryPlace: style("roboto-700", BODY_SIZE, LETTER_SPACING.bold, CV_COLORS.grey),
+  entry: style("roboto-700", BODY_SIZE, LETTER_SPACING.entry, CV_COLORS.navy),
+  entryPlace: style("roboto-700", BODY_SIZE, LETTER_SPACING.entryPlace, CV_COLORS.grey),
+  entryDates: style("roboto-700", BODY_SIZE, LETTER_SPACING.dates, CV_COLORS.navy),
   bullet: style("roboto-300", BODY_SIZE, LETTER_SPACING.light, CV_COLORS.navy),
-  schoolTitle: style("roboto-700", BODY_SIZE, LETTER_SPACING.bold, CV_COLORS.navy),
-  schoolDates: style("roboto-700", BODY_SIZE, LETTER_SPACING.bold, CV_COLORS.ink),
+  schoolTitle: style("roboto-700", BODY_SIZE, LETTER_SPACING.entry, CV_COLORS.navy),
+  schoolDates: style("roboto-700", BODY_SIZE, LETTER_SPACING.dates, CV_COLORS.ink),
   schoolText: style("roboto-300", BODY_SIZE, LETTER_SPACING.light, CV_COLORS.ink),
 } as const;
 

@@ -4,7 +4,7 @@ import { createCvMeasurer, loadCvFonts, registerCvFonts } from "@/components/car
 import type { CvContent, CvExperienceEntry } from "@/lib/cv-content";
 import { emptyCvContent } from "@/lib/cv-edit";
 import { layoutCv, type CvLayout, type CvMeasurer, type CvTextItem } from "@/lib/cv-layout/layout";
-import { COLUMN_RIGHT, type CvFace } from "@/lib/cv-layout/template";
+import { COLUMN_RIGHT, LETTER_SPACING, type CvFace } from "@/lib/cv-layout/template";
 import { sampleCvCs, sampleCvEn } from "@/lib/demo/cv-sample";
 
 // Part 2 of the layout tests: the committed fonts, measured the way react-pdf draws them. Synthetic CVs only.
@@ -102,6 +102,17 @@ describe("layoutCv with the CV fonts", () => {
       location: startOf("header.location"),
       website: startOf("header.website.text"),
     }).toEqual({ name: 195.17, headline: 194.33, email: 194.33, phone: 192.39, linkedin: 408.83, github: 409.35, location: 408.5, website: 409.58 });
+  });
+
+  it("spaces the one-line rows with their fitted letter-spacing, pinned here", () => {
+    const layout = layoutCv(sampleCvEn, measurer);
+    const oneLine = texts(layout).filter((item) => item.field?.startsWith("header.") || /\.blocks\.\d+\.(organisation|title)$/.test(item.field ?? ""));
+    const dates = oneLine.filter((item) => /^\d+\/\d{4} - \d+\/\d{4}$/.test(item.text));
+    expect(dates.length).toBeGreaterThan(4);
+    for (const item of dates) expect(item.letterSpacingEm).toBe(LETTER_SPACING.dates);
+    expect(oneLine.find((item) => item.text === "|")!.letterSpacingEm).toBe(LETTER_SPACING.entryPlace);
+    // Where each word of the header, job and school lines starts and ends: any change to a fitted value shows here.
+    expect(oneLine.map((item) => `${item.baseline.toFixed(2)} ${item.x.toFixed(2)}-${(item.x + item.width).toFixed(2)} ${item.text}`)).toMatchSnapshot();
   });
 
   it("spills onto page 2 with long bullets and names the section that runs over", () => {
