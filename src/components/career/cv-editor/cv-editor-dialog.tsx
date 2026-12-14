@@ -294,6 +294,9 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
     else requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-cv-autofocus]")?.focus());
   }, [phase, focusLater]);
 
+  // Starting a CV or reading one that cannot be opened needs no preview, so the dialog stays small.
+  const compact = phase === "start" || phase === "invalid" || phase === "failed";
+
   let body: React.ReactNode;
   if (fontsFailed) {
     body = (
@@ -334,7 +337,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
             </button>
           ))}
         </div>
-        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(24rem,1fr)_minmax(0,1.2fr)]">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(24rem,1fr)_minmax(0,1.2fr)]">
           <div
             role="tabpanel"
             id={`${ids}-edit-panel`}
@@ -352,7 +355,7 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
             role="tabpanel"
             id={`${ids}-preview-panel`}
             aria-labelledby={`${ids}-preview-tab`}
-            className={cn("min-h-0 flex-col border-border lg:flex lg:border-l", tab === "preview" ? "flex" : "hidden")}
+            className={cn("min-h-0 min-w-0 flex-col border-border lg:flex lg:border-l", tab === "preview" ? "flex" : "hidden")}
           >
             <CvPreview input={renderInput} render={renderCvPdf} t={t} />
           </div>
@@ -366,24 +369,26 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
     <Dialog open onOpenChange={(open) => !open && void requestClose()}>
       <DialogContent
         onKeyDown={onKeyDown}
-        aria-describedby={`${ids}-description`}
+        // Without a preview the description about it would be wrong, so a compact dialog has none.
+        {...(compact ? { "aria-describedby": undefined } : {})}
         onOpenAutoFocus={(event) => {
           // The dialog itself holds focus until the editor is ready; then the effect above moves it.
           event.preventDefault();
           (event.currentTarget as HTMLElement | null)?.focus();
         }}
         className={cn(
-          "flex flex-col gap-0 overflow-hidden p-0",
-          "max-md:!inset-0 max-md:!h-dvh max-md:!max-h-none max-md:!w-full max-md:!max-w-none max-md:!translate-x-0 max-md:!translate-y-0 max-md:rounded-none max-md:border-0",
-          "md:h-[calc(100dvh-2rem)] md:max-h-none md:w-[calc(100vw-2rem)] md:max-w-none lg:h-[calc(100dvh-3rem)] lg:w-[calc(100vw-3rem)] lg:max-w-[110rem]",
+          "flex flex-col gap-0 p-0",
+          compact ? "max-w-2xl" : [
+          "overflow-hidden max-md:!inset-0 max-md:!h-dvh max-md:!max-h-none max-md:!w-full max-md:!max-w-none max-md:!translate-x-0 max-md:!translate-y-0 max-md:rounded-none max-md:border-0",
+          "md:h-[calc(100dvh-2rem)] md:max-h-none md:w-[calc(100vw-2rem)] md:max-w-none lg:h-[calc(100dvh-3rem)] lg:w-[calc(100vw-3rem)] lg:max-w-[110rem]"],
         )}
         data-testid="cv-editor"
       >
-        <div className="space-y-2 border-b border-border px-4 py-3 pr-14 lg:px-5">
+        <div className="space-y-2 border-b border-border py-3 pr-14 pl-4 lg:pl-5">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div className="min-w-0 space-y-1">
               <DialogTitle className="break-words">{t.title(current.role, languageName)}</DialogTitle>
-              <DialogDescription id={`${ids}-description`}>{t.description}</DialogDescription>
+              {!compact && <DialogDescription>{t.description}</DialogDescription>}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-muted">
                 {edit && (
                   <span className="inline-flex items-center gap-1.5" data-testid="cv-save-state">

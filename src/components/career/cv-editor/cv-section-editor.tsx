@@ -46,7 +46,7 @@ export function CvSectionEditor({ section, index, count, sectionIds }: { section
   return (
     <fieldset className="min-w-0 space-y-3 rounded-lg border border-border bg-surface p-3 sm:p-4" data-testid="cv-section">
       <legend className="px-1 text-sm font-semibold break-words">{name}</legend>
-      <div className="flex items-end gap-2">
+      <div className="flex items-start gap-1">
         <CvField
           className="flex-1"
           path={`${base}.title`}
@@ -56,41 +56,41 @@ export function CvSectionEditor({ section, index, count, sectionIds }: { section
           maxLength={CV_LIMITS.sectionTitle}
           onValue={(value) => dispatch({ type: "setSectionTitle", sectionId: section.id, value })}
         />
-      </div>
-      <div className="flex flex-wrap gap-1">
-        <Button
-          id={`${idBase}-up`}
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={index === 0}
-          onClick={() => {
-            dispatch({ type: "moveSection", sectionId: section.id, delta: -1 });
-            api.announce(t.moved(name, index, count));
-            focusAfterMove(api, idBase, index, -1, count);
-          }}
-          aria-label={t.moveSectionUp(name)}
-        >
-          <ChevronUp aria-hidden />
-        </Button>
-        <Button
-          id={`${idBase}-down`}
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={index >= count - 1}
-          onClick={() => {
-            dispatch({ type: "moveSection", sectionId: section.id, delta: 1 });
-            api.announce(t.moved(name, index + 2, count));
-            focusAfterMove(api, idBase, index, 1, count);
-          }}
-          aria-label={t.moveSectionDown(name)}
-        >
-          <ChevronDown aria-hidden />
-        </Button>
-        <Button id={`${idBase}-remove`} type="button" variant="ghost" size="sm" onClick={() => void removeSection()} aria-label={t.removeSection(name)}>
-          <Trash2 aria-hidden />
-        </Button>
+        <div className="mt-[1.625rem] flex shrink-0">
+          <Button
+            id={`${idBase}-up`}
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={index === 0}
+            onClick={() => {
+              dispatch({ type: "moveSection", sectionId: section.id, delta: -1 });
+              api.announce(t.moved(name, index, count));
+              focusAfterMove(api, idBase, index, -1, count);
+            }}
+            aria-label={t.moveSectionUp(name)}
+          >
+            <ChevronUp aria-hidden />
+          </Button>
+          <Button
+            id={`${idBase}-down`}
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={index >= count - 1}
+            onClick={() => {
+              dispatch({ type: "moveSection", sectionId: section.id, delta: 1 });
+              api.announce(t.moved(name, index + 2, count));
+              focusAfterMove(api, idBase, index, 1, count);
+            }}
+            aria-label={t.moveSectionDown(name)}
+          >
+            <ChevronDown aria-hidden />
+          </Button>
+          <Button id={`${idBase}-remove`} type="button" variant="ghost" size="sm" onClick={() => void removeSection()} aria-label={t.removeSection(name)}>
+            <Trash2 aria-hidden />
+          </Button>
+        </div>
       </div>
 
       {section.blocks.map((block, blockIndex) => {
