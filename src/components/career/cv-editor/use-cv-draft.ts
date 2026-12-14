@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { readCvContent, type CvContent } from "@/lib/cv-content";
+import { readCvDraftContent, type CvContent } from "@/lib/cv-content";
 
 /**
  * Unsaved editor content, kept in this tab's `sessionStorage` so a reload or a closed dialog does not lose it. It
- * stays on this device and in this tab; nothing is sent anywhere. A draft that no longer reads as a CV is ignored.
+ * stays on this device and in this tab; nothing is sent anywhere. A draft may hold a field that is not valid yet
+ * (the editor marks it); a draft that is not shaped like a CV is ignored.
  */
 export type CvDraft = { baseUpdatedAt: string; content: CvContent };
 
@@ -16,9 +17,9 @@ export function readCvDraft(id: string): CvDraft | null {
     const raw = window.sessionStorage.getItem(draftKey(id));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { baseUpdatedAt?: unknown; content?: unknown };
-    const read = readCvContent(parsed.content);
-    if (typeof parsed.baseUpdatedAt !== "string" || !read.ok) return null;
-    return { baseUpdatedAt: parsed.baseUpdatedAt, content: read.content };
+    const content = readCvDraftContent(parsed.content);
+    if (typeof parsed.baseUpdatedAt !== "string" || !content) return null;
+    return { baseUpdatedAt: parsed.baseUpdatedAt, content };
   } catch {
     return null;
   }

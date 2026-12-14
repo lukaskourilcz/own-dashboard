@@ -383,3 +383,16 @@ export function readCvContent(value: unknown): CvReadResult {
   });
   return ctx.issues.length > 0 ? { ok: false, issues: ctx.issues } : { ok: true, content: value as CvContent };
 }
+
+/** Issues the editor marks on one field. Content with only these still has the shape of a CV. */
+const FIELD_ISSUES: ReadonlySet<CvIssueCode> = new Set(["tooLong", "tooMany", "link", "email", "inlineLink", "control"]);
+
+/**
+ * Unsaved editor content: the shape of a CV, though a value may still break a rule (an empty address just after Add
+ * LinkedIn, a 13th bullet). The editor marks those fields; Save and Download still need `readCvContent`.
+ */
+export function readCvDraftContent(value: unknown): CvContent | null {
+  const read = readCvContent(value);
+  if (read.ok) return read.content;
+  return read.issues.every((issue) => FIELD_ISSUES.has(issue.code)) ? (value as CvContent) : null;
+}

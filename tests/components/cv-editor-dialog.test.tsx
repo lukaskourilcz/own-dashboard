@@ -319,6 +319,26 @@ describe("CV editor", () => {
     expect(editorDialog().querySelector("[role='alert']")?.textContent).toContain("This CV was changed somewhere else after you opened it.");
   });
 
+  it("keeps a draft whose last edit left a field invalid, such as a LinkedIn just added and still empty", async () => {
+    const draft = structuredClone(sampleCvEn);
+    draft.header.name = "Alex From Draft";
+    draft.header.linkedin = { text: "", href: "", iconKey: null };
+    draft.sections[1].blocks[0] = { ...(draft.sections[1].blocks[0] as { bullets: string[] }), bullets: Array.from({ length: 13 }, (_, index) => `Bullet ${index + 1}`) } as never;
+    window.sessionStorage.setItem("od.cvDraft.fe-en", JSON.stringify({ baseUpdatedAt: FRONTEND_EN.updated_at, content: draft }));
+    await open(FRONTEND_EN);
+    expect(editorDialog().textContent).toContain("You have unsaved changes from earlier.");
+    await click(button("Continue"));
+    expect((input("Name") as HTMLInputElement).value).toBe("Alex From Draft");
+    expect(input("LinkedIn: address")).toBeTruthy();
+  });
+
+  it("ignores a stored draft that is not shaped like a CV", async () => {
+    window.sessionStorage.setItem("od.cvDraft.fe-en", JSON.stringify({ baseUpdatedAt: FRONTEND_EN.updated_at, content: { ...sampleCvEn, header: { ...sampleCvEn.header, name: 42 } } }));
+    await open(FRONTEND_EN);
+    expect(editorDialog().textContent).not.toContain("You have unsaved changes from earlier.");
+    expect((input("Name") as HTMLInputElement).value).toBe("Alex Example");
+  });
+
   it("speaks Czech throughout", async () => {
     document.documentElement.lang = "cs";
     await open(FRONTEND_CS);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CV_LIMITS, cvFileName, parseInlineLinks, readCvContent, type CvContent, type CvIssue } from "@/lib/cv-content";
+import { CV_LIMITS, cvFileName, parseInlineLinks, readCvContent, readCvDraftContent, type CvContent, type CvIssue } from "@/lib/cv-content";
 import { sampleCvCs, sampleCvEn } from "@/lib/demo/cv-sample";
 
 // Synthetic CVs only (Alex Example); the owner's CV never enters the repository.
@@ -190,6 +190,26 @@ describe("readCvContent", () => {
     expect(readCvContent(accepted).ok).toBe(true);
     const jsonbText = JSON.stringify(accepted).replace(/([,:])/g, "$1 ");
     expect(new TextEncoder().encode(jsonbText).length).toBeLessThan(200_000);
+  });
+});
+
+describe("readCvDraftContent", () => {
+  it("keeps a draft whose values break a rule the editor marks on a field", () => {
+    const draft = copy();
+    draft.header.linkedin = { text: "", href: "", iconKey: null };
+    draft.header.website = { text: "half", href: "https://" };
+    job(draft).bullets = Array.from({ length: CV_LIMITS.bullets + 1 }, (_, index) => `Bullet ${index}`);
+    job(draft).organisation = "x".repeat(CV_LIMITS.jobField + 1);
+    expect(readCvContent(draft).ok).toBe(false);
+    expect(readCvDraftContent(draft)).toBe(draft);
+    expect(readCvDraftContent(sampleCvEn)).toEqual(sampleCvEn);
+  });
+
+  it("drops a draft that is not shaped like a CV", () => {
+    expect(readCvDraftContent({ ...copy(), schemaVersion: 2 })).toBeNull();
+    expect(readCvDraftContent({ ...copy(), extra: 1 })).toBeNull();
+    expect(readCvDraftContent({ ...copy(), header: { ...copy().header, name: 1 } })).toBeNull();
+    expect(readCvDraftContent(null)).toBeNull();
   });
 });
 
