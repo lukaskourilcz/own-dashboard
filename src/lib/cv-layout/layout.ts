@@ -295,12 +295,15 @@ function sectionBlocks(section: CvSection, sectionIndex: number, measure: CvMeas
         const label = skillLabelStyle(size);
         const items = skillItemsStyle(size);
         const runs: CvRun[] = [];
+        // A group that ends with a no-break space keeps the next separator on its line, as Google Docs does.
+        let glued = false;
         entry.groups.forEach((group, groupIndex) => {
           const tag = `${path}.groups.${groupIndex}.label`;
           const name = group.label.trim();
-          const list = group.items.trim();
-          if (!name && !list) return;
-          if (runs.length > 0) runs.push({ text: " | ", style: items, tag });
+          const list = group.items.replace(/^\s+/, "").replace(/[ \t\n\r]+$/, "");
+          if (!name && !list.trim()) return;
+          if (runs.length > 0) runs.push({ text: glued ? "| " : " | ", style: items, tag });
+          glued = list.endsWith("\u00A0");
           if (name) runs.push({ text: `${name}:`, style: label, tag });
           if (list) runs.push(...inlineRuns(name ? ` ${list}` : list, items, tag));
         });

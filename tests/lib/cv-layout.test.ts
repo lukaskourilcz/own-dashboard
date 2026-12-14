@@ -168,6 +168,18 @@ describe("layoutCv (1 pt per character)", () => {
     expect(layout.fit.missingGlyphs).toEqual(["\u{1F600}"]);
   });
 
+  it("keeps the separator after a skill group that ends with a no-break space, as Google Docs does", () => {
+    // "A: " + 470 + "Postman" ends at 480 of 481.9; the separator does not fit after it.
+    const skills = (end: string) =>
+      layoutCv(content([{ id: "s", title: null, blocks: [{ type: "skills", id: "k", groups: [{ label: "A", items: `${"x ".repeat(235)}Postman${end}` }, { label: "B", items: "c" }] }] }]), fake);
+    const lineOf = (layout: ReturnType<typeof layoutCv>, text: string) => texts(layout).find((item) => item.text.includes(text))!.baseline;
+    const plain = skills("");
+    expect(lineOf(plain, "Postman")).toBeLessThan(lineOf(plain, "|"));
+    const glued = skills("\u00A0");
+    expect(lineOf(glued, "Postman")).toBe(lineOf(glued, "|"));
+    expect(lineOf(glued, "Postman")).toBeGreaterThan(lineOf(glued, "A:"));
+  });
+
   it("returns a hit box for every field it draws", () => {
     const layout = layoutCv(content([{ id: "s", title: "SKILLS", blocks: [{ type: "skills", id: "k", groups: [{ label: "A", items: "b" }, { label: "C", items: "d" }] }] }]), fake);
     expect(layout.hits.map((hit) => hit.field)).toEqual(["sections.0.title", "sections.0.blocks.0.groups.0.label", "sections.0.blocks.0.groups.1.label"]);
