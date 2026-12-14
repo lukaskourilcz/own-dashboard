@@ -38,7 +38,8 @@ test("Dev jobs opens on the offers not applied for, and job boards load only und
   const offersHeading = main.getByRole("heading", { level: 2, name: /^Not applied yet \(\d+\)$/ });
   const sentHeading = main.getByRole("heading", { level: 2, name: /^Sent applications \(\d+\)$/ });
   await expect(offersHeading).toBeVisible();
-  await expect(main.getByTestId("dev-jobs-offer").first()).toContainText("88% chance");
+  // The list opens on the Fullstack track.
+  await expect(main.getByTestId("dev-jobs-offer").first()).toContainText("81% chance");
   expect((await offersHeading.boundingBox())!.y).toBeLessThan((await sentHeading.boundingBox())!.y);
   await page.waitForTimeout(500);
   expect(requests).toEqual([]);

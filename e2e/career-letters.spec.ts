@@ -182,6 +182,7 @@ test("Mark as applied offers the offer's letter first and marks it sent after sa
 
   await openSection(page, false, "Dev jobs");
   const main = page.locator("#main-content");
+  await main.getByRole("radiogroup", { name: "Track" }).getByRole("radio", { name: /^AI\b/ }).click();
   await main.getByRole("button", { name: "Mark as applied: AI Product Engineer", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Mark as applied" });
   await expect(dialog.getByLabel("Letter you sent")).toContainText(/^Lumen Labs · AI Product Engineer, CZ, /);
