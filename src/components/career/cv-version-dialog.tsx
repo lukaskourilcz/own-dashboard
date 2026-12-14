@@ -1,25 +1,27 @@
 "use client";
 
-import { useId, useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SimpleSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { readCvContent, type CvContent } from "@/lib/cv-content";
+import { copyCvContent, emptyCvContent } from "@/lib/cv-edit";
 import { useLang } from "@/lib/i18n";
 import { cvStrings } from "@/lib/i18n/sections/cv";
 import {
   CV_LANGUAGES,
   CV_NOTE_MAX,
   CV_ROLE_MAX,
-  cvCopyUrl,
+  foldRole,
   groupCvByRole,
   isDuplicateCvError,
   nextSortOrder,
   normalizeDocUrl,
   validateCvForm,
+  type CvCreateInput,
   type CvInput,
   type CvLanguage,
   type CvVersion,
@@ -28,18 +30,21 @@ import {
 export type CvDialogStart = { version?: CvVersion; role?: string; language?: CvLanguage; link?: string };
 
 /**
- * Add or edit one CV version: the role, its language, the Google Docs link and an optional note. When adding, the
- * existing versions are offered as Google's own "Make a copy" pages, which is how a new version starts.
+ * Add a CV version or change its details: the role, its language, an optional Google Docs link as a reference and a
+ * note. A new version starts from the empty template or a copy of another version and opens in the editor. A link
+ * from Settings still becomes a version without content, which the editor starts later.
  */
 export function CvVersionDialog({
   start,
   versions,
   onSave,
+  onCreate,
   onClose,
 }: {
   start: CvDialogStart;
   versions: readonly CvVersion[];
-  onSave: (input: CvInput, id?: string) => Promise<unknown>;
+  onSave: (input: CvInput, id: string) => Promise<unknown>;
+  onCreate: (input: CvCreateInput) => Promise<unknown>;
   onClose: () => void;
 }) {
   const { lang } = useLang();
@@ -54,9 +59,26 @@ export function CvVersionDialog({
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<"duplicate" | "other" | null>(null);
 
-  const errors = validateCvForm({ role, language, link, note }, versions, editing?.id);
+  // Readable versions a new one can copy, the same role first.
+  const sources = useMemo(() => {
+    const own = foldRole(start.role ?? "");
+    return versions
+      .flatMap((version) => {
+        const read = version.content == null ? null : readCvContent(version.content);
+        return read?.ok ? [{ version, content: read.content }] : [];
+      })
+      .sort((a, b) => Number(foldRole(b.version.role) === own) - Number(foldRole(a.version.role) === own));
+  }, [versions, start.role]);
+  const offersContent = !editing && !start.link;
+  // A row without content holds only its link, so the link stays until the CV has content.
+  const linkRequired = editing ? editing.content == null : !offersContent;
+  const [choice, setChoice] = useState(() => {
+    const other = start.role ? sources.find((source) => foldRole(source.version.role) === foldRole(start.role!)) : undefined;
+    return other ? other.version.id : "empty";
+  });
+
+  const errors = validateCvForm({ role, language, link, note, linkRequired }, versions, editing?.id);
   const roles = groupCvByRole(versions).map((group) => group.role);
-  const copySources = editing ? [] : versions;
   const show = (key: keyof typeof errors) => attempted && !!errors[key];
   const duplicate = (attempted && errors.duplicate) || (failed === "duplicate" ? language : null);
 
@@ -64,8 +86,8 @@ export function CvVersionDialog({
     setAttempted(true);
     setFailed(null);
     if (Object.keys(errors).length > 0 || saving) return;
-    const docUrl = normalizeDocUrl(link)!;
-    const sameRole = editing && editing.role.trim().toLowerCase() === role.trim().toLowerCase();
+    const docUrl = link.trim() ? normalizeDocUrl(link) : null;
+    const sameRole = editing && foldRole(editing.role) === foldRole(role);
     const input: CvInput = {
       role: role.trim(),
       language,
@@ -75,7 +97,13 @@ export function CvVersionDialog({
     };
     setSaving(true);
     try {
-      await onSave(input, editing?.id);
+      if (editing) {
+        await onSave(input, editing.id);
+      } else {
+        const source = sources.find((entry) => entry.version.id === choice);
+        const content: CvContent | null = !offersContent ? null : source ? copyCvContent(source.content) : emptyCvContent(language);
+        await onCreate({ ...input, content });
+      }
       onClose();
     } catch (error) {
       setFailed(isDuplicateCvError(error) ? "duplicate" : "other");
@@ -85,21 +113,22 @@ export function CvVersionDialog({
   }
 
   const describedBy = (key: string, hint?: string) => [show(key as keyof typeof errors) ? `${ids}-${key}-error` : null, hint].filter(Boolean).join(" ") || undefined;
+  const submitLabel = saving ? t.saving : offersContent ? t.create : t.save;
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent
         className="max-w-lg"
         onOpenAutoFocus={(event) => {
-          // With the role already known (a missing language, an old Settings link), the link is what is left to fill.
+          // With the role already known (a missing language, an old Settings link), what is left is further down.
           if (!start.role || start.version) return;
           event.preventDefault();
-          document.getElementById(start.link ? `${ids}-note` : `${ids}-link`)?.focus();
+          document.getElementById(start.link ? `${ids}-note` : `${ids}-content-0`)?.focus();
         }}
       >
         <DialogHeader>
-          <DialogTitle>{editing ? t.editTitle : t.addTitle}</DialogTitle>
-          <DialogDescription>{t.linkHint}</DialogDescription>
+          <DialogTitle>{editing ? t.detailsTitle : t.addTitle}</DialogTitle>
+          <DialogDescription>{t.description}</DialogDescription>
         </DialogHeader>
         <form
           noValidate
@@ -141,8 +170,30 @@ export function CvVersionDialog({
             />
             {duplicate && <p id={`${ids}-duplicate-error`} className="text-xs text-destructive">{t.duplicate[duplicate]}</p>}
           </div>
+          {offersContent && (
+            <fieldset className="space-y-2">
+              <legend className="mb-1.5 text-xs font-medium text-foreground-muted">{t.contentLegend}</legend>
+              {[{ id: "empty", label: t.contentEmpty, hint: t.contentEmptyHint as string | null }, ...sources.map((source) => ({ id: source.version.id, label: t.contentCopy(source.version.role, t.languageBadge[source.version.language]), hint: null }))].map((option, index) => (
+                <label key={option.id} htmlFor={`${ids}-content-${index}`} className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-surface px-3 py-2.5 has-[:checked]:border-primary/50 has-[:checked]:bg-surface-selected">
+                  <input
+                    id={`${ids}-content-${index}`}
+                    type="radio"
+                    name={`${ids}-content`}
+                    value={option.id}
+                    checked={choice === option.id}
+                    onChange={() => setChoice(option.id)}
+                    className="mt-0.5 size-4 accent-[var(--color-primary)]"
+                  />
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block text-sm font-medium break-words">{option.label}</span>
+                    {option.hint && <span className="block text-xs text-foreground-muted">{option.hint}</span>}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-link`}>{t.link}</Label>
+            <Label htmlFor={`${ids}-link`}>{linkRequired ? t.linkRequired : t.link}</Label>
             <Input
               id={`${ids}-link`}
               type="url"
@@ -152,36 +203,12 @@ export function CvVersionDialog({
               value={link}
               onChange={(event) => setLink(event.target.value)}
               aria-invalid={show("link")}
-              aria-describedby={describedBy("link")}
+              aria-describedby={describedBy("link", `${ids}-link-hint`)}
               className="text-base md:text-[13px]"
             />
-            {show("link") && <p id={`${ids}-link-error`} className="text-xs text-destructive">{t.linkInvalid}</p>}
+            {show("link") && <p id={`${ids}-link-error`} className="text-xs text-destructive">{errors.link === "missing" ? t.linkMissing : t.linkInvalid}</p>}
+            <p id={`${ids}-link-hint`} className="text-xs text-foreground-muted">{t.linkHint}</p>
           </div>
-          {copySources.length > 0 && (
-            <div className="space-y-1.5 rounded-md border border-border bg-surface-inset px-3 py-2.5">
-              <p className="text-xs text-foreground-muted">{t.copyHint}</p>
-              <ul className="flex flex-wrap gap-x-3 gap-y-1">
-                {copySources.map((version) => {
-                  const href = cvCopyUrl(version.doc_url);
-                  if (!href) return null;
-                  return (
-                    <li key={version.id}>
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={t.copyLinkLabel(version.role, t.languageNames[version.language])}
-                        className="focus-ring inline-flex min-h-11 items-center gap-1 rounded-sm text-xs font-medium text-foreground underline-offset-4 hover:underline md:min-h-0"
-                      >
-                        {version.role}, {t.languageBadge[version.language]}
-                        <ExternalLink className="size-3" aria-hidden />
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-note`}>{t.note}</Label>
             <Textarea
@@ -199,7 +226,7 @@ export function CvVersionDialog({
           {failed === "other" && <p role="alert" className="text-sm text-destructive">{t.saveFailed}</p>}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>{t.cancel}</Button>
-            <Button type="submit" disabled={saving}>{saving ? t.saving : t.save}</Button>
+            <Button type="submit" disabled={saving}>{submitLabel}</Button>
           </div>
         </form>
       </DialogContent>

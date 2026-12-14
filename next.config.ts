@@ -18,12 +18,15 @@ const csp = [
   "object-src 'none'",
   "frame-ancestors 'none'",
   "form-action 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  // 'wasm-unsafe-eval' lets the CV editor's PDF engine (react-pdf's yoga layout) compile WebAssembly. It does not
+  // allow JavaScript eval; that stays dev-only.
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
   [
-    "connect-src 'self'",
+    // data: because yoga's loader fetches its own data: URL before it falls back; without it every PDF logs errors.
+    "connect-src 'self' data:",
     "https://*.supabase.co wss://*.supabase.co",
     "https://*.posthog.com https://*.i.posthog.com",
     "https://*.sentry.io https://*.ingest.sentry.io",

@@ -123,6 +123,30 @@ describe('cv_versions', () => {
     await insert('E', 'https://docs.google.com/document/d/preview-ai-native-en-0000000/edit');
   });
 
+  it('holds CV content as an object with a numeric schema version, up to 200,000 bytes, with or without a link (20261214144505)', async () => {
+    await as(owner);
+    const content = JSON.stringify({ schemaVersion: 1, header: { name: 'Alex Example' }, sections: [] });
+    const insert = (role: string, url: string | null, json: string | null) =>
+      db.query<{ id: string }>("insert into public.cv_versions(role,language,doc_url,content) values($1,'en',$2,$3::jsonb) returning id", [role, url, json]);
+    const { rows } = await insert('Content only', null, content);
+    expect(rows).toHaveLength(1);
+    await insert('Link and content', 'https://docs.google.com/document/d/preview-content-en-000000000/edit', content);
+    for (const bad of ['[]', '"cv"', '{"header":{}}', '{"schemaVersion":"1"}', JSON.stringify({ schemaVersion: 1, text: 'x'.repeat(200001) })]) {
+      await expect(insert(`Bad ${bad.slice(0, 12)}`, null, bad), bad.slice(0, 20)).rejects.toThrow();
+    }
+    // Neither a link nor content is no version; a link that is not a Google Docs document is still refused.
+    await expect(insert('Nothing', null, null)).rejects.toThrow();
+    await expect(insert('Drive', 'https://drive.google.com/file/d/preview-content-en-000000000/view', content)).rejects.toThrow();
+    // The owner can edit his content; another owner can neither read nor change it.
+    expect((await db.query("update public.cv_versions set content=jsonb_set(content,'{header,name}','\"Jordan Sample\"') where id=$1 returning id", [rows[0].id])).rows).toHaveLength(1);
+    await as(stranger);
+    expect((await db.query('select content from public.cv_versions where id=$1', [rows[0].id])).rows).toHaveLength(0);
+    expect((await db.query("update public.cv_versions set content='{\"schemaVersion\":1}' where id=$1 returning id", [rows[0].id])).rows).toHaveLength(0);
+    await as(owner);
+    expect((await db.query<{ name: string }>("select content->'header'->>'name' as name from public.cv_versions where id=$1", [rows[0].id])).rows).toEqual([{ name: 'Jordan Sample' }]);
+    await asAdmin();
+  });
+
   it("does not let another owner change or remove a version", async () => {
     await as(stranger);
     expect((await db.query("update public.cv_versions set note='x' where role='frontend ' returning id")).rows).toHaveLength(0);

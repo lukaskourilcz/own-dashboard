@@ -1,0 +1,24 @@
+CV fonts (SIL Open Font License 1.1). Downloaded on 14 December 2026 from github.com/google/fonts,
+branch main at commit 97b86ff6f36da243cc5de16185f9e82eebec2970.
+
+roboto-300.ttf, roboto-400.ttf, roboto-700.ttf
+  Source: https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth,wght%5D.ttf
+  (path ofl/roboto, last changed in commit 1c627bfa375fc51cf86fabeca4f6e08a95f0aa5c)
+  SHA-256 of the source: d7598e12c5dbef095ff8272cfc55da0250bd07fbdecbac8a530b9b277872a134
+  Static instances cut with fonttools 4.60.2:
+    fonttools varLib.instancer "Roboto[wdth,wght].ttf" wght=<300|400|700> wdth=100 --static --update-name-table -o roboto-<weight>.ttf
+  The licence reserves no font name, so the instances keep the name Roboto.
+  SHA-256: roboto-300.ttf 9564808cd9e21e64754e6929caac9b75dd60c6218d7d7e8c1a8835b01d070b5d
+           roboto-400.ttf b5d97a26fd920f98dda269e01171d6380d4418b18133d85bab030d3092067bd4
+           roboto-700.ttf fd9b60ff686660ad8d24eb120000881ccf061023b36ab5c81f8342c0ed24409f
+roboto-OFL.txt
+  Source: https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/OFL.txt (unchanged)
+  SHA-256: 061402327a96aadb0bfb694a960ed289ecd38d383e396243831ab81feb109c41
+
+fira-sans-600.ttf
+  Source: https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/FiraSans-SemiBold.ttf (unchanged)
+  (path ofl/firasans, last changed in commit 413dae4776d9fd4fdda7651041994200d1d87a76)
+  SHA-256: db0321f83eb3e9f527b8af384a1b3fefdc1039cf2b06fd39b3f61492bda9561c
+fira-sans-OFL.txt
+  Source: https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/OFL.txt (unchanged)
+  SHA-256: 8f24842e9174beda18a556c2ae7d54f5dc444340c19a3a9ef77e23bca366adbd

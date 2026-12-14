@@ -1,5 +1,6 @@
 import type { CoverLetter } from "@/lib/cover-letters";
 import type { CvVersion } from "@/lib/cv-versions";
+import { sampleCvCs, sampleCvEn } from "./cv-sample";
 
 /**
  * Synthetic Cover letters and CV versions for `/dev-preview` and `/guest`. Every company, letter and document id is
@@ -71,8 +72,12 @@ export const previewCoverLetters: CoverLetter[] = [
 
 const doc = (id: string) => `https://docs.google.com/document/d/${id}/edit`;
 
+/**
+ * The preview's CVs (14 December 2026): Frontend Engineer in English and Czech with the synthetic Alex Example CV,
+ * and an English AI-native version that has only its Google Docs reference, so the start view shows too.
+ */
 export const previewCvVersions: CvVersion[] = [
-  { id: "00000000-0000-4000-8000-0000000d0001", role: "Frontend Engineer", language: "en", doc_url: doc("preview-frontend-en-000000000"), note: "", sort_order: 0, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
-  { id: "00000000-0000-4000-8000-0000000d0002", role: "Frontend Engineer", language: "cs", doc_url: doc("preview-frontend-cs-000000000"), note: "Česká verze s praxí v Praze.", sort_order: 0, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
-  { id: "00000000-0000-4000-8000-0000000d0003", role: "AI-native Software Engineer", language: "en", doc_url: doc("preview-ai-native-en-0000000"), note: "", sort_order: 1, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
+  { id: "00000000-0000-4000-8000-0000000d0001", role: "Frontend Engineer", language: "en", doc_url: null, content: structuredClone(sampleCvEn), note: "", sort_order: 0, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
+  { id: "00000000-0000-4000-8000-0000000d0002", role: "Frontend Engineer", language: "cs", doc_url: null, content: structuredClone(sampleCvCs), note: "Česká verze s praxí v Praze.", sort_order: 0, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
+  { id: "00000000-0000-4000-8000-0000000d0003", role: "AI-native Software Engineer", language: "en", doc_url: doc("preview-ai-native-en-0000000"), content: null, note: "", sort_order: 1, created_at: PREVIEW_USER_TS, updated_at: PREVIEW_USER_TS },
 ];

@@ -60,6 +60,12 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: "Cover letters catch more mentions of another company, and Career dates applications by the Prague day",
     features: [
       {
+        title: "Edit your CV in the dashboard and download it as a PDF",
+        summary:
+          "A CV card now has Open and Download PDF instead of the Google Docs link. Open shows the CV in a large dialog: the form on the left in print order, and on the right the PDF page exactly as it downloads, with Edit and Preview tabs on a phone. The PDF keeps the layout of your Google Docs CV: A4, the same margins, sizes, colours, header with photo and bar, dash bullets, dates flush right and a justified summary, with lines breaking where Google Docs breaks them. The letters are Roboto and Fira Sans. A line under the title says whether the CV still fits on one page and, when it does not, which section runs onto page 2 and about how many lines to cut. Save never overwrites a change made elsewhere, unsaved changes stay in the browser tab and are offered again when you reopen the CV, Save as new version starts another role or language from what you see, and a new version starts from the empty template or a copy. The LinkedIn and GitHub rows take your own icon: upload a PNG, JPEG or WebP up to 2 MB, and a transparent background stays transparent on the page. The PDF is made in your browser; nothing goes to Google, and the Google Docs link stays as an optional reference.",
+        media: null,
+      },
+      {
         title: "The other-company warning finds more names",
         summary:
           "The warning that a new letter still names another company now also catches possessive forms such as \"Northwindův\", names declined from a final vowel such as \"v Alze\" or \"v Notinu\", and companies named with ordinary words such as Air Bank, Home Credit, Seznam.cz or T-Mobile. Those count only where they are written as a name or as a web address (\"na seznam.cz\"), so \"seznam funkcí\" or \"mobile app\" raises no warning. Every name of a company counts, so Packeta (Zásilkovna) is found as \"Packeta\" and as \"Zásilkovna\", and a short brand such as DHL or SCS is found without \"IT Services\" or \"Software\". An English letter is checked for the name as written, so \"Fortune 500\" is not Fortuna. Every public company name in the job research is found when a letter writes it.",

@@ -337,3 +337,21 @@ describe("2026-12-14 Career applications on the Prague day", () => {
     expect(guide).toMatch(/Career applications on the Prague day, 14 December 2026 \(unapplied\)/);
   });
 });
+
+describe("2026-12-14 CV content", () => {
+  it("adds the content column and both checks, makes only the link optional and adds an own-only bucket", () => {
+    const sql = code("20261214144505_cv_versions_content.sql");
+    expect(sql).toMatch(/alter table public\.cv_versions\s+add column content jsonb\s+constraint cv_versions_content_shape check \(content is null or \(\s*jsonb_typeof\(content\) = 'object'\s+and coalesce\(jsonb_typeof\(content->'schemaVersion'\) = 'number', false\)\s+and octet_length\(content::text\) <= 200000\)\)/);
+    expect(sql).toMatch(/alter table public\.cv_versions alter column doc_url drop not null;/);
+    expect(sql.match(/drop not null/g)).toHaveLength(1);
+    expect(sql).toMatch(/add constraint cv_versions_link_or_content check \(doc_url is not null or content is not null\)/);
+    expect(sql).toMatch(/values\('cv-assets','cv-assets',false,5242880,array\['image\/jpeg','image\/png'\]\)/);
+    for (const policy of ["cv_assets_owner_read", "cv_assets_owner_insert"]) {
+      expect(sql).toMatch(new RegExp(`${policy} on storage\\.objects[^;]*bucket_id='cv-assets' and \\(storage\\.foldername\\(name\\)\\)\\[1\\]=\\(select auth\\.uid\\(\\)\\)::text`));
+    }
+    expect(sql).toMatch(/cv_assets_owner_guard on storage\.objects as restrictive/);
+    expect(sql).toMatch(/cv_assets_anon_guard on storage\.objects as restrictive\s+for all to anon using \(bucket_id<>'cv-assets'\)/);
+    expect(sql).not.toMatch(/drop table|drop column|delete from|truncate|disable row level security|update public\.|for (update|delete) to/i);
+    expect(guide).toMatch(/CV content, 14 December 2026 \(unapplied\)/);
+  });
+});

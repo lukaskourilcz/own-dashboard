@@ -11,7 +11,20 @@ import {
   type CoverLetterInput,
   type CoverLetterLink,
 } from "@/lib/cover-letters";
-import { deleteCvVersion, fetchCvVersions, saveCvVersion, type CvInput, type CvVersion } from "@/lib/cv-versions";
+import type { CvContent } from "@/lib/cv-content";
+import {
+  CvInvalidContent,
+  CvSaveConflict,
+  createCvVersion,
+  deleteCvVersion,
+  fetchCvVersions,
+  saveCvContent,
+  saveCvVersion,
+  type CvCreateInput,
+  type CvInput,
+  type CvVersion,
+} from "@/lib/cv-versions";
+import { readCvContent } from "@/lib/cv-content";
 import { previewCoverLetters, previewCvVersions } from "@/lib/demo/career-letters-demo";
 import { qk } from "@/lib/queries/keys";
 
@@ -116,6 +129,40 @@ export function useCvVersions(isPreview: boolean) {
     return row;
   }, [client, isPreview, settle]);
 
+  /** A new version with its content. On the preview the row lives only in the cache. */
+  const create = useCallback(async (input: CvCreateInput): Promise<CvVersion> => {
+    let row: CvVersion;
+    if (isPreview) {
+      if (input.content !== null && !readCvContent(input.content).ok) throw new CvInvalidContent();
+      const now = previewTime();
+      row = { id: newId(), created_at: now, updated_at: now, ...input };
+    } else {
+      row = await createCvVersion(input);
+    }
+    settle((rows) => [...rows.filter((item) => item.id !== row.id), row]);
+    return row;
+  }, [isPreview, settle]);
+
+  /**
+   * Saves the CV of a version, only when the row still has `expectedUpdatedAt` (null overwrites). On the preview the
+   * cache row stands in for the database, so the conflict check works there too.
+   */
+  const saveContent = useCallback(async (id: string, content: CvContent, expectedUpdatedAt: string | null): Promise<CvVersion> => {
+    let row: CvVersion;
+    if (isPreview) {
+      if (!readCvContent(content).ok) throw new CvInvalidContent();
+      const before = client.getQueryData<CvVersion[]>(qk.cvVersions)?.find((item) => item.id === id);
+      if (!before || (expectedUpdatedAt !== null && before.updated_at !== expectedUpdatedAt)) throw new CvSaveConflict();
+      // Strictly later than the loaded stamp, also when two saves land in the same millisecond.
+      const now = new Date(Math.max(Date.now(), Date.parse(before.updated_at) + 1)).toISOString();
+      row = { ...before, content: structuredClone(content), updated_at: now };
+    } else {
+      row = await saveCvContent(id, content, expectedUpdatedAt);
+    }
+    settle((rows) => rows.map((item) => (item.id === row.id ? row : item)));
+    return row;
+  }, [client, isPreview, settle]);
+
   const remove = useCallback(async (id: string) => {
     if (!isPreview) await deleteCvVersion(id);
     settle((rows) => rows.filter((item) => item.id !== id));
@@ -127,6 +174,8 @@ export function useCvVersions(isPreview: boolean) {
     failed: query.isError,
     refetch: query.refetch,
     save,
+    create,
+    saveContent,
     remove,
   };
 }

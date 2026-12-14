@@ -1,9 +1,10 @@
 import { createClient } from "@/lib/supabase/client";
+import { readCvContent, type CvContent } from "@/lib/cv-content";
 
 /**
- * CV (owner request, 13 December 2026): links to the owner's own CV copies in Google Docs, one per role and
- * language. The dashboard stores and shows links only; it calls no Google API. Open and Download PDF are plain
- * browser navigations under the owner's own Google sign-in.
+ * CV (owner request, 13 December 2026; editor 14 December 2026): one CV version per role and language. A version
+ * holds the CV itself as JSON (`content`, edited in the dashboard and turned into a PDF in the browser) and, as an
+ * optional reference, the link to the owner's original in Google Docs. No Google API is called.
  */
 
 export type CvLanguage = "en" | "cs";
@@ -13,7 +14,10 @@ export type CvVersion = {
   id: string;
   role: string;
   language: CvLanguage;
-  doc_url: string;
+  /** Optional reference to the original in Google Docs. */
+  doc_url: string | null;
+  /** The CV as stored (`jsonb`), null when the version has none yet. Read it with `readCvContent`. */
+  content: unknown;
   note: string;
   sort_order: number;
   created_at: string;
@@ -24,7 +28,7 @@ export type CvVersion = {
 export const CV_READ_LIMIT = 200;
 export const CV_ROLE_MAX = 80;
 export const CV_NOTE_MAX = 500;
-const COLUMNS = "id,role,language,doc_url,note,sort_order,created_at,updated_at";
+const COLUMNS = "id,role,language,doc_url,content,note,sort_order,created_at,updated_at";
 
 export async function fetchCvVersions(): Promise<CvVersion[]> {
   const { data, error } = await createClient()
@@ -37,9 +41,11 @@ export async function fetchCvVersions(): Promise<CvVersion[]> {
   return (data ?? []) as CvVersion[];
 }
 
-export type CvInput = { role: string; language: CvLanguage; doc_url: string; note: string; sort_order: number };
+/** A version's details. They never carry `content`, so editing the details cannot overwrite the CV. */
+export type CvInput = { role: string; language: CvLanguage; doc_url: string | null; note: string; sort_order: number };
+export type CvCreateInput = CvInput & { content: CvContent | null };
 
-/** Inserts a version, or updates the one with `id`. Returns the stored row. */
+/** Inserts a version's details, or updates the one with `id`. Returns the stored row. */
 export async function saveCvVersion(input: CvInput, id?: string): Promise<CvVersion> {
   const table = createClient().from("cv_versions");
   const query = id ? table.update(input).eq("id", id) : table.insert(input);
@@ -48,7 +54,42 @@ export async function saveCvVersion(input: CvInput, id?: string): Promise<CvVers
   return data as CvVersion;
 }
 
-/** Removes only the link; the document stays in Google Docs. */
+/** Thrown when content is not a valid CV; nothing was sent. */
+export class CvInvalidContent extends Error {
+  constructor() {
+    super("cv-invalid-content");
+  }
+}
+
+/** Thrown when the row changed elsewhere after it was loaded; nothing was written. */
+export class CvSaveConflict extends Error {
+  constructor() {
+    super("cv-changed-elsewhere");
+  }
+}
+
+/** Inserts a new version with its content (an empty template, a copy or the editor's content). */
+export async function createCvVersion(input: CvCreateInput): Promise<CvVersion> {
+  if (input.content !== null && !readCvContent(input.content).ok) throw new CvInvalidContent();
+  const { data, error } = await createClient().from("cv_versions").insert(input).select(COLUMNS).single();
+  if (error || !data) throw error ?? new Error("no-data");
+  return data as CvVersion;
+}
+
+/**
+ * Saves a version's content, only when the row still has the `updated_at` it was loaded with, so a save from the
+ * phone never silently overwrites one from the desktop. `expectedUpdatedAt` null overwrites ("Save mine over it").
+ */
+export async function saveCvContent(id: string, content: CvContent, expectedUpdatedAt: string | null): Promise<CvVersion> {
+  if (!readCvContent(content).ok) throw new CvInvalidContent();
+  const update = createClient().from("cv_versions").update({ content }).eq("id", id);
+  const { data, error } = await (expectedUpdatedAt ? update.eq("updated_at", expectedUpdatedAt) : update).select(COLUMNS).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new CvSaveConflict();
+  return data as CvVersion;
+}
+
+/** Removes the version and its content; an original in Google Docs stays there. */
 export async function deleteCvVersion(id: string): Promise<void> {
   const { error } = await createClient().from("cv_versions").delete().eq("id", id);
   if (error) throw error;
@@ -85,17 +126,13 @@ export function normalizeDocUrl(input: string): string | null {
   return id ? `https://docs.google.com/document/d/${id}/edit` : null;
 }
 
-const docUrl = (stored: string, suffix: string) => {
-  const id = googleDocId(stored);
+const docUrl = (stored: string | null, suffix: string) => {
+  const id = stored ? googleDocId(stored) : null;
   return id ? `https://docs.google.com/document/d/${id}/${suffix}` : null;
 };
 
-/** Opens the document for editing. */
-export const cvEditUrl = (stored: string) => docUrl(stored, "edit");
-/** Google exports the document as PDF under the owner's sign-in. */
-export const cvPdfUrl = (stored: string) => docUrl(stored, "export?format=pdf");
-/** Google's own "Copy document" page, the start of a new role or language version. */
-export const cvCopyUrl = (stored: string) => docUrl(stored, "copy");
+/** The original in Google Docs, or null when no link is stored. */
+export const cvEditUrl = (stored: string | null) => docUrl(stored, "edit");
 
 /** The role as the database compares it: `lower(btrim(role))`. */
 export function foldRole(role: string): string {
@@ -127,11 +164,14 @@ export function nextSortOrder(versions: readonly CvVersion[], role: string): num
   return versions.length > 0 ? Math.max(...versions.map((version) => version.sort_order)) + 1 : 0;
 }
 
-export type CvFormErrors = { role?: "missing" | "long"; link?: "invalid"; duplicate?: CvLanguage; note?: "long" };
+export type CvFormErrors = { role?: "missing" | "long"; link?: "invalid" | "missing"; duplicate?: CvLanguage; note?: "long" };
 
-/** The form's checks, the same as the database's, so a refused save is rare. */
+/**
+ * The form's checks, the same as the database's, so a refused save is rare. `linkRequired`: the row has no content,
+ * so the link is all it holds (`cv_versions_link_or_content`).
+ */
 export function validateCvForm(
-  form: { role: string; language: CvLanguage; link: string; note: string },
+  form: { role: string; language: CvLanguage; link: string; note: string; linkRequired?: boolean },
   versions: readonly CvVersion[],
   editingId?: string,
 ): CvFormErrors {
@@ -139,7 +179,9 @@ export function validateCvForm(
   const role = form.role.trim();
   if (!role) errors.role = "missing";
   else if (role.length > CV_ROLE_MAX) errors.role = "long";
-  if (!normalizeDocUrl(form.link)) errors.link = "invalid";
+  // The link is an optional reference; when given, it must be a Google Docs document.
+  if (form.link.trim() && !normalizeDocUrl(form.link)) errors.link = "invalid";
+  else if (!form.link.trim() && form.linkRequired) errors.link = "missing";
   if (form.note.length > CV_NOTE_MAX) errors.note = "long";
   if (role && versions.some((version) => version.id !== editingId && version.language === form.language && foldRole(version.role) === foldRole(role))) {
     errors.duplicate = form.language;
@@ -152,7 +194,7 @@ export function validateCvForm(
  * offer to add them as versions. Links that are not Google Docs documents are left out.
  */
 export function unusedSettingsCvLinks(links: Partial<Record<CvLanguage, string>>, versions: readonly CvVersion[]): { language: CvLanguage; url: string }[] {
-  const used = new Set(versions.map((version) => googleDocId(version.doc_url)).filter(Boolean));
+  const used = new Set(versions.map((version) => (version.doc_url ? googleDocId(version.doc_url) : null)).filter(Boolean));
   return CV_LANGUAGES.flatMap((language) => {
     const url = normalizeDocUrl(links[language] ?? "");
     const id = url ? googleDocId(url) : null;
