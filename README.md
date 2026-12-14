@@ -232,6 +232,7 @@ The migrations, in the order they run:
 131. `20261213205804_cover_letters_and_cv_versions.sql`: Cover letters and CV, the tables `cover_letters` and `cv_versions` with own-only RLS (unapplied).
 132. `20261213235224_job_applications_prague_day.sql`: Dev jobs, `record_job_application` and `update_job_application_progress` take today as the Prague day instead of the UTC day (unapplied; apply before the app deploy).
 133. `20261214144505_cv_versions_content.sql`: CV, the CV itself as JSON in `cv_versions.content`, an optional Google Docs link and the private `cv-assets` bucket for the photo and icons (unapplied; apply before the app deploy).
+134. `20261214190920_career_tracks.sql`: Dev jobs and Cover letters, the track of a saved offer (`saved_job_positions.track`) and of a universal letter (`cover_letters.universal_track`), one universal letter per owner, track and language (unapplied; apply before the app deploy).
 
 
 The migration guide describes migrations 1–6 under Apply and Verify and gives every later migration its own entry. The first 38 migrations were verified in production on 2026-09-28. Production holds migrations 1–63 (through `20261021125123`); its history matches this list since the 22 October reconciliation. Migrations 64–86, the 23 files marked unapplied, wait for the owner's `npx supabase db push --linked`.

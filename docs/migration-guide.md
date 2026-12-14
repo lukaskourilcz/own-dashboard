@@ -1238,3 +1238,15 @@ Rolling back: run the two `create function` blocks of `20260911080040_career_dir
 It only adds and relaxes. The six existing rows have a link and no content, so they pass the new check unchanged; the table policies stay own-only and cover the new column. Ship order: apply it after a backup and before deploying the app that comes with it, which reads `content`. To verify, `select column_name, is_nullable from information_schema.columns where table_name = 'cv_versions' and column_name in ('content','doc_url');` must show `YES` twice, and `select public from storage.buckets where id = 'cv-assets';` must show `false`.
 
 Rolling back: `alter table public.cv_versions drop constraint cv_versions_link_or_content;` and, only when every row has a link again, `alter table public.cv_versions alter column doc_url set not null;`. Dropping the `content` column would delete the owner's CVs; take a backup of the column first.
+
+## Career tracks, 14 December 2026 (unapplied)
+
+`20261214190920_career_tracks.sql` gives Dev jobs its three tracks (Fullstack, Frontend, AI) and Cover letters its universal letters.
+
+- `saved_job_positions.track text`, nullable, with the check `saved_job_positions_track_known`: null or `fullstack`, `frontend`, `ai`. Null means the app reads the track from the title (`offerTrack` in `src/lib/jobs/tracks.ts`). The owner sets it with the Track select; research agents may set it when they save an offer.
+- `cover_letters.universal_track text`, nullable, with the check `cover_letters_universal_track_known` and the same three values. A letter with a track is a universal letter: the app saves it with an empty company, no offer and no sent date, and never marks it as sent.
+- The unique partial index `cover_letters_universal_track_language` on `(user_id, universal_track, language) where universal_track is not null`: one universal letter per owner, track and language. Ordinary letters are not limited.
+
+It only adds. Every existing row keeps a null track, so Dev jobs sorts the offers by their titles and every letter stays an ordinary letter. The policies of both tables stay own-only and cover the new columns. Ship order: apply it after a backup and before deploying the app that comes with it, which reads `universal_track` with every letter; without the column Cover letters shows a load failure. To verify, `select table_name, column_name from information_schema.columns where column_name in ('track','universal_track') and table_schema = 'public' and table_name in ('saved_job_positions','cover_letters');` must show both columns, and `select indexname from pg_indexes where indexname = 'cover_letters_universal_track_language';` one row.
+
+Rolling back: `drop index public.cover_letters_universal_track_language;`, then drop the two checks and the two columns. Dropping `universal_track` turns the universal letters into ordinary letters with an empty company (their text stays); dropping `track` loses only the tracks the owner picked by hand. Take a backup of both columns first.
