@@ -116,21 +116,22 @@ describe("cvReducer", () => {
 
   it("adds, updates, moves and removes blocks", () => {
     let state = edit();
+    const schools = state.sections[2].blocks.map((block) => block.id);
     const school = newBlock("education");
     state = cvReducer(state, { type: "addBlock", sectionId: "education", block: school });
     state = cvReducer(state, { type: "updateBlock", blockId: school.id, patch: { title: "New School", dates: "2020" } });
     expect(state.sections[2].blocks.at(-1)).toMatchObject({ title: "New School", dates: "2020", description: "" });
     state = cvReducer(state, { type: "moveBlock", blockId: school.id, delta: -1 });
-    expect(state.sections[2].blocks.map((block) => block.id)).toEqual(["school-1", school.id, "school-2"]);
+    expect(state.sections[2].blocks.map((block) => block.id)).toEqual([...schools.slice(0, -1), school.id, schools.at(-1)]);
     state = cvReducer(state, { type: "removeBlock", blockId: "school-1" });
-    expect(state.sections[2].blocks.map((block) => block.id)).toEqual([school.id, "school-2"]);
+    expect(state.sections[2].blocks.map((block) => block.id)).toEqual([...schools.slice(1, -1), school.id, schools.at(-1)]);
   });
 
   it("adds a bullet after an index, updates, moves at the edges and removes the last one", () => {
     let state = edit();
     const keys = firstJob(state).bullets.map((bullet) => bullet.key);
     state = cvReducer(state, { type: "addBullet", blockId: "job-1", after: 0, bullet: { key: "new", text: "" } });
-    expect(firstJob(state).bullets.map((bullet) => bullet.key)).toEqual([keys[0], "new", keys[1], keys[2]]);
+    expect(firstJob(state).bullets.map((bullet) => bullet.key)).toEqual([keys[0], "new", ...keys.slice(1)]);
     state = cvReducer(state, { type: "addBullet", blockId: "job-1", after: 99, bullet: { key: "end", text: "" } });
     expect(firstJob(state).bullets.at(-1)!.key).toBe("end");
     state = cvReducer(state, { type: "updateBullet", blockId: "job-1", key: "new", text: "Typed" });
@@ -138,10 +139,11 @@ describe("cvReducer", () => {
     const same = cvReducer(state, { type: "moveBullet", blockId: "job-1", key: keys[0], delta: -1 });
     expect(firstJob(same).bullets.map((bullet) => bullet.key)).toEqual(firstJob(state).bullets.map((bullet) => bullet.key));
     const fresh = edit();
-    let single = cvReducer(fresh, { type: "removeBullet", blockId: "job-4", key: (fresh.sections[1].blocks[3] as CvEditExperience).bullets[0].key });
-    expect((single.sections[1].blocks[3] as CvEditExperience).bullets).toEqual([]);
-    single = cvReducer(single, { type: "addBullet", blockId: "job-4", after: -1, bullet: { key: "only", text: "Back" } });
-    expect((single.sections[1].blocks[3] as CvEditExperience).bullets).toEqual([{ key: "only", text: "Back" }]);
+    // Test Kitchen, the fifth job, has a single bullet.
+    let single = cvReducer(fresh, { type: "removeBullet", blockId: "job-5", key: (fresh.sections[1].blocks[4] as CvEditExperience).bullets[0].key });
+    expect((single.sections[1].blocks[4] as CvEditExperience).bullets).toEqual([]);
+    single = cvReducer(single, { type: "addBullet", blockId: "job-5", after: -1, bullet: { key: "only", text: "Back" } });
+    expect((single.sections[1].blocks[4] as CvEditExperience).bullets).toEqual([{ key: "only", text: "Back" }]);
   });
 
   it("adds, updates, moves and removes skill groups", () => {
@@ -150,10 +152,10 @@ describe("cvReducer", () => {
     state = cvReducer(state, { type: "addGroup", blockId: "skills-groups", group: { key: "g-new", label: "Design", items: "Figma" } });
     state = cvReducer(state, { type: "updateGroup", blockId: "skills-groups", key: "g-new", patch: { items: "Figma, Sketch" } });
     state = cvReducer(state, { type: "moveGroup", blockId: "skills-groups", key: "g-new", delta: -1 });
-    expect(skills(state).groups.map((group) => group.key)).toEqual([...keys.slice(0, 4), "g-new", keys[4]]);
+    expect(skills(state).groups.map((group) => group.key)).toEqual([...keys.slice(0, -1), "g-new", keys.at(-1)]);
     state = cvReducer(state, { type: "removeGroup", blockId: "skills-groups", key: keys[0] });
     expect(fromEditContent(state).sections[3].blocks[0]).toMatchObject({ groups: expect.arrayContaining([{ label: "Design", items: "Figma, Sketch" }]) });
-    expect(skills(state).groups).toHaveLength(5);
+    expect(skills(state).groups).toHaveLength(keys.length);
   });
 
   it("replaces everything at once", () => {
