@@ -13,9 +13,9 @@ Since 14 December 2026 (owner request) the section opens with **Universal letter
 A universal letter is never listed among the letters below, never counted in their number and never marked as sent. Where it helps:
 
 - The composer lists the universal letter of the offer's track in the letter's language first and opens it, named "Universal: AI". For another company the typed role picks the track.
-- Mark as applied lists the universal letters of the offer's track first, the one in the offer's language first, as "Universal: AI, EN". It picks one when the offer has no letter of its own and no Drive letter, sends it with the placeholders filled in from the offer and leaves it unsent, ready for the next offer. The check for another company's name works as for every letter.
+- Mark as applied lists the universal letters of the offer's track first, the one in the offer's language first, as "Universal: AI, EN". It picks one when the offer has no letter in Cover letters, no Drive letter and no letter saved with the offer, sends it with the placeholders filled in from the offer and leaves it unsent, ready for the next offer. The check for another company's name works as for every letter.
 
-The dashboard does not write these letters. The owner writes them, or pastes them, from his own sent letters; the repository holds only the synthetic preview letters.
+The dashboard does not write these letters. The first six were put together from the owner's own sent letters and inserted straight into the database after the migration; he edits them here. Their text is never in the repository, which holds only the synthetic preview letters.
 
 ### The list
 
