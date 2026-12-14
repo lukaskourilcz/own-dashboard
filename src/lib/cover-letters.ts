@@ -278,7 +278,7 @@ const COMMON_LETTER_WORDS = new Set([
   "heroes", "brands", "holdings", "recruiter", "operator", "integrator", "phrase", "ruby", "technologie",
   "mobile", "agency", "agentura", "news", "kosik", "seznam", "mapy", "ceska", "ceske", "cesko", "narodni", "komercni",
   "ceskoslovenska", "obchodni", "pojistovna", "digitalni", "informacni", "direct", "nice", "resistant", "outreach",
-  "auto", "pure", "storage",
+  "auto", "pure", "storage", "televize",
 ]);
 
 /** A company name without a description in brackets that starts in lower case: "Manpower IT (klient z bankovnictví)". */
@@ -309,12 +309,13 @@ const SOFT_FEMININE_ENDINGS = "a|e|i|u|o";
 const NEUTER_ENDINGS = "o|e|a|u|i|em|ovi|uv|ova|ovo|ovu|ovou|ove|ovy|ovych|ovym|ovymi|ovem";
 
 /**
- * A folded word of a company name with the Czech endings a letter gives it. A name ending in -a, -o or -e drops that
- * vowel and needs an ending, so Alza matches "Alze" and "Alzy" and Twisto matches "Twistu", while "twist" alone does
- * not. A stem ending in k, g or h also takes -ce or -ze, as "banka" becomes "bance".
+ * A folded word of a company name with the Czech endings a Czech letter gives it. A name ending in -a, -o or -e drops
+ * that vowel and needs an ending, so Alza matches "Alze" and "Alzy" and Twisto matches "Twistu", while "twist" alone
+ * does not. A stem ending in k, g or h also takes -ce or -ze, as "banka" becomes "bance". An English letter has the
+ * name as written ("Fortune 500" is not Fortuna); its possessive ("Alza's") matches too, as the name ends before "'s".
  */
-function wordPattern(word: string): string {
-  if (word.length < 3) return word;
+function wordPattern(word: string, language: LetterLanguage): string {
+  if (language === "en" || word.length < 3) return word;
   const stem = word.slice(0, -1);
   const last = word.at(-1);
   if (word.length >= 4 && last === "a") {
@@ -372,11 +373,16 @@ const WEB_DOMAIN_AFTER = /^\.(?:cz|com|ai|gg|io|eu|sk|net|org)(?![\p{L}\p{N}])/i
 
 /**
  * Other companies a composed letter still names, except the target company: the distinctive word of every known
- * company as a whole word, also with a Czech ending (so "Northwindu" counts for Northwind Labs and "Alze" for Alza),
- * or the whole name of a company made of common words, written as a name or as its web domain ("seznam.cz"). One
- * entry per company, with the first paragraph (1-based) that names it.
+ * company as a whole word, in a Czech letter also with a Czech ending (so "Northwindu" counts for Northwind Labs and
+ * "Alze" for Alza), or the whole name of a company made of common words, written as a name or as its web domain
+ * ("seznam.cz"). One entry per company, with the first paragraph (1-based) that names it.
  */
-export function otherCompanyMentions(paragraphs: readonly string[], companies: readonly string[], target: string): { name: string; paragraph: number }[] {
+export function otherCompanyMentions(
+  paragraphs: readonly string[],
+  companies: readonly string[],
+  target: string,
+  language: LetterLanguage,
+): { name: string; paragraph: number }[] {
   const targetFolded = foldName(target);
   const texts = paragraphs.map((paragraph) => ({ paragraph, ...foldWithMap(paragraph) }));
   const seen = new Set<string>();
@@ -392,7 +398,7 @@ export function otherCompanyMentions(paragraphs: readonly string[], companies: r
     const checks = needles
       .map(({ words, asName }) => ({
         asName,
-        pattern: new RegExp(`(?<![\\p{L}\\p{N}])${words.map(wordPattern).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "gu"),
+        pattern: new RegExp(`(?<![\\p{L}\\p{N}])${words.map((word) => wordPattern(word, language)).join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "gu"),
       }));
     const index = texts.findIndex(({ paragraph, folded, map }) => checks.some(({ asName, pattern }) =>
       [...folded.matchAll(pattern)].some((match) => {

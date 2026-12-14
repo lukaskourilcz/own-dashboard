@@ -156,7 +156,7 @@ export function LetterComposer({
   const texts = paragraphs.map((paragraph) => paragraph.text);
   const result = joinParagraphs(texts.map((text) => fillPlaceholders(text, target)));
   const missing = unfilledPlaceholders(result);
-  const others = otherCompanyMentions(texts, companies, target.company);
+  const others = otherCompanyMentions(texts, companies, target.company, language);
   const tooLong = result.length > COVER_LETTER_BODY_MAX;
 
   function touch() {
