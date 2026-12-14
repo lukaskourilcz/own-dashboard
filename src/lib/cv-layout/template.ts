@@ -34,7 +34,7 @@ export type CvTextStyle = { face: CvFace; size: number; letterSpacingEm: number;
 const style = (face: CvFace, size: number, letterSpacingEm: number, color: string): CvTextStyle => ({ face, size, letterSpacingEm, color });
 
 /** Letter-spacing in em per face and weight, fitted so Roboto and Fira Sans break lines like the originals. */
-export const LETTER_SPACING = { light: -0.006, regular: 0.014, bold: 0.01, skillLabel: 0.02, fira: 0.015 } as const;
+export const LETTER_SPACING = { light: -0.006, regular: 0.018, bold: 0.01, skillLabel: 0.02, fira: 0.015 } as const;
 
 export const BODY_SIZE = 8.5;
 export const HEADING_SIZE = 12;

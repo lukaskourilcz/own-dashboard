@@ -50,9 +50,9 @@ exports[`layoutCv with the CV fonts > fits the English sample on one page with r
   "673.31 Example Grammar School (Brno, Czech Republic) 9/2010 - 6/2014",
   "684.03 Mathematics and computer science track",
   "707.73 SKILLS",
-  "728.67 Frontend: TypeScript, React, Next.js, Tailwind CSS, TanStack Query, WCAG | Backend: Node.js, PostgreSQL, Supabase, REST,",
-  "739.38 GraphQL | Testing: Vitest, Playwright, Testing Library | Tools: Git, GitHub Actions, Docker, Figma | Practices: Code review,",
-  "750.09 pair programming, accessibility audits, technical writing | Languages: Czech (native), English (C1)",
+  "728.67 Frontend: TypeScript, React, Next.js, Tailwind CSS, TanStack Query, WCAG | Backend: Node.js, PostgreSQL, Supabase,",
+  "739.38 REST, GraphQL | Testing: Vitest, Playwright, Testing Library | Tools: Git, GitHub Actions, Docker, Figma | Practices: Code",
+  "750.09 review, pair programming, accessibility audits, technical writing | Languages: Czech (native), English (C1)",
 ]
 `;
 
