@@ -71,20 +71,24 @@ export const metricsOf = (face: CvFace) => (face === "fira-600" ? LINE_METRICS.f
 /** The 8.5 pt body line box, the unit of "room for N more lines". */
 export const BODY_LINE_BOX = LINE_METRICS.roboto.box * BODY_SIZE;
 
+/**
+ * The header slots as the Google Docs PDF places them. The doc lines its contacts up with spaces, so the phone and
+ * each row of the right column start at their own x; GitHub's start moves 0.26 pt with the headline, this is the middle.
+ */
 export const HEADER = {
   photo: { x: 56.7, y: 36, w: 107.11, h: 104.97 },
   name: { x: 195.17, baseline: 51.57 },
   headline: [{ x: 194.33, baseline: 76.95 }, { x: 194.33, baseline: 92.89 }],
   email: { x: 194.33, baseline: 118.84 },
-  phone: { x: 194.33, baseline: 139.63 },
+  phone: { x: 192.39, baseline: 139.63 },
   leftSlotWidth: 158,
   bar: { x: 357.56, y: 32, w: 15.75, h: 116.25, stripe: 7.875, softEnd: 0.75 },
   linkedinIcon: { x: 380.7, y: 41.25, size: 15 },
   githubIcon: { x: 380.7, y: 66.25, size: 15 },
-  linkedin: { x: 409, baseline: 51.57 },
-  github: { x: 409, baseline: 76.95 },
-  location: { x: 409, baseline: 118.84 },
-  website: { x: 409, baseline: 139.63 },
+  linkedin: { x: 408.83, baseline: 51.57 },
+  github: { x: 409.35, baseline: 76.95 },
+  location: { x: 408.5, baseline: 118.84 },
+  website: { x: 409.58, baseline: 139.63 },
   rightSlotWidth: 129.6,
 } as const;
 

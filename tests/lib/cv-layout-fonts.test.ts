@@ -89,6 +89,21 @@ describe("layoutCv with the CV fonts", () => {
     expect(rows(layout)).toMatchSnapshot();
   });
 
+  it("starts every header slot at the x of the Google Docs CV", () => {
+    const layout = layoutCv(sampleCvEn, measurer);
+    const startOf = (field: string) => texts(layout).find((item) => item.field === field)!.x;
+    expect({
+      name: startOf("header.name"),
+      headline: startOf("header.headline.0"),
+      email: startOf("header.email"),
+      phone: startOf("header.phone"),
+      linkedin: startOf("header.linkedin.text"),
+      github: startOf("header.github.text"),
+      location: startOf("header.location"),
+      website: startOf("header.website.text"),
+    }).toEqual({ name: 195.17, headline: 194.33, email: 194.33, phone: 192.39, linkedin: 408.83, github: 409.35, location: 408.5, website: 409.58 });
+  });
+
   it("spills onto page 2 with long bullets and names the section that runs over", () => {
     const content: CvContent = structuredClone(sampleCvEn);
     const job = content.sections[1].blocks[0] as CvExperienceEntry;
