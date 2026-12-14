@@ -10,6 +10,64 @@ import { sampleCvCs, sampleCvEn } from "./cv-sample";
 
 const PREVIEW_USER_TS = "2026-12-01T09:00:00.000Z";
 
+/**
+ * The preview's universal letters (14 December 2026): one per track and language, invented text with the
+ * placeholders the composer and Mark as applied fill from the offer.
+ */
+const universal = (index: number, universal_track: "fullstack" | "frontend" | "ai", language: "en" | "cs", title: string, paragraphs: string[]): CoverLetter => ({
+  id: `00000000-0000-4000-8000-0000000c010${index}`,
+  title,
+  company: "",
+  role: "",
+  language,
+  body: paragraphs.join("\n\n"),
+  saved_position_id: null,
+  sent_on: null,
+  tags: [],
+  created_at: "2026-12-14T08:00:00.000Z",
+  updated_at: `2026-12-14T08:0${index}:00.000Z`,
+  universal_track,
+});
+
+const previewUniversalLetters: CoverLetter[] = [
+  universal(1, "fullstack", "en", "Universal letter: Fullstack, EN", [
+    "Hello {company} team,",
+    "I would like to join you as {role}. I like work that runs from the database to the screen and back.",
+    "For the last five years I have built booking and payment flows with Next.js, Node and PostgreSQL, with tests on both sides.",
+    "Thank you for your time.\nAlex Preview",
+  ]),
+  universal(2, "fullstack", "cs", "Univerzální dopis: Fullstack, CZ", [
+    "Dobrý den,",
+    "rád bych se ve firmě {firma} ucházel o pozici {pozice}. Baví mě práce od databáze až po obrazovku.",
+    "Posledních pět let stavím rezervace a platby v Next.js, Node a PostgreSQL, s testy na obou stranách.",
+    "Děkuji za váš čas.\nAlex Preview",
+  ]),
+  universal(3, "frontend", "en", "Universal letter: Frontend, EN", [
+    "Hello {company} team,",
+    "I would like to join you as {role}. Interfaces that load fast and work from the keyboard are what I care about most.",
+    "I build React and TypeScript components, look after the design system and test what users touch.",
+    "Thank you for your time.\nAlex Preview",
+  ]),
+  universal(4, "frontend", "cs", "Univerzální dopis: Frontend, CZ", [
+    "Dobrý den,",
+    "rád bych se ve firmě {firma} ucházel o pozici {pozice}. Nejvíc mi záleží na rozhraní, které se rychle načte a dobře ovládá z klávesnice.",
+    "Stavím komponenty v Reactu a TypeScriptu, starám se o designový systém a testuji to, na co uživatelé sahají.",
+    "Děkuji za váš čas.\nAlex Preview",
+  ]),
+  universal(5, "ai", "en", "Universal letter: AI, EN", [
+    "Hello {company} team,",
+    "I would like to join you as {role}. I build products where a model does one clear job and the rest is plain, tested code.",
+    "I have shipped retrieval, evaluation sets and small agents behind feature switches, and I measure them before I trust them.",
+    "Thank you for your time.\nAlex Preview",
+  ]),
+  universal(6, "ai", "cs", "Univerzální dopis: AI, CZ", [
+    "Dobrý den,",
+    "rád bych se ve firmě {firma} ucházel o pozici {pozice}. Stavím produkty, kde model dělá jednu jasnou práci a zbytek je obyčejný otestovaný kód.",
+    "Nasadil jsem vyhledávání v dokumentech, sady pro hodnocení a malé agenty za přepínači a měřím je dřív, než jim uvěřím.",
+    "Děkuji za váš čas.\nAlex Preview",
+  ]),
+];
+
 export const previewCoverLetters: CoverLetter[] = [
   {
     id: "00000000-0000-4000-8000-0000000c0001",
@@ -68,6 +126,7 @@ export const previewCoverLetters: CoverLetter[] = [
     created_at: PREVIEW_USER_TS,
     updated_at: PREVIEW_USER_TS,
   },
+  ...previewUniversalLetters,
 ];
 
 const doc = (id: string) => `https://docs.google.com/document/d/${id}/edit`;

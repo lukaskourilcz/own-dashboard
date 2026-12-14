@@ -40,6 +40,8 @@ import {
   universalLetters,
   type CoverLetter,
 } from "@/lib/cover-letters";
+import { previewCoverLetters } from "@/lib/demo/career-letters-demo";
+import { OFFER_TRACKS } from "@/lib/jobs/tracks";
 
 const letter = (fields: Partial<CoverLetter> & Pick<CoverLetter, "id">): CoverLetter => ({
   title: "Letter", company: "", role: "", language: "en", body: "Text", saved_position_id: null, sent_on: null, tags: [],
@@ -124,5 +126,21 @@ describe("universal letter drafts", () => {
   it("drops a draft with an unknown track", () => {
     expect(parseDraft(JSON.stringify({ kind: "edit", letterId: null, form: { ...form, universalTrack: "backend" } }))).toBeNull();
     expect(parseDraft(JSON.stringify({ kind: "edit", letterId: null, form: { ...form, universalTrack: 3 } }))).toBeNull();
+  });
+});
+
+describe("preview universal letters", () => {
+  it("has one synthetic letter per track and language, unsent, with placeholders and no company", () => {
+    const universal = previewCoverLetters.filter(isUniversalLetter);
+    expect(universal).toHaveLength(6);
+    for (const track of OFFER_TRACKS) {
+      expect(universal.filter((item) => item.universal_track === track).map((item) => item.language).sort()).toEqual(["cs", "en"]);
+    }
+    for (const item of universal) {
+      expect(item).toMatchObject({ company: "", role: "", sent_on: null, saved_position_id: null });
+      expect(item.body).toMatch(item.language === "en" ? /\{company\}[\s\S]*\{role\}/ : /\{firma\}[\s\S]*\{pozice\}/);
+      expect(item.body).toContain("Alex Preview");
+    }
+    expect(new Set(previewCoverLetters.map((item) => item.id)).size).toBe(previewCoverLetters.length);
   });
 });
