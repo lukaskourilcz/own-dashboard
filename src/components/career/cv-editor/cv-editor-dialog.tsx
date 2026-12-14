@@ -410,7 +410,8 @@ export default function CvEditorDialog({ version, versions, isPreview, onClose, 
           {draft && !(initial && !initial.ok) && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-information/30 bg-information-soft px-3 py-2 text-sm" role="status">
               <span className="mr-auto">{t.draftFound}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => { setEdit(toEditContent(draft.content)); setDraft(null); }}>{t.draftContinue}</Button>
+              {/* The draft saves against the version it was made from, so a save made elsewhere since then is a conflict. */}
+              <Button type="button" size="sm" variant="outline" onClick={() => { setEdit(toEditContent(draft.content)); setLoadedAt(draft.baseUpdatedAt); setDraft(null); }}>{t.draftContinue}</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => { clearCvDraft(current.id); setDraft(null); }}>{t.draftDiscard}</Button>
             </div>
           )}

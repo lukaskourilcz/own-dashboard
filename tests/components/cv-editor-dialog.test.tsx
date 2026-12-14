@@ -305,6 +305,20 @@ describe("CV editor", () => {
     expect((input("Name") as HTMLInputElement).value).toBe("Alex Example");
   });
 
+  it("saves a continued draft against the version it started from, so a newer save elsewhere is a conflict", async () => {
+    const draft = structuredClone(sampleCvEn);
+    draft.header.name = "Alex From Draft";
+    window.sessionStorage.setItem("od.cvDraft.fe-en", JSON.stringify({ baseUpdatedAt: "2026-12-01T10:00:00Z", content: draft }));
+    const phone = structuredClone(sampleCvEn);
+    phone.header.name = "Saved on the phone";
+    await open({ ...FRONTEND_EN, content: phone, updated_at: "2026-12-01T11:00:00Z" });
+    await click(button("Continue"));
+    saveResult = "conflict";
+    await click(button("Save"));
+    expect(saves[0]).toMatchObject({ id: "fe-en", expected: "2026-12-01T10:00:00Z" });
+    expect(editorDialog().querySelector("[role='alert']")?.textContent).toContain("This CV was changed somewhere else after you opened it.");
+  });
+
   it("speaks Czech throughout", async () => {
     document.documentElement.lang = "cs";
     await open(FRONTEND_CS);
