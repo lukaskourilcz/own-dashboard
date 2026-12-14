@@ -17,7 +17,7 @@ The track is `saved_job_positions.track` when it is set, else it is read from th
 - **Frontend** when it names frontend, React, Vue, Angular, Next.js, Nuxt, Svelte, a UI developer or engineer, or a kodér. A framework next to a backend stack (backend, Node, NestJS, Java, .NET, PHP, Python, Go, Ruby) makes the role Fullstack unless the title says frontend, so "Product Engineer (TS, Node, Vue)" is Fullstack and "Frontend Engineer (React, Node.js gateway)" is Frontend.
 - **Fullstack** for everything else, backend roles included.
 
-Each offer has a **Track / Stopa** select. Changing it saves `track` on the offer; the offer moves to that track, a status line says where it went ("React Engineer moved to AI."), and focus stays in the list. Research agents may set `track` when they save an offer: `fullstack`, `frontend` or `ai`, or leave it empty to use the title.
+Each offer has a **Track / Zaměření** select. Changing it saves `track` on the offer; the offer moves to that track, a status line says where it went ("React Engineer moved to AI."), and focus stays in the list. Research agents may set `track` when they save an offer: `fullstack`, `frontend` or `ai`, or leave it empty to use the title.
 
 Each offer shows the company logo, the title linking to the ad in a new tab, the company, place and saved date, the owner's note, and the chance. The chance is `match_score`, set by the research agents or by the owner, and labelled as the chance of getting the role, as the owner asked. It is an estimate of how well the offer fits his profile, not a measured hiring rate. An offer marked for review gets a **Needs a check** badge.
 

@@ -400,8 +400,8 @@ describe("Dev jobs tracks", () => {
     expect(container.querySelector("[data-testid='dev-jobs-track-empty']")?.textContent).toBe("No AI offers. Switch to another track.");
     document.documentElement.lang = "cs";
     render(<Harness initial={withoutAi} />);
-    expect(container.querySelector("[data-testid='dev-jobs-track-empty']")?.textContent).toBe("Žádné AI nabídky. Přepni na jinou stopu.");
-    expect(container.querySelector("[role='radiogroup']")?.getAttribute("aria-label")).toBe("Stopa");
+    expect(container.querySelector("[data-testid='dev-jobs-track-empty']")?.textContent).toBe("Žádné AI nabídky. Přepni na jiné zaměření.");
+    expect(container.querySelector("[role='radiogroup']")?.getAttribute("aria-label")).toBe("Zaměření");
     expect(radios().map((item) => item.textContent)).toEqual(["Fullstack2, 2 nabídky", "Frontend2, 2 nabídky", "AI0, 0 nabídek"]);
   });
 

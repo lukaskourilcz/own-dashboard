@@ -174,7 +174,7 @@ const cs: typeof en = {
   retry: "Zkusit znovu",
 
   universalTitle: "Univerzální dopisy",
-  universalHint: "Jeden dopis pro každou stopu a jazyk. Skládání dopisu a Označit jako odeslanou ho u nabídky z té stopy nabídnou jako první a doplní {firma} a {pozice}.",
+  universalHint: "Jeden dopis pro každé zaměření a jazyk. Skládání dopisu a Označit jako odeslanou ho u nabídky s tímto zaměřením nabídnou jako první a doplní {firma} a {pozice}.",
   universalShort: (track) => `Univerzální: ${track}`,
   universalMissing: "Zatím nenapsaný",
   universalUpdated: (date) => `upraveno ${date}`,
@@ -185,7 +185,7 @@ const cs: typeof en = {
   universalLetterTitle: (track, badge) => `Univerzální dopis: ${track}, ${badge}`,
   universalAddTitle: (track, language) => `Nový univerzální dopis: ${track}, ${language}`,
   universalEditTitle: (track, language) => `Upravit univerzální dopis: ${track}, ${language}`,
-  universalNote: (track, language) => `Pro nabídky ze stopy ${track}, psaný ${language}. Není to odeslaný dopis a nikde se tak nepočítá.`,
+  universalNote: (track, language) => `Pro nabídky se zaměřením ${track}, psaný ${language}. Není to odeslaný dopis a nikde se tak nepočítá.`,
   universalBodyHint: "Kde má být firma a pozice, napiš {firma} a {pozice}; doplní se z nabídky.",
 
   storedTitle: (count) => `Dopisy u přihlášek a nabídek (${count})`,

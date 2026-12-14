@@ -252,7 +252,7 @@ test("Czech Dev jobs reflow across the supported widths", async ({ page }, info)
     await openDevJobs(page, width < 768, "Dev inzeráty", "Více");
     const main = page.locator("#main-content");
     await expect(main.getByRole("heading", { level: 2, name: /^Zatím bez přihlášky \(\d+\)$/ })).toBeVisible();
-    await expect(main.getByRole("radiogroup", { name: "Stopa" })).toBeVisible();
+    await expect(main.getByRole("radiogroup", { name: "Zaměření" })).toBeVisible();
     await trackRadio(page, "Frontend").click();
     await expect(main.getByTestId("dev-jobs-offer").first()).toContainText(/88\s%\sšance/);
     await expect(main.getByRole("link", { name: /^Dopis v Drive pro / })).toBeVisible();

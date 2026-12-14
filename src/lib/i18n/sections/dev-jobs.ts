@@ -207,12 +207,12 @@ const cs: typeof en = {
   retry: "Zkusit znovu",
 
   tracks: { fullstack: "Fullstack", frontend: "Frontend", ai: "AI" },
-  trackChoice: "Stopa",
+  trackChoice: "Zaměření",
   trackOffers: (count) => `${count} ${count === 1 ? "nabídka" : count >= 2 && count <= 4 ? "nabídky" : "nabídek"}`,
-  trackEmpty: (track) => `Žádné ${track} nabídky. Přepni na jinou stopu.`,
-  trackLabel: "Stopa",
-  trackSelectLabel: (title) => `Stopa: ${title}`,
-  trackMoved: (title, track) => `${title}: přesunuto do stopy ${track}.`,
+  trackEmpty: (track) => `Žádné ${track} nabídky. Přepni na jiné zaměření.`,
+  trackLabel: "Zaměření",
+  trackSelectLabel: (title) => `Zaměření: ${title}`,
+  trackMoved: (title, track) => `${title}: přesunuto do zaměření ${track}.`,
   trackFailed: "Nabídku se nepodařilo přesunout.",
 
   applyTitle: "Označit jako odeslanou",
