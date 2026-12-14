@@ -133,10 +133,6 @@ const docUrl = (stored: string | null, suffix: string) => {
 
 /** The original in Google Docs, or null when no link is stored. */
 export const cvEditUrl = (stored: string | null) => docUrl(stored, "edit");
-/** Google exports the document as PDF under the owner's sign-in. */
-export const cvPdfUrl = (stored: string | null) => docUrl(stored, "export?format=pdf");
-/** Google's own "Copy document" page. */
-export const cvCopyUrl = (stored: string | null) => docUrl(stored, "copy");
 
 /** The role as the database compares it: `lower(btrim(role))`. */
 export function foldRole(role: string): string {
@@ -180,7 +176,8 @@ export function validateCvForm(
   const role = form.role.trim();
   if (!role) errors.role = "missing";
   else if (role.length > CV_ROLE_MAX) errors.role = "long";
-  if (!normalizeDocUrl(form.link)) errors.link = "invalid";
+  // The link is an optional reference; when given, it must be a Google Docs document.
+  if (form.link.trim() && !normalizeDocUrl(form.link)) errors.link = "invalid";
   if (form.note.length > CV_NOTE_MAX) errors.note = "long";
   if (role && versions.some((version) => version.id !== editingId && version.language === form.language && foldRole(version.role) === foldRole(role))) {
     errors.duplicate = form.language;

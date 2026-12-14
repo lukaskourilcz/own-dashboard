@@ -32,7 +32,12 @@ vi.mock("@/lib/supabase/client", () => ({
       insert: (payload: Record<string, unknown>) => {
         const call: Call = { op: "insert", payload, filters: [] };
         calls.push(call);
-        return chain(call, () => (failWrite ? { data: null, error: failWrite } : { data: { id: "new", created_at: "2026-12-13T10:00:00Z", updated_at: "2026-12-13T10:00:00Z", ...payload }, error: null }));
+        return chain(call, () => {
+          if (failWrite) return { data: null, error: failWrite };
+          const row = { id: "new", created_at: "2026-12-13T10:00:00Z", updated_at: "2026-12-13T10:00:00Z", ...payload } as CvVersion;
+          rows = [...rows.filter((item) => item.id !== row.id), row];
+          return { data: row, error: null };
+        });
       },
       update: (payload: Record<string, unknown>) => {
         const call: Call = { op: "update", payload, filters: [] };
@@ -59,6 +64,25 @@ vi.mock("@/components/ui/select", () => ({
   ),
 }));
 
+// The editor is its own lazy chunk with its own test; here a stand-in shows which version it was opened on.
+vi.mock("next/dynamic", () => ({
+  default: () => function FakeEditor({ version, onClose }: { version: CvVersion; onClose: () => void }) {
+    return (
+      <div data-testid="cv-editor-fake" data-version={version.id}>
+        <button type="button" onClick={onClose}>Close editor</button>
+      </div>
+    );
+  },
+}));
+const downloads: { input: { content: unknown; language: string; role?: string }; fileName: string }[] = [];
+vi.mock("@/components/career/cv-pdf/render", () => ({
+  downloadCvPdf: async (input: { content: unknown; language: string; role?: string }, fileName: string) => {
+    downloads.push({ input, fileName });
+    return {};
+  },
+}));
+vi.mock("@/components/career/cv-pdf/assets", () => ({ loadCvAssets: async () => ({ assets: {}, missing: [] }) }));
+
 // The old Settings links, as the preference store would hold them.
 const settingsLinks = { cs: "", en: "" };
 vi.mock("@/lib/use-prefs", async (importOriginal) => ({
@@ -68,16 +92,18 @@ vi.mock("@/lib/use-prefs", async (importOriginal) => ({
 
 import { ConfirmationProvider } from "@/components/ui/confirmation-dialog";
 import { CvPanel } from "@/components/panels/cv-panel";
+import { emptyCvContent } from "@/lib/cv-edit";
+import { sampleCvCs, sampleCvEn } from "@/lib/demo/cv-sample";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const doc = (id: string) => `https://docs.google.com/document/d/${id}/edit`;
 const version = (fields: Partial<CvVersion> & Pick<CvVersion, "id" | "role" | "language">): CvVersion => ({
-  doc_url: doc(`preview-${fields.id}-000000000000000`), content: null, note: "", sort_order: 0, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", ...fields,
+  doc_url: null, content: null, note: "", sort_order: 0, created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", ...fields,
 });
-const FRONTEND_EN = version({ id: "fe-en", role: "Frontend Engineer", language: "en" });
-const FRONTEND_CS = version({ id: "fe-cs", role: "Frontend Engineer", language: "cs", note: "Synthetic Czech note." });
-const AI_EN = version({ id: "ai-en", role: "AI-native Software Engineer", language: "en", sort_order: 1 });
+const FRONTEND_EN = version({ id: "fe-en", role: "Frontend Engineer", language: "en", content: sampleCvEn });
+const FRONTEND_CS = version({ id: "fe-cs", role: "Frontend Engineer", language: "cs", content: sampleCvCs, note: "Synthetic Czech note." });
+const AI_EN = version({ id: "ai-en", role: "AI-native Software Engineer", language: "en", sort_order: 1, doc_url: doc("preview-ai-en-000000000000000") });
 
 let container: HTMLDivElement;
 let root: Root;
@@ -93,6 +119,7 @@ async function render() {
 const byLabel = (name: string) =>
   [...document.body.querySelectorAll<HTMLElement>("button, a")].find((item) => (item.getAttribute("aria-label") ?? item.textContent?.trim()) === name);
 const dialog = () => document.body.querySelector<HTMLElement>("[role='dialog']");
+const editor = () => document.body.querySelector<HTMLElement>("[data-testid='cv-editor-fake']");
 async function click(element: HTMLElement | undefined) {
   expect(element).toBeDefined();
   await act(async () => { element!.click(); });
@@ -110,9 +137,11 @@ const field = (label: string) => {
   const target = [...dialog()!.querySelectorAll("label")].find((item) => item.textContent === label)!.getAttribute("for")!;
   return dialog()!.querySelector<HTMLInputElement>(`[id="${target}"]`)!;
 };
+const radio = (label: string) => [...dialog()!.querySelectorAll("label")].find((item) => item.textContent?.startsWith(label))!.querySelector<HTMLInputElement>("input[type='radio']")!;
 
 beforeEach(() => {
   calls.length = 0;
+  downloads.length = 0;
   rows = [FRONTEND_EN, FRONTEND_CS, AI_EN];
   failRead = false;
   failWrite = null;
@@ -132,56 +161,92 @@ afterEach(() => {
 });
 
 describe("CV section", () => {
-  it("shows one card per role with English and Czech side by side, and the Docs and PDF links in a new tab", async () => {
+  it("shows Open and Download PDF for a saved CV, and Edit with the original for a version without content", async () => {
     await render();
     const cards = [...container.querySelectorAll<HTMLElement>("[data-testid='cv-role']")];
     expect(cards.map((card) => card.querySelector("h2")?.textContent)).toEqual(["Frontend Engineer", "AI-native Software Engineer"]);
-    const open = byLabel("Open in Google Docs: Frontend Engineer, English") as HTMLAnchorElement;
-    expect(open.getAttribute("href")).toBe(doc("preview-fe-en-000000000000000"));
-    expect(open.getAttribute("target")).toBe("_blank");
-    const pdf = byLabel("Download PDF: Frontend Engineer, Czech") as HTMLAnchorElement;
-    expect(pdf.getAttribute("href")).toBe("https://docs.google.com/document/d/preview-fe-cs-000000000000000/export?format=pdf");
+    expect(byLabel("Open CV: Frontend Engineer, English")).toBeDefined();
+    expect(byLabel("Download PDF: Frontend Engineer, Czech")).toBeDefined();
     expect(cards[0].textContent).toContain("Synthetic Czech note.");
+    const english = cards[1].querySelector<HTMLElement>("[data-testid='cv-en']")!;
+    expect(english.textContent).toContain("No content yet");
+    expect(english.textContent).toContain("Start from an empty template or from a copy of another version.");
+    expect(byLabel("Edit: AI-native Software Engineer, English")).toBeDefined();
+    expect(byLabel("Download PDF: AI-native Software Engineer, English")).toBeUndefined();
+    const original = byLabel("Original in Google Docs: AI-native Software Engineer, English") as HTMLAnchorElement;
+    expect(original.getAttribute("href")).toBe(doc("preview-ai-en-000000000000000"));
+    expect(original.getAttribute("target")).toBe("_blank");
     // A missing language is shown as missing, with a way to add it.
-    const czech = cards[1].querySelector<HTMLElement>("[data-testid='cv-cs']")!;
-    expect(czech.textContent).toContain("No Czech version");
+    expect(cards[1].querySelector<HTMLElement>("[data-testid='cv-cs']")!.textContent).toContain("No Czech version");
     expect(byLabel("Add Czech: AI-native Software Engineer")).toBeDefined();
-    expect(container.textContent).toContain("The PDF downloads through your Google sign-in in this browser.");
+    expect(container.textContent).toContain("PDFs are made in this browser from the saved CV. Nothing is sent to Google.");
   });
 
-  it("adds the missing language with the role and language already set", async () => {
+  it("opens the editor on the version and returns when it closes", async () => {
+    await render();
+    await click(byLabel("Open CV: Frontend Engineer, English"));
+    expect(editor()?.dataset.version).toBe("fe-en");
+    await click(byLabel("Close editor"));
+    expect(editor()).toBeNull();
+    await click(byLabel("Edit: AI-native Software Engineer, English"));
+    expect(editor()?.dataset.version).toBe("ai-en");
+  });
+
+  it("downloads the saved CV as a PDF made in the browser, named by role and language", async () => {
+    await render();
+    await click(byLabel("Download PDF: Frontend Engineer, Czech"));
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0].fileName).toBe("CV - Frontend Engineer - CZ.pdf");
+    expect(downloads[0].input).toMatchObject({ language: "cs", role: "Frontend Engineer", content: sampleCvCs });
+  });
+
+  it("says when a stored CV cannot be read, and only lets it be opened", async () => {
+    rows = [version({ id: "broken", role: "Backend Engineer", language: "en", content: { schemaVersion: 2 } })];
+    await render();
+    expect(container.textContent).toContain("The saved CV cannot be read. Open it to copy what is stored.");
+    expect((byLabel("Download PDF: Backend Engineer, English") as HTMLButtonElement).disabled).toBe(true);
+    await click(byLabel("Open CV: Backend Engineer, English"));
+    expect(editor()?.dataset.version).toBe("broken");
+  });
+
+  it("adds the missing language from the empty template and opens it in the editor", async () => {
     await render();
     await click(byLabel("Add Czech: AI-native Software Engineer"));
     expect(field("Role").value).toBe("AI-native Software Engineer");
     expect(dialog()!.querySelector<HTMLSelectElement>("select")!.value).toBe("cs");
-    // The role and language are known, so the cursor waits in the link field.
-    expect(document.activeElement).toBe(field("Google Docs link"));
-    act(() => setValue(field("Google Docs link"), "https://docs.google.com/document/u/0/d/preview-ai-cs-0000000000000/edit?usp=sharing"));
+    // The English version has no content to copy, so the empty template is chosen and focused.
+    expect(radio("Empty template").checked).toBe(true);
+    expect(document.activeElement).toBe(radio("Empty template"));
+    expect(byLabel("Create and open")).toBeDefined();
     await submit();
     const insert = calls.find((call) => call.op === "insert")!;
-    expect(insert.payload).toEqual({ role: "AI-native Software Engineer", language: "cs", doc_url: doc("preview-ai-cs-0000000000000"), note: "", sort_order: 1 });
-    expect(dialog()).toBeNull();
+    expect(insert.payload).toMatchObject({ role: "AI-native Software Engineer", language: "cs", doc_url: null, note: "", sort_order: 1 });
+    // The empty template in Czech: its ids are new, so compare what prints.
+    const content = (insert.payload as { content: ReturnType<typeof emptyCvContent> }).content;
+    expect(content.header).toEqual(emptyCvContent("cs").header);
+    expect(content.sections.map((section) => section.title)).toEqual([null, "ZKUŠENOSTI", "VZDĚLÁNÍ", "ZNALOSTI"]);
+    expect(editor()?.dataset.version).toBe("new");
   });
 
-  it("checks the role, the link and a second version in the same language before saving", async () => {
+  it("checks the role, an optional link and a second version in the same language, then copies another version", async () => {
     await render();
     await click(byLabel("Add a CV"));
-    // The existing versions are offered as Google's own copy pages.
-    const copy = byLabel("Make a copy in Google Docs: Frontend Engineer, English") as HTMLAnchorElement;
-    expect(copy.getAttribute("href")).toBe("https://docs.google.com/document/d/preview-fe-en-000000000000000/copy");
+    act(() => setValue(field("Role"), " "));
+    act(() => setValue(field("Google Docs link (optional)"), "https://drive.google.com/file/d/preview-fe-xx-000000000000000/view"));
     await submit();
     expect(dialog()!.textContent).toContain("Write the role.");
     expect(dialog()!.textContent).toContain("Paste a Google Docs document link (docs.google.com/document/d/...).");
     act(() => setValue(field("Role"), "frontend engineer "));
-    act(() => setValue(field("Google Docs link"), "https://drive.google.com/file/d/preview-fe-xx-000000000000000/view"));
+    act(() => setValue(field("Google Docs link (optional)"), ""));
     await submit();
     expect(dialog()!.textContent).toContain("This role already has an English version.");
-    expect(dialog()!.textContent).toContain("Paste a Google Docs document link");
     expect(calls.some((call) => call.op === "insert")).toBe(false);
     act(() => setValue(field("Role"), "Backend Engineer"));
-    act(() => setValue(field("Google Docs link"), doc("preview-be-en-000000000000000")));
+    act(() => radio("Copy of Frontend Engineer, EN").click());
     await submit();
-    expect(calls.find((call) => call.op === "insert")?.payload).toMatchObject({ role: "Backend Engineer", language: "en", sort_order: 2 });
+    const insert = calls.find((call) => call.op === "insert")!;
+    expect(insert.payload).toMatchObject({ role: "Backend Engineer", language: "en", doc_url: null, sort_order: 2 });
+    expect((insert.payload as { content: unknown }).content).toEqual(sampleCvEn);
   });
 
   it("shows the database's duplicate answer as the same message", async () => {
@@ -190,29 +255,44 @@ describe("CV section", () => {
     await render();
     await click(container.querySelector<HTMLElement>("[data-testid='cv-empty'] button") ?? undefined);
     act(() => setValue(field("Role"), "Frontend Engineer"));
-    act(() => setValue(field("Google Docs link"), doc("preview-fe-en-000000000000000")));
     await submit();
     expect(dialog()!.textContent).toContain("This role already has an English version.");
   });
 
-  it("removes a version only after confirming, and only the link", async () => {
+  it("changes a version's details without touching its CV", async () => {
+    await render();
+    await click(byLabel("Details: Frontend Engineer, Czech"));
+    expect(dialog()!.textContent).toContain("CV version details");
+    expect(dialog()!.textContent).not.toContain("Empty template");
+    act(() => setValue(field("Note (optional)"), "Shorter one"));
+    await submit();
+    const update = calls.find((call) => call.op === "update")!;
+    expect(update.payload).toEqual({ role: "Frontend Engineer", language: "cs", doc_url: null, note: "Shorter one", sort_order: 0 });
+  });
+
+  it("removes a version only after confirming", async () => {
     await render();
     await click(byLabel("Remove: Frontend Engineer, Czech"));
-    expect(dialog()!.textContent).toContain("Only the link leaves the dashboard. The document stays in Google Docs.");
+    expect(dialog()!.textContent).toContain("The CV and everything in it leave the dashboard. An original in Google Docs stays there.");
     await click([...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Remove"));
     const remove = calls.find((call) => call.op === "delete")!;
     expect(remove.filters).toEqual([["id", "fe-cs"]]);
     expect(container.querySelector("[data-testid='cv-role'] [data-testid='cv-cs']")?.textContent).toContain("No Czech version");
   });
 
-  it("says what to do when there is no CV yet, and offers an old Settings link", async () => {
+  it("says what to do when there is no CV yet, and adds an old Settings link as a version without content", async () => {
     rows = [];
     settingsLinks.en = "https://docs.google.com/document/d/preview-old-en-000000000000/edit?usp=sharing";
     await render();
-    expect(container.querySelector("[data-testid='cv-empty']")?.textContent).toContain("No CV yet. Make a copy of your CV in Google Docs for one role");
+    expect(container.querySelector("[data-testid='cv-empty']")?.textContent).toContain("No CV yet. Add one for a role and fill it in here.");
     expect(container.textContent).toContain("Settings still holds an older English CV link.");
     await click(byLabel("Add it as a version"));
-    expect(field("Google Docs link").value).toBe(doc("preview-old-en-000000000000"));
+    expect(field("Google Docs link (optional)").value).toBe(doc("preview-old-en-000000000000"));
+    expect(dialog()!.textContent).not.toContain("Empty template");
+    act(() => setValue(field("Role"), "Frontend Engineer"));
+    await submit();
+    expect(calls.find((call) => call.op === "insert")?.payload).toMatchObject({ doc_url: doc("preview-old-en-000000000000"), content: null });
+    expect(editor()).toBeNull();
   });
 
   it("shows a load failure with Try again", async () => {
@@ -229,6 +309,8 @@ describe("CV section", () => {
     await render();
     expect(container.querySelector("h1")?.textContent).toBe("Životopis");
     expect(byLabel("Stáhnout PDF: Frontend Engineer, Angličtina")).toBeDefined();
+    expect(byLabel("Otevřít životopis: Frontend Engineer, Čeština")).toBeDefined();
+    expect(container.textContent).toContain("Zatím bez obsahu");
     expect(container.textContent).toContain("Česká verze chybí");
   });
 });

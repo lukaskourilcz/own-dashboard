@@ -27,9 +27,7 @@ import {
   CvSaveConflict,
   createCvVersion,
   saveCvContent,
-  cvCopyUrl,
   cvEditUrl,
-  cvPdfUrl,
   googleDocId,
   groupCvByRole,
   nextSortOrder,
@@ -80,13 +78,11 @@ describe("googleDocId", () => {
 });
 
 describe("Docs links", () => {
-  it("stores the /edit form and builds the open, PDF and copy links from it", () => {
+  it("stores the /edit form and opens the original from it", () => {
     const stored = normalizeDocUrl(`https://docs.google.com/document/u/1/d/${ID}/edit?usp=sharing`);
     expect(stored).toBe(`https://docs.google.com/document/d/${ID}/edit`);
     expect(cvEditUrl(stored!)).toBe(`https://docs.google.com/document/d/${ID}/edit`);
-    expect(cvPdfUrl(stored!)).toBe(`https://docs.google.com/document/d/${ID}/export?format=pdf`);
-    expect(cvCopyUrl(stored!)).toBe(`https://docs.google.com/document/d/${ID}/copy`);
-    expect(cvPdfUrl("https://example.com/cv.pdf")).toBeNull();
+    expect(cvEditUrl("https://example.com/cv.pdf")).toBeNull();
     expect(cvEditUrl(null)).toBeNull();
   });
 });
@@ -125,8 +121,9 @@ describe("nextSortOrder", () => {
 describe("validateCvForm", () => {
   const versions = [version({ id: "a", role: "Frontend", language: "en" })];
   const link = `https://docs.google.com/document/d/${ID}/edit`;
-  it("asks for a role and a Docs link", () => {
+  it("asks for a role, and for a Docs link only when one is given", () => {
     expect(validateCvForm({ role: " ", language: "en", link: "https://example.com", note: "" }, versions)).toEqual({ role: "missing", link: "invalid" });
+    expect(validateCvForm({ role: "Backend", language: "en", link: "  ", note: "" }, versions)).toEqual({});
     expect(validateCvForm({ role: "x".repeat(81), language: "en", link, note: "" }, versions).role).toBe("long");
     expect(validateCvForm({ role: "Backend", language: "en", link, note: "x".repeat(501) }, versions).note).toBe("long");
   });
