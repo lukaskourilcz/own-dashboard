@@ -28,6 +28,8 @@ export const BODY_SIZE_DEFAULT = 36;
 
 export const ACCENTS = ["amber", "red", "teal", "violet"] as const;
 export type Accent = (typeof ACCENTS)[number];
+export const CREATIVE_MODES = ["photo-story", "editorial-collage", "studio-bold"] as const;
+export type CreativeMode = (typeof CREATIVE_MODES)[number];
 export const BAND_POSITIONS = ["center", "top", "bottom"] as const;
 export type BandPosition = (typeof BAND_POSITIONS)[number];
 export const ALIGNS = ["justify", "left", "center", "right"] as const;
@@ -393,6 +395,8 @@ export const DeckSchema = z.object({
   slides: z.array(SlideSchema).min(1).max(MAX_SLIDES),
   /** The owner's logo; unset or null is none. */
   logo: DeckLogoSchema.nullable().optional(),
+  /** Creative design preset mode (Photo Story, Editorial Collage, Studio Bold); optional for older decks. */
+  creativeMode: z.enum(CREATIVE_MODES).optional(),
 });
 export type Deck = z.infer<typeof DeckSchema>;
 
