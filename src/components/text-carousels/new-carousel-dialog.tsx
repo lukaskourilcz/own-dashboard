@@ -1,7 +1,7 @@
 "use client";
 
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Minus, Plus } from "lucide-react";
+import { ImageUp, Minus, Plus, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -10,11 +10,15 @@ import { SimpleSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { fillCarouselPhotos } from "@/lib/text-carousels/auto-photos";
+import { eachLimited, prepareUpload } from "@/lib/text-carousels/canvas";
+import { applyCreativeMode, CREATIVE_MODE_LIST } from "@/lib/text-carousels/creative-modes";
 import { applyPhoto, createDeck } from "@/lib/text-carousels/deck";
 import { newestLogo } from "@/lib/text-carousels/logo";
-import { BODY_SIZE_DEFAULT, BODY_SIZE_MAX, BODY_SIZE_MIN, FORMATS, MAX_SLIDES, MAX_SOURCE_CHARS, type Carousel, type Deck, type Format, type Photo } from "@/lib/text-carousels/model";
+import { BODY_SIZE_DEFAULT, BODY_SIZE_MAX, BODY_SIZE_MIN, FORMATS, MAX_SLIDES, MAX_SOURCE_CHARS, type Carousel, type CreativeMode, type Deck, type Format, type Photo } from "@/lib/text-carousels/model";
 import type { LineBreaks } from "@/lib/text-carousels/normalize";
 import { DEFAULT_PHOTO_QUERY, PEXELS_QUERY_MAX, pexelsPhoto } from "@/lib/text-carousels/pexels";
+import { cn } from "@/lib/utils";
 import { copyLogo, type CopiedLogo } from "./logo-actions";
 import type { CarouselStore } from "./use-carousel-store";
 import { SlideCountField } from "./slide-count-field";
@@ -134,6 +138,10 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
     if (initialText) setText(initialText.slice(0, MAX_SOURCE_CHARS));
   }
   const [photoQuery, setPhotoQuery] = useState("");
+  const [creativeMode, setCreativeMode] = useState<CreativeMode | null>(null);
+  const [queuedFiles, setQueuedFiles] = useState<File[]>([]);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   // How this paste's line breaks are read; a choice for one story, so it is not remembered.
   const [lineBreaks, setLineBreaks] = useState<LineBreaks>("auto");
   const hasLines = useMemo(() => SINGLE_BREAK.test(text), [text]);
@@ -230,18 +238,63 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
     setError(null);
     try {
       await nextPaint();
-      // Every slide starts with a photo: the first Pexels result for the owner's words or a dark texture. The
-      // search runs while the story is split and never holds the split up; a failed search leaves the slides bare.
-      const search: Promise<Photo | null> = store.preview
-        ? Promise.resolve(null)
-        : store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1).then((found) => (found.photos[0] ? pexelsPhoto(found.photos[0]) : null), () => null);
       // A look taken from another carousel needs its faces loaded before the story is split at that look.
       if (sourceDeck) await ensureFonts(sourceDeck);
-      const { deck, truncated, rest, detectedTitle: lead, count } = createDeck({ text, title, subtitle, photo: null, lineBreaks, slides: slides ?? undefined, ...lookOf(sourceDeck, format, size) }, measureFor);
-      const photo = await search;
-      const created = await store.create((name.trim() || title.trim() || lead || strings.untitled).slice(0, 200), photo ? applyPhoto(deck, photo, "all") : deck);
+      const { deck: rawDeck, truncated, rest, detectedTitle: lead, count } = createDeck({ text, title, subtitle, photo: null, lineBreaks, slides: slides ?? undefined, ...lookOf(sourceDeck, format, size) }, measureFor);
+      const deck = !sourceDeck && creativeMode ? applyCreativeMode(rawDeck, creativeMode) : rawDeck;
+
+      // Fast path when no multi-photo upload and no creative mode: preserve original single-search behavior
+      // while still extracting smart keywords when photoQuery is empty.
+      let initialDeck = deck;
+      let hadPhoto = false;
+      if (queuedFiles.length === 0 && !creativeMode) {
+        const photo: Photo | null = store.preview
+          ? null
+          : await store.search(photoQuery.trim() || DEFAULT_PHOTO_QUERY, 1).then((found) => (found.photos[0] ? pexelsPhoto(found.photos[0]) : null), () => null);
+        if (photo) {
+          initialDeck = applyPhoto(deck, photo, "all");
+          hadPhoto = true;
+        }
+      }
+
+      const created = await store.create((name.trim() || title.trim() || lead || strings.untitled).slice(0, 200), initialDeck);
       // The carousel exists from here on, so nothing below may end in the dialog's error: it opens either way.
       let carousel = created;
+
+      // When user uploaded own photos or picked a creative mode, distribute uploads across slides
+      // and auto-fill missing slides by per-slide text keywords (stock libraries -> Fal AI fallback).
+      if (queuedFiles.length > 0 || creativeMode) {
+        setUploadingPhotos(true);
+        try {
+          const uploaded = queuedFiles.length > 0
+            ? (await eachLimited(queuedFiles, 3, async (file) => store.upload(created.id, await prepareUpload(file)))).filter((item): item is Photo => item !== null)
+            : [];
+          const filled = store.preview
+            ? await fillCarouselPhotos(carousel.deck, uploaded, photoQuery, {
+                search: async () => ({ photos: [], hasMore: false }),
+                carouselId: created.id,
+              })
+            : await fillCarouselPhotos(carousel.deck, uploaded, photoQuery, {
+                search: store.search,
+                generatePhoto: store.generatePhoto,
+                carouselId: created.id,
+              });
+          if (filled.deck !== carousel.deck) {
+            hadPhoto = filled.deck.photo !== null || filled.deck.library.length > 0;
+            try {
+              carousel = {
+                ...carousel,
+                deck: filled.deck,
+                updatedAt: await store.save(carousel.id, carousel.title, filled.deck, carousel.updatedAt),
+              };
+            } catch {
+              carousel = { ...carousel, deck: filled.deck };
+            }
+          }
+        } finally {
+          setUploadingPhotos(false);
+        }
+      }
       let logoFailed = false;
       if (choices.logo && newestLogo(store.carousels, created.id)) {
         setCopying(true);
@@ -252,13 +305,13 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
           logoFailed = true;
         }
         if (copied) {
-          const withLogo = { ...created.deck, logo: copied.logo };
+          const withLogo = { ...carousel.deck, logo: copied.logo };
           try {
-            carousel = { ...created, deck: withLogo, updatedAt: await store.save(created.id, created.title, withLogo, created.updatedAt) };
+            carousel = { ...carousel, deck: withLogo, updatedAt: await store.save(carousel.id, carousel.title, withLogo, carousel.updatedAt) };
           } catch {
             // The store keeps the deck with the logo as a draft, and the editor opens that draft and saves it again.
             // So the copied file stays: deleting it here would leave the draft pointing at nothing.
-            carousel = { ...created, deck: withLogo };
+            carousel = { ...carousel, deck: withLogo };
           }
         }
       }
@@ -267,6 +320,8 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       setSubtitle("");
       setText("");
       setPhotoQuery("");
+      setQueuedFiles([]);
+      setCreativeMode(null);
       setLineBreaks("auto");
       onOpenChange(false);
       // The editor repeats what the preview warned about: a cut story, text set smaller than asked for, or a
@@ -276,7 +331,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       onCreated(carousel, [
         ...(truncated ? [t.truncated(rest.join("\n\n").length)] : deck.bodySize < asked ? [t.shrunk(deck.bodySize, asked)] : []),
         ...(truncated || !count ? [] : count.outcome === "more" ? [t.countMore(count.asked, made)] : count.outcome === "fewer" ? [t.countFewer(count.asked, made)] : []),
-        ...(!photo && !store.preview ? [t.noPhoto] : []),
+        ...(!hadPhoto && !store.preview ? [t.noPhoto] : []),
         ...(logoFailed ? [strings.logo.copyFailed] : []),
       ]);
     } catch {
@@ -285,6 +340,7 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
       submitting.current = false;
       setBusy(false);
       setCopying(false);
+      setUploadingPhotos(false);
     }
   };
 
@@ -374,14 +430,91 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
                   </div>
                 )}
                 {!source && (
-                  <div className={store.carousels.length > 0 ? "space-y-1" : "space-y-1 sm:col-span-2"}>
-                    <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+                  <div className={store.carousels.length > 0 ? "space-y-2" : "space-y-2 sm:col-span-2"}>
+                    <div className="space-y-1.5">
+                      <Legend>
+                        <span className="inline-flex items-center gap-1">
+                          <Sparkles className="size-3" aria-hidden="true" />
+                          {t.creativeMode}
+                        </span>
+                      </Legend>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        {CREATIVE_MODE_LIST.map((mode) => {
+                          const selected = creativeMode === mode.id;
+                          const copy = t.creativeModes[mode.id];
+                          return (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setCreativeMode(selected ? null : mode.id)}
+                              className={cn(
+                                "focus-ring flex flex-col items-start gap-1.5 rounded-lg border p-2.5 text-left transition-colors",
+                                selected
+                                  ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                                  : "border-border bg-surface hover:border-border-strong",
+                              )}
+                            >
+                              <div
+                                aria-hidden="true"
+                                className="flex h-7 w-full items-end rounded p-1"
+                                style={{ backgroundColor: mode.swatches.bg }}
+                              >
+                                <span
+                                  className="h-2.5 w-3/4 rounded-xs"
+                                  style={{ backgroundColor: mode.swatches.card, borderLeft: `3px solid ${mode.swatches.accent}` }}
+                                />
+                              </div>
+                              <span className="text-xs font-semibold text-foreground">{copy.name}</span>
+                              <span className="line-clamp-2 text-[11px] leading-snug text-foreground-muted">{copy.hint}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-start gap-x-6 gap-y-3 pt-1">
                       <Choice legend={t.format} options={FORMATS} value={format} labels={strings.formats} onChange={(next) => choose({ format: next })} />
                       <SizeStepper value={size} onChange={(next) => choose({ size: next })} t={t} />
                     </div>
                     <p className="text-xs text-foreground-muted">{t.formatHelp}</p>
                   </div>
                 )}
+              </div>
+              <div className="space-y-1.5 rounded-lg border border-border bg-surface-inset/40 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor={`${id}-upload-photos`}>{t.uploadPhotos}</Label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      id={`${id}-upload-photos`}
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      onChange={(event) => {
+                        const picked = [...(event.target.files ?? [])];
+                        if (picked.length) setQueuedFiles((prev) => [...prev, ...picked].slice(0, MAX_SLIDES));
+                        event.target.value = "";
+                      }}
+                    />
+                    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => fileInputRef.current?.click()}>
+                      <ImageUp aria-hidden="true" />
+                      {t.uploadPhotosButton}
+                    </Button>
+                    {queuedFiles.length > 0 && (
+                      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setQueuedFiles([])}>
+                        <X aria-hidden="true" className="size-3.5" />
+                        {t.uploadPhotosClear}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {queuedFiles.length > 0 && (
+                  <p role="status" className="text-xs font-medium text-foreground">
+                    {t.uploadPhotosCount(queuedFiles.length)}
+                  </p>
+                )}
+                <p className="text-xs text-foreground-muted">{t.uploadPhotosHelp}</p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
@@ -400,7 +533,9 @@ export function NewCarouselDialog({ open, onOpenChange, store, renderer, onCreat
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{strings.cancel}</Button>
-            <Button type="submit" disabled={busy || !measurer}>{copying ? strings.logo.copying : busy ? t.working : t.submit}</Button>
+            <Button type="submit" disabled={busy || !measurer}>
+              {uploadingPhotos ? t.uploadingPhotos : copying ? strings.logo.copying : busy ? t.working : t.submit}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
