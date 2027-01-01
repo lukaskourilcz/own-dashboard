@@ -38,11 +38,12 @@ describe("extractPhotoKeywords", () => {
       style: DEFAULT_DECK_STYLE,
       photo: null,
       library: [],
+      source: "",
       caption: "",
       slides: [
         { id: "c1", kind: "cover", title: "Noční vlak přes Prahu", subtitle: "" },
-        { id: "t1", kind: "text", body: "Ranní káva v tiché kavárně před odjezdem.", band: "center" },
-        { id: "t2", kind: "text", body: "", band: "center" },
+        { id: "t1", kind: "text", body: "Ranní káva v tiché kavárně před odjezdem.", quote: "", size: null, band: "center" },
+        { id: "t2", kind: "text", body: "", quote: "", size: null, band: "center" },
       ],
     };
 
