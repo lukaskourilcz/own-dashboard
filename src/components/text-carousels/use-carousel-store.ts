@@ -8,7 +8,7 @@ import { drawInstantDemoPicture, instantsDemoCarousel } from "@/lib/demo/text-ca
 import { qk } from "@/lib/queries/keys";
 import type { Carousel, Deck, Photo } from "@/lib/text-carousels/model";
 import type { PexelsSearch } from "@/lib/text-carousels/pexels";
-import { createCarousel, deleteCarousel, downloadPhoto, fetchCarousels, removePhotos, saveCarousel, searchPexels, uploadPhoto, uploadType } from "@/lib/text-carousels/store";
+import { createCarousel, deleteCarousel, downloadPhoto, fetchCarousels, generateStudioPhoto, removePhotos, saveCarousel, searchPexels, uploadPhoto, uploadType } from "@/lib/text-carousels/store";
 
 export type CarouselStore = {
   preview: boolean;
@@ -32,6 +32,8 @@ export type CarouselStore = {
   download: (path: string) => Promise<Blob>;
   discardUploads: (paths: string[]) => Promise<void>;
   search: (query: string, page: number) => Promise<PexelsSearch>;
+  /** Generates a fallback photo via Fal AI / Gemini when stock search yields no photo. */
+  generatePhoto?: (carouselId: string, query: string) => Promise<Photo | null>;
 };
 
 type List = { carousels: Carousel[]; unreadable: number };
@@ -197,6 +199,11 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
     return searchPexels(text, page);
   }, [isPreview]);
 
+  const generatePhoto = useCallback(async (carouselId: string, text: string) => {
+    if (isPreview) return null;
+    return generateStudioPhoto(carouselId, text);
+  }, [isPreview]);
+
   return useMemo(() => ({
     preview: isPreview,
     pending: !isPreview && query.isPending,
@@ -205,6 +212,6 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
     refetch: () => void refetch(),
     carousels: isPreview ? previewList ?? seed : query.data?.carousels ?? [],
     unreadable: isPreview ? 0 : query.data?.unreadable ?? 0,
-    create, save, unsaved, reload, remove, upload, download, discardUploads, search,
-  }), [isPreview, query.isPending, query.isError, query.data, previewList, seed, refetch, create, save, unsaved, reload, remove, upload, download, discardUploads, search]);
+    create, save, unsaved, reload, remove, upload, download, discardUploads, search, generatePhoto,
+  }), [isPreview, query.isPending, query.isError, query.data, previewList, seed, refetch, create, save, unsaved, reload, remove, upload, download, discardUploads, search, generatePhoto]);
 }

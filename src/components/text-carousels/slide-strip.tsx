@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { BookOpen, EyeOff, GalleryHorizontal, LayoutGrid, Plus } from "lucide-react";
+import { BookOpen, EyeOff, GalleryHorizontal, LayoutGrid, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -36,7 +36,7 @@ export function slideLabel(slide: Slide, deck: Deck, t: Strings, positions: Map<
   return position ? t.editor.slideLabel(position.index + 1, position.total, text) : t.editor.hiddenLabel(text);
 }
 
-function Thumb({ slide, deck, renderer, position, label, number, width, active, checked, issue, onActivate, onCheck, onKey, t }: {
+function Thumb({ slide, deck, renderer, position, label, number, width, active, checked, issue, onActivate, onCheck, onKey, onRefreshPhoto, refreshing, t }: {
   slide: Slide;
   deck: Deck;
   renderer: StudioRenderer;
@@ -50,6 +50,8 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
   onActivate: () => void;
   onCheck: (checked: boolean, range: boolean) => void;
   onKey: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onRefreshPhoto?: () => void;
+  refreshing?: boolean;
   t: Strings;
 }) {
   const layout = useSlideLayout(slide, deck, renderer, position);
@@ -79,6 +81,23 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
       <span aria-hidden="true" className="pointer-events-none absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded bg-surface-elevated/90 px-1 text-[10px] font-medium tabular-nums text-foreground">
         {slide.hidden ? <EyeOff className="size-3" /> : number}
       </span>
+      {onRefreshPhoto && slide.kind !== "closing" && (
+        <Tooltip content={t.library.refreshSlidePhoto}>
+          <button
+            type="button"
+            tabIndex={active ? 0 : -1}
+            disabled={refreshing}
+            aria-label={t.library.refreshSlidePhoto}
+            onClick={(event) => {
+              event.stopPropagation();
+              onRefreshPhoto();
+            }}
+            className="focus-ring absolute bottom-1.5 left-1.5 flex size-6 items-center justify-center rounded-full bg-surface-elevated/90 text-foreground shadow-xs transition-colors hover:bg-primary hover:text-primary-foreground disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-3", refreshing && "animate-spin")} aria-hidden="true" />
+          </button>
+        </Tooltip>
+      )}
       {issue && (
         <span
           aria-hidden="true"
@@ -109,7 +128,7 @@ function Thumb({ slide, deck, renderer, position, label, number, width, active, 
  * removes it. The tick box of the slide being edited is the next Tab stop. A slide is moved with the buttons
  * above the preview.
  */
-export function SlideStrip({ deck, renderer, activeId, selected, issues, view, onView, onActivate, onStep, onRemove, onSelect, onSelectAll, onAdd, onMove, onChangeCount, changeCountDisabled, onClosing, closingBusy = false, t }: {
+export function SlideStrip({ deck, renderer, activeId, selected, issues, view, onView, onActivate, onStep, onRemove, onSelect, onSelectAll, onAdd, onMove, onChangeCount, changeCountDisabled, onClosing, closingBusy = false, onRefreshPhoto, refreshingSlideId, t }: {
   deck: Deck;
   renderer: StudioRenderer;
   activeId: string;
@@ -137,6 +156,9 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
   onClosing?: () => void;
   /** The closing slide is being copied from the last one; the button says so and waits. */
   closingBusy?: boolean;
+  /** Finds a fresh photo for a single slide based on its text keywords. */
+  onRefreshPhoto?: (slideId: string) => void;
+  refreshingSlideId?: string | null;
   t: Strings;
 }) {
   const e = t.editor;
@@ -244,6 +266,8 @@ export function SlideStrip({ deck, renderer, activeId, selected, issues, view, o
                   onActivate={() => onActivate(slide.id)}
                   onCheck={(checked, range) => check(slide.id, checked, range)}
                   onKey={(event) => onThumbKey(event, index)}
+                  onRefreshPhoto={onRefreshPhoto ? () => onRefreshPhoto(slide.id) : undefined}
+                  refreshing={refreshingSlideId === slide.id}
                   t={t}
                 />
               ))}

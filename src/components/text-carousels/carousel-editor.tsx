@@ -23,6 +23,7 @@ import {
   Paintbrush,
   Plus,
   Redo2,
+  RefreshCw,
   Replace,
   Scissors,
   SquareSplitVertical,
@@ -43,6 +44,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useLang } from "@/lib/i18n";
 import { textCarousels } from "@/lib/i18n/sections/text-carousels";
 import {
+  applyPhoto,
   clearPhoto,
   copyFormat,
   duplicateSlide,
@@ -106,6 +108,8 @@ import { FindDialog } from "./find-dialog";
 import { FormattedField, type FormattedFieldHandle } from "./formatted-field";
 import { InstantFields, instantNoteId } from "./instant-fields";
 import { LogoFields, SlideLogoFields, type AutoPick } from "./logo-fields";
+import { findBetterSlidePhoto } from "@/lib/text-carousels/auto-photos";
+import { applyCreativeMode } from "@/lib/text-carousels/creative-modes";
 import { LookPresets, LookScopeSwitch } from "./look-presets";
 import { OutlineEditor } from "./outline-editor";
 import { PhotoLibrary } from "./photo-library";
@@ -510,6 +514,35 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
     setFocusRequest({ where: "text", caret: 0 });
   };
   const [closingBusy, setClosingBusy] = useState(false);
+  const [refreshingSlideId, setRefreshingSlideId] = useState<string | null>(null);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
+  const refreshPagesRef = useRef(new Map<string, number>());
+
+  const refreshSlidePhoto = async (slideId: string) => {
+    if (store.preview || refreshingSlideId) return;
+    const target = deck.slides.find((item) => item.id === slideId);
+    if (!target || target.kind === "closing") return;
+    setRefreshingSlideId(slideId);
+    setRefreshNotice(null);
+    try {
+      const startPage = refreshPagesRef.current.get(slideId) ?? 1;
+      const found = await findBetterSlidePhoto(deck, target, {
+        search: store.search,
+        generatePhoto: store.generatePhoto,
+        carouselId: carousel.id,
+      }, startPage);
+      if (!found) {
+        setRefreshNotice(t.library.refreshNoPhoto);
+        return;
+      }
+      refreshPagesRef.current.set(slideId, startPage >= 5 ? 1 : startPage + 1);
+      if (found.photo.kind === "upload") recordUploads([found.photo]);
+      change((current) => applyPhoto(current, found.photo, [slideId]));
+      setRefreshNotice(t.library.refreshDone(found.query));
+    } finally {
+      setRefreshingSlideId(null);
+    }
+  };
   /**
    * Opens the closing slide, or adds one: a copy of the last closing slide of another carousel with its pictures
    * uploaded again here, or a new one. The copy takes a moment, and the owner may go on editing meanwhile, so
@@ -969,6 +1002,7 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
 
       {store.preview && <p className="text-xs text-foreground-muted">{e.preview}</p>}
       {notice && <p role="alert" className="text-sm text-warning">{notice}</p>}
+      {refreshNotice && <p role="status" className="text-sm text-foreground-muted">{refreshNotice}</p>}
       {renderer.status === "loading" && <p role="status" className="text-sm text-foreground-muted">{e.fonts}</p>}
       {(renderer.status === "failed" || fontError) && <p role="alert" className="text-sm text-destructive">{e.fontsFailed}</p>}
 
@@ -991,6 +1025,8 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
         changeCountDisabled={nothingToSplit}
         onClosing={() => void addClosing()}
         closingBusy={closingBusy}
+        onRefreshPhoto={store.preview ? undefined : (id) => void refreshSlidePhoto(id)}
+        refreshingSlideId={refreshingSlideId}
         t={t}
       />
       {view === "grid" && <p className="text-xs text-foreground-muted">{e.viewGridHelp}</p>}
@@ -1015,6 +1051,15 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
               {textSlide && <IconButton label={e.splitHere} disabled={tab !== "text" || outline} onClick={splitAtCaret}><Scissors aria-hidden="true" /></IconButton>}
               {textSlide && <IconButton label={e.mergeNext} disabled={next?.kind !== "text"} onClick={joinNext}><Merge aria-hidden="true" /></IconButton>}
               <IconButton label={slide.hidden ? e.show : e.hide} onClick={() => setHidden([slide.id], !slide.hidden)}>{slide.hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</IconButton>
+              {!store.preview && closingSlide === null && (
+                <IconButton
+                  label={t.library.refreshSlidePhoto}
+                  disabled={refreshingSlideId !== null}
+                  onClick={() => void refreshSlidePhoto(slide.id)}
+                >
+                  <RefreshCw className={cn(refreshingSlideId === slide.id && "animate-spin")} aria-hidden="true" />
+                </IconButton>
+              )}
               <IconButton label={e.downloadSlide} disabled={!renderer.measureFor} onClick={() => openExport("current")}><Download aria-hidden="true" /></IconButton>
               <IconButton label={e.remove} disabled={deck.slides.length <= 1} onClick={() => removeOne(slide.id)}><Trash2 aria-hidden="true" /></IconButton>
             </div>
@@ -1172,7 +1217,13 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
 
               {tab === "look" && <SlideLogoFields deck={deck} slide={slide} autoPick={autoPick} onChange={change} t={t} />}
               {tab === "look" && (
-                <LookPresets deck={deck} onApply={(preset) => change((current) => applyLook(current, preset))} onResetOwn={() => change(resetOwnLooks)} t={t} />
+                <LookPresets
+                  deck={deck}
+                  onApply={(preset) => change((current) => applyLook(current, preset))}
+                  onApplyCreativeMode={(mode) => change((current) => applyCreativeMode(current, mode))}
+                  onResetOwn={() => change(resetOwnLooks)}
+                  t={t}
+                />
               )}
               {tab === "look" && textSlide && look && (
                 <div className="space-y-4 border-t border-border pt-4">
@@ -1210,7 +1261,19 @@ export function CarouselEditor({ carousel, store, renderer, onBack, onReload, no
               )}
 
               {tab === "photos" && (
-                <PhotoLibrary deck={deck} slide={slide} selected={selected} onChange={change} onUploaded={recordUploads} store={store} renderer={renderer} carouselId={carousel.id} t={t} />
+                <PhotoLibrary
+                  deck={deck}
+                  slide={slide}
+                  selected={selected}
+                  onChange={change}
+                  onUploaded={recordUploads}
+                  store={store}
+                  renderer={renderer}
+                  carouselId={carousel.id}
+                  onRefreshSlidePhoto={store.preview ? undefined : () => void refreshSlidePhoto(slide.id)}
+                  refreshingPhoto={refreshingSlideId === slide.id}
+                  t={t}
+                />
               )}
 
               {tab === "carousel" && (

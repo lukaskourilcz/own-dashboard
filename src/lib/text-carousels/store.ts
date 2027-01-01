@@ -119,3 +119,15 @@ export async function searchPexels(query: string, page = 1): Promise<PexelsSearc
   if (!response.ok) throw new Error(body.error ?? "search-failed");
   return { photos: body.photos ?? [], hasMore: Boolean(body.hasMore) };
 }
+
+/** Generates a fallback slide photo via Fal AI Seedream 4.5 (or Gemini) when stock libraries return nothing. */
+export async function generateStudioPhoto(carouselId: string, query: string): Promise<Photo | null> {
+  const response = await fetch("/api/design-studio/photos/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ carouselId, query }),
+  });
+  if (!response.ok) return null;
+  const body = (await response.json().catch(() => ({}))) as { photo?: Photo };
+  return body.photo ?? null;
+}

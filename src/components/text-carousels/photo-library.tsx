@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ImagePlus, Shuffle, Trash2 } from "lucide-react";
+import { ImagePlus, RefreshCw, Shuffle, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { photoKey, type PhotoImage } from "@/lib/text-carousels/canvas";
 import { addToLibrary, adjustPhoto, applyPhoto, clearPhoto, distributePhotos, inheritPhoto, removeFromLibrary, type PhotoChange } from "@/lib/text-carousels/deck";
@@ -42,7 +42,7 @@ function usage(deck: Deck, photo: Photo): number {
  * The photos of a carousel: add them once, then put the chosen one on every slide, on the ticked slides or on
  * the slide being edited; deal them out over the slides; and adjust the photo of the slide being edited.
  */
-export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, store, renderer, carouselId, t }: {
+export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, store, renderer, carouselId, onRefreshSlidePhoto, refreshingPhoto = false, t }: {
   deck: Deck;
   slide: Slide;
   selected: string[];
@@ -51,6 +51,8 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
   store: CarouselStore;
   renderer: StudioRenderer;
   carouselId: string;
+  onRefreshSlidePhoto?: () => void;
+  refreshingPhoto?: boolean;
   t: Strings;
 }) {
   const l = t.library;
@@ -146,7 +148,15 @@ export function PhotoLibrary({ deck, slide, selected, onChange, onUploaded, stor
       </section>
 
       <section className="space-y-3" aria-labelledby="carousel-slide-photo-title">
-        <h3 id="carousel-slide-photo-title" className={HEADING}>{l.slidePhoto}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="carousel-slide-photo-title" className={HEADING}>{l.slidePhoto}</h3>
+          {onRefreshSlidePhoto && slide.kind !== "closing" && (
+            <Button type="button" variant="outline" size="sm" disabled={refreshingPhoto} onClick={onRefreshSlidePhoto}>
+              <RefreshCw className={cn("size-3.5", refreshingPhoto && "animate-spin")} aria-hidden="true" />
+              {refreshingPhoto ? l.refreshingPhoto : l.refreshSlidePhoto}
+            </Button>
+          )}
+        </div>
         <Choice
           legend={t.editor.slidePhoto}
           options={(mode === "own" ? ["inherit", "own", "none"] : ["inherit", "none"]) as Array<"inherit" | "own" | "none">}

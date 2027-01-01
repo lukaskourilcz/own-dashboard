@@ -144,6 +144,8 @@ export type LeafOp =
   | { kind: "shape"; rects: Array<{ x: number; y: number; w: number; h: number }>; color: string; alpha: number }
   | { kind: "text"; text: string; x: number; y: number; font: FontSpec; color: string; align: TextAlign; shadow?: boolean }
   | { kind: "arrow"; x: number; y: number; size: number; color: string }
+  /** Hand-drawn quadratic bezier accent stroke with optional arrowhead (used in Editorial Collage mode). */
+  | { kind: "curve"; x0: number; y0: number; cx: number; cy: number; x1: number; y1: number; color: string; width: number; arrowHead?: boolean }
   /**
    * A cover or a logo file, shown whole in its box. `placeholder` fills the box while the picture is not loaded or
    * failed; a download stops before it would draw one. A picture with `alpha` is drawn once with its shadow, which
@@ -585,9 +587,70 @@ export function layoutText(slide: TextSlide, deck: Deck, measureFor: MeasureFor)
   const content = textHeight + quoteHeight + (set && quote ? QUOTE.gap : 0);
   const bandHeight = Math.min(height, content + 2 * TEXT_BAND.padY);
   const bandTop = slide.band === "top" ? TEXT_BAND.marginY : slide.band === "bottom" ? height - TEXT_BAND.marginY - bandHeight : (height - bandHeight) / 2;
-  if (style.bandOpacity > 0) ops.push({ kind: "rect", x: 0, y: Math.max(0, bandTop), w: SLIDE_WIDTH, h: bandHeight, color: style.bandColor, alpha: style.bandOpacity });
-  const shadow = style.bandOpacity < SHADOW_BELOW;
+  const bandY = Math.max(0, bandTop);
   const mark = markColorOf(deck, style);
+
+  if (deck.creativeMode === "photo-story") {
+    // Airy full-bleed photo with a smooth cinematic gradient scrim under the floating text.
+    const scrimTop = Math.max(0, bandY - 180);
+    ops.push({
+      kind: "gradient",
+      x: 0,
+      y: scrimTop,
+      w: SLIDE_WIDTH,
+      h: height - scrimTop,
+      geometry: { kind: "linear", x0: 0, y0: scrimTop, x1: 0, y1: height },
+      stops: [
+        { offset: 0, color: "#000000", alpha: 0 },
+        { offset: 0.45, color: "#000000", alpha: 0.52 },
+        { offset: 1, color: "#000000", alpha: 0.82 },
+      ],
+    });
+  } else if (deck.creativeMode === "editorial-collage") {
+    // Inset warm paper card with soft drop shadow and a hand-drawn red editorial accent arrow.
+    const cardInset = 40;
+    ops.push({
+      kind: "rect",
+      x: cardInset,
+      y: bandY,
+      w: SLIDE_WIDTH - cardInset * 2,
+      h: bandHeight,
+      color: style.bandColor,
+      alpha: style.bandOpacity,
+      radius: 16,
+      shadows: [{ color: "rgba(17,17,17,0.18)", blur: 32, offsetY: 12 }],
+    });
+    ops.push({
+      kind: "rect",
+      x: cardInset,
+      y: bandY + 24,
+      w: 6,
+      h: Math.max(40, bandHeight - 48),
+      color: mark,
+      alpha: 0.9,
+      radius: 3,
+    });
+    if (bandY > 120) {
+      ops.push({
+        kind: "curve",
+        x0: 36,
+        y0: Math.max(80, bandY - 150),
+        cx: 68,
+        cy: bandY - 38,
+        x1: 148,
+        y1: bandY - 14,
+        color: mark,
+        width: 4,
+        arrowHead: true,
+      });
+    }
+  } else {
+    if (style.bandOpacity > 0) ops.push({ kind: "rect", x: 0, y: bandY, w: SLIDE_WIDTH, h: bandHeight, color: style.bandColor, alpha: style.bandOpacity });
+    if (deck.creativeMode === "studio-bold" && style.bandOpacity > 0) {
+      ops.push({ kind: "rect", x: TEXT_BAND.padX, y: bandY, w: 120, h: 6, color: mark, alpha: 1, radius: 3 });
+    }
+  }
+  const shadow = deck.creativeMode === "photo-story" || style.bandOpacity < SHADOW_BELOW;
   const boxed = style.markStyle === "box";
   // On a box, highlighted words take the band colour, so they read dark on a light box and light on a dark one.
   const onBox = style.bandColor;

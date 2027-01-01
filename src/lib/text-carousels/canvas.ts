@@ -652,6 +652,24 @@ function drawOpBody(context: CanvasRenderingContext2D, op: DrawOp, env: DrawEnv,
       context.stroke();
       return;
     }
+    case "curve": {
+      context.strokeStyle = op.color;
+      context.lineWidth = op.width;
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.beginPath();
+      context.moveTo(op.x0, op.y0);
+      context.quadraticCurveTo(op.cx, op.cy, op.x1, op.y1);
+      if (op.arrowHead) {
+        const angle = Math.atan2(op.y1 - op.cy, op.x1 - op.cx);
+        const head = Math.max(14, op.width * 4);
+        context.moveTo(op.x1 - head * Math.cos(angle - 0.55), op.y1 - head * Math.sin(angle - 0.55));
+        context.lineTo(op.x1, op.y1);
+        context.lineTo(op.x1 - head * Math.cos(angle + 0.55), op.y1 - head * Math.sin(angle + 0.55));
+      }
+      context.stroke();
+      return;
+    }
     case "image": {
       // Only the slide's logo op reads what lies under it; any other picture asking for Auto is drawn white.
       const logo = at !== null && at === layout.logo?.at && op.ink === "auto";

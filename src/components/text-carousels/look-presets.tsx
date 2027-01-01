@@ -1,11 +1,13 @@
 "use client";
 
 import { useId } from "react";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { textCarousels } from "@/lib/i18n/sections/text-carousels";
+import { CREATIVE_MODE_LIST } from "@/lib/text-carousels/creative-modes";
 import { BODY_WEIGHTS, cssFamily, type BodyFont } from "@/lib/text-carousels/fonts";
 import { LOOK_PRESETS, lookMarkColor, lookMatches, ownLookCount, type LookPreset, type LookScope } from "@/lib/text-carousels/looks";
-import { DEFAULT_DECK_STYLE, type Deck } from "@/lib/text-carousels/model";
+import { DEFAULT_DECK_STYLE, type CreativeMode, type Deck } from "@/lib/text-carousels/model";
 import { cn } from "@/lib/utils";
 import { Legend } from "./style-controls";
 
@@ -50,10 +52,12 @@ function Tile({ preset }: { preset: LookPreset }) {
  * The ready-made looks as tiles. A click gives the whole carousel that look; the tile of the look the carousel
  * has now is pressed. Slides with their own look keep it, which the line under the tiles says.
  */
-export function LookPresets({ deck, onApply, onResetOwn, t }: {
+export function LookPresets({ deck, onApply, onApplyCreativeMode, onResetOwn, t }: {
   deck: Deck;
   /** Gives the carousel the look, as one Undo step: `change((current) => applyLook(current, preset))`. */
   onApply: (preset: LookPreset) => void;
+  /** Applies one of the 3 creative carousel design modes (Photo Story, Editorial Collage, Studio Bold). */
+  onApplyCreativeMode?: (mode: CreativeMode) => void;
   /** When given, a button lets the slides with their own look follow the carousel again. */
   onResetOwn?: () => void;
   t: Strings;
@@ -61,8 +65,53 @@ export function LookPresets({ deck, onApply, onResetOwn, t }: {
   const l = t.looks;
   const own = ownLookCount(deck);
   return (
-    <fieldset data-testid="carousel-looks">
-      <Legend>{l.title}</Legend>
+    <div className="space-y-4">
+      {onApplyCreativeMode && (
+        <fieldset data-testid="carousel-creative-modes">
+          <Legend>
+            <span className="inline-flex items-center gap-1">
+              <Sparkles className="size-3" aria-hidden="true" />
+              {t.create.creativeMode}
+            </span>
+          </Legend>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {CREATIVE_MODE_LIST.map((mode) => {
+              const active = deck.creativeMode === mode.id;
+              const copy = t.create.creativeModes[mode.id];
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  data-creative-mode={mode.id}
+                  aria-pressed={active}
+                  onClick={() => onApplyCreativeMode(mode.id)}
+                  className={cn(
+                    "focus-ring flex flex-col items-start gap-1.5 rounded-lg border p-2.5 text-left transition-colors",
+                    active
+                      ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                      : "border-border bg-surface hover:border-border-strong",
+                  )}
+                >
+                  <div
+                    aria-hidden="true"
+                    className="flex h-7 w-full items-end rounded p-1"
+                    style={{ backgroundColor: mode.swatches.bg }}
+                  >
+                    <span
+                      className="h-2.5 w-3/4 rounded-xs"
+                      style={{ backgroundColor: mode.swatches.card, borderLeft: `3px solid ${mode.swatches.accent}` }}
+                    />
+                  </div>
+                  <span className="text-xs font-semibold text-foreground">{copy.name}</span>
+                  <span className="line-clamp-2 text-[11px] leading-snug text-foreground-muted">{copy.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+      <fieldset data-testid="carousel-looks">
+        <Legend>{l.title}</Legend>
       <div className="flex flex-wrap gap-1">
         {LOOK_PRESETS.map((preset) => {
           const active = lookMatches(deck, preset);
@@ -92,7 +141,8 @@ export function LookPresets({ deck, onApply, onResetOwn, t }: {
           {onResetOwn && <Button type="button" variant="outline" size="sm" disabled={own === 0} onClick={onResetOwn}>{l.resetOwn}</Button>}
         </div>
       )}
-    </fieldset>
+      </fieldset>
+    </div>
   );
 }
 
