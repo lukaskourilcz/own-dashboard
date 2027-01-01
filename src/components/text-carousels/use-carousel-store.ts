@@ -199,6 +199,11 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
     return searchPexels(text, page);
   }, [isPreview]);
 
+  const generatePhoto = useCallback(async (carouselId: string, text: string) => {
+    if (isPreview) return null;
+    return generateStudioPhoto(carouselId, text);
+  }, [isPreview]);
+
   return useMemo(() => ({
     preview: isPreview,
     pending: !isPreview && query.isPending,
@@ -207,6 +212,6 @@ export function useCarouselStore(isPreview: boolean): CarouselStore {
     refetch: () => void refetch(),
     carousels: isPreview ? previewList ?? seed : query.data?.carousels ?? [],
     unreadable: isPreview ? 0 : query.data?.unreadable ?? 0,
-    create, save, unsaved, reload, remove, upload, download, discardUploads, search,
-  }), [isPreview, query.isPending, query.isError, query.data, previewList, seed, refetch, create, save, unsaved, reload, remove, upload, download, discardUploads, search]);
+    create, save, unsaved, reload, remove, upload, download, discardUploads, search, generatePhoto,
+  }), [isPreview, query.isPending, query.isError, query.data, previewList, seed, refetch, create, save, unsaved, reload, remove, upload, download, discardUploads, search, generatePhoto]);
 }
